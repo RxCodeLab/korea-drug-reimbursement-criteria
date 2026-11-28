@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "item_seq": "202603624",
+ "item_name": "더마그램아젤릭크림(아젤라산)",
+ "entp_name": "(주)종근당",
+ "permit_date": "20261127",
+ "cancel_date": "",
+ "status": "정상",
+ "main_item_ingr": "[M250049]아젤라산",
+ "main_item_ingr_eng": "Azelaic Acid",
+ "edi_code": "",
+ "atc_code": "",
+ "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202603624",
+ "revisions": [
+  {
+   "revision_id": "202603624-acdb17bd",
+   "content_sha256": "acdb17bd87a80739e792f02a68074312933eb1b5877b83d235996897fd07a885",
+   "ee_text": "심상성여드름(보통여드름)",
+   "ee_doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-11-28T21:17:50Z",
+   "last_observed_at": "2026-11-28T21:17:50Z",
+   "official_revision_date": "2026-11-27"
+  }
+ ],
+ "history_fetched_at": "2026-11-28T21:17:50Z"
+}

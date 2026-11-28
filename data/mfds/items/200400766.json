@@ -5,8 +5,8 @@
  "item_name": "페리닥터캡슐",
  "entp_name": "동화약품(주)",
  "permit_date": "20041228",
- "cancel_date": "",
- "status": "정상",
+ "cancel_date": "20261119",
+ "status": "취하",
  "main_item_ingr": "[M081531]철단백추출물|[M096429]시아노코발라민|[M223289]폴산",
  "main_item_ingr_eng": "Cyanocobalamin/Ferritin Extract/Folic Acid",
  "edi_code": "",
@@ -20,7 +20,7 @@
    "ee_text": "철 결핍성 빈혈의 예방 및 치료",
    "ee_doc_id": "21",
    "first_observed_at": "2026-08-28T13:24:04Z",
-   "last_observed_at": "2026-11-14T19:18:05Z",
+   "last_observed_at": "2026-11-28T21:15:12Z",
    "official_revision_date": "2017-09-23",
    "normalizer_version": 3
   }

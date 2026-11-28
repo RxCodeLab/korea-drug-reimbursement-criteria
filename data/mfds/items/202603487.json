@@ -7,11 +7,12 @@
  "permit_date": "20261113",
  "cancel_date": "",
  "status": "정상",
- "main_item_ingr": "[M090094]락토바실루스아시도필루스균|[M223167]우르소데옥시콜산",
+ "main_item_ingr": "[M223167]우르소데옥시콜산|[M090094]락토바실루스아시도필루스균",
  "main_item_ingr_eng": "Lactobacillus Acidophilus/Ursodeoxycholic Acid",
  "edi_code": "",
  "atc_code": "",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202603487",
+ "history_fetched_at": "2026-11-14T19:20:39Z",
  "revisions": [
   {
    "revision_id": "202603487-7f51627a",
@@ -20,9 +21,8 @@
    "ee_doc_id": "1",
    "normalizer_version": 3,
    "first_observed_at": "2026-11-14T19:20:39Z",
-   "last_observed_at": "2026-11-14T19:20:39Z",
+   "last_observed_at": "2026-11-28T21:15:40Z",
    "official_revision_date": "2026-11-13"
   }
- ],
- "history_fetched_at": "2026-11-14T19:20:39Z"
+ ]
 }

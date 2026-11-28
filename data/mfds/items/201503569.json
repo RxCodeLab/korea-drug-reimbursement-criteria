@@ -7,7 +7,7 @@
  "permit_date": "20150603",
  "cancel_date": "20250117",
  "status": "취하",
- "main_item_ingr": "[M051564]탄산칼슘|[M255949]농축콜레칼시페롤과립",
+ "main_item_ingr": "[M255949]농축콜레칼시페롤과립|[M051564]탄산칼슘",
  "main_item_ingr_eng": "Calcium Carbonate/Cholecalciferol Concentrate Granules",
  "edi_code": "",
  "atc_code": "A12AX",
@@ -21,7 +21,7 @@
    "ee_doc_id": "5",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-08T08:49:09Z",
-   "last_observed_at": "2026-11-14T19:18:11Z",
+   "last_observed_at": "2026-11-28T21:15:21Z",
    "official_revision_date": "2017-09-23"
   }
  ]

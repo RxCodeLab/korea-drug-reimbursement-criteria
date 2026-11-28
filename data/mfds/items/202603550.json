@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "item_seq": "202603550",
+ "item_name": "스티모겔(소맥추출수성액(1→108))",
+ "entp_name": "신일제약(주)",
+ "permit_date": "20261119",
+ "cancel_date": "",
+ "status": "정상",
+ "main_item_ingr": "[M282295]소맥추출수성액(1→108)",
+ "main_item_ingr_eng": "Aqueous Extract of Wheat 1→108",
+ "edi_code": "",
+ "atc_code": "",
+ "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202603550",
+ "revisions": [
+  {
+   "revision_id": "202603550-26ced2ff",
+   "content_sha256": "26ced2ffebe19384812380a5f6fca7e3df551088dabd8264bebf31fdd7d984ea",
+   "ee_text": "표재성 피부 미란(짓무름)과 욕창 치료",
+   "ee_doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-11-28T21:16:16Z",
+   "last_observed_at": "2026-11-28T21:16:16Z",
+   "official_revision_date": "2026-11-19"
+  }
+ ],
+ "history_fetched_at": "2026-11-28T21:16:16Z"
+}

@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "item_seq": "202603532",
+ "item_name": "마더시카겔(센텔라정량추출물)",
+ "entp_name": "(주)마더스제약",
+ "permit_date": "20261118",
+ "cancel_date": "",
+ "status": "정상",
+ "main_item_ingr": "[M251396]센텔라정량추출물",
+ "main_item_ingr_eng": "Centella Titrated Extract",
+ "edi_code": "",
+ "atc_code": "",
+ "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202603532",
+ "revisions": [
+  {
+   "revision_id": "202603532-f71dca38",
+   "content_sha256": "f71dca38415349a7d5c2f9b06f906ea84b9950188a13095feea578c673dbbb08",
+   "ee_text": "상처, 피부궤양의 보조적 부분 치료",
+   "ee_doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-11-28T21:16:13Z",
+   "last_observed_at": "2026-11-28T21:16:13Z",
+   "official_revision_date": "2026-11-18"
+  }
+ ],
+ "history_fetched_at": "2026-11-28T21:16:13Z"
+}
