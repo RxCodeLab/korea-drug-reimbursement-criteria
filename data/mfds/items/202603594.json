@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "item_seq": "202603594",
+ "item_name": "레구닐액1.5%",
+ "entp_name": "밴티브코리아주식회사",
+ "permit_date": "20261124",
+ "cancel_date": "",
+ "status": "정상",
+ "main_item_ingr": "[M207094]탄산수소나트륨|[M102093]염화마그네슘육수화물|[M280421]염화칼슘이수화물|[M113052]락트산나트륨 액60%|[M040426]염화나트륨|[M040702]포도당|[M207094]탄산수소나트륨|[M040426]염화나트륨|[M102093]염화마그네슘육수화물|[M280421]염화칼슘이수화물|[M113052]락트산나트륨 액60%|[M040426]염화나트륨|[M040702]포도당",
+ "main_item_ingr_eng": "Calcium Chloride Hydrate/Glucose/Magnesium Chloride Hexahydrate/Sodium Bicarbonate/Sodium Chloride/Sodium Lactate Solution 60%",
+ "edi_code": "",
+ "atc_code": "",
+ "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202603594",
+ "revisions": [
+  {
+   "revision_id": "202603594-7f06678e",
+   "content_sha256": "7f06678ec2e086bd80f58efcfb931cf3c7a7ddaff7e2c561a3da1336675cc5fb",
+   "ee_text": "만성 신부전 환자의 복막투석",
+   "ee_doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-11-28T21:17:21Z",
+   "last_observed_at": "2026-11-28T21:17:21Z",
+   "official_revision_date": "2026-11-24"
+  }
+ ],
+ "history_fetched_at": "2026-11-28T21:17:21Z"
+}

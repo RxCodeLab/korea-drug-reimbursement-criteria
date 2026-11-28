@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "item_seq": "202603589",
+ "item_name": "케이포비돈탈지면볼(포비돈요오드)",
+ "entp_name": "(주)한창메딕",
+ "permit_date": "20261124",
+ "cancel_date": "",
+ "status": "정상",
+ "main_item_ingr": "[M244708]포비돈요오드",
+ "main_item_ingr_eng": "Povidone Iodine",
+ "edi_code": "",
+ "atc_code": "",
+ "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202603589",
+ "revisions": [
+  {
+   "revision_id": "202603589-496d4041",
+   "content_sha256": "496d4041391f649b2ec10cabf7dfbf5a371fb27deb8f2fc04c6e53391d66cada",
+   "ee_text": "- 찢긴 상처, 화상, 창상의 살균소독 - 궤양, 농양의 살균소독 - 감염피부면의 소독 - 수술부위의 살균소독 - 주사 및 카테터 부위의 소독",
+   "ee_doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-11-28T21:16:52Z",
+   "last_observed_at": "2026-11-28T21:16:52Z",
+   "official_revision_date": "2026-11-24"
+  }
+ ],
+ "history_fetched_at": "2026-11-28T21:16:52Z"
+}

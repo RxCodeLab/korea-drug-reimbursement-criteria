@@ -7,7 +7,7 @@
  "permit_date": "20220427",
  "cancel_date": "",
  "status": "정상",
- "main_item_ingr": "[M210377]아셀렌산나트륨오수화물|[M243785]산화아연|[M255819]토코페롤아세테이트 2배산",
+ "main_item_ingr": "[M255819]토코페롤아세테이트 2배산|[M243785]산화아연|[M210377]아셀렌산나트륨오수화물",
  "main_item_ingr_eng": "Sodium Selenite Pentahydrate/Tocopherol Acetate Powder 50%/Zinc Oxide",
  "edi_code": "",
  "atc_code": "A11JB",
@@ -21,7 +21,7 @@
    "ee_doc_id": "1",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-08T09:01:16Z",
-   "last_observed_at": "2026-11-14T19:18:19Z",
+   "last_observed_at": "2026-11-28T21:15:31Z",
    "official_revision_date": "2022-04-27"
   }
  ]

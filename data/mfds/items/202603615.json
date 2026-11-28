@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "item_seq": "202603615",
+ "item_name": "이노엔엔에스케이주400",
+ "entp_name": "에이치케이이노엔(주)",
+ "permit_date": "20261127",
+ "cancel_date": "",
+ "status": "정상",
+ "main_item_ingr": "[M040426]염화나트륨|[M040438]염화칼륨",
+ "main_item_ingr_eng": "Potassium Chloride/Sodium Chloride",
+ "edi_code": "",
+ "atc_code": "",
+ "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202603615",
+ "revisions": [
+  {
+   "revision_id": "202603615-e6ad90c7",
+   "content_sha256": "e6ad90c7cbd83cf01f773a4b611fa4a59f581eeee1c8e4b86579962048a57e07",
+   "ee_text": "칼륨부족시 전해질 보정",
+   "ee_doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-11-28T21:17:45Z",
+   "last_observed_at": "2026-11-28T21:17:45Z",
+   "official_revision_date": "2026-11-27"
+  }
+ ],
+ "history_fetched_at": "2026-11-28T21:17:45Z"
+}

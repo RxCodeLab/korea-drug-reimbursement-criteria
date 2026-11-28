@@ -7,7 +7,7 @@
  "permit_date": "20261030",
  "cancel_date": "",
  "status": "정상",
- "main_item_ingr": "[M256191]콘드로이틴설페이트나트륨|[M223262]티아민질산염|[M255819]토코페롤아세테이트 2배산|[M040262]산화마그네슘",
+ "main_item_ingr": "[M040262]산화마그네슘|[M255819]토코페롤아세테이트 2배산|[M223262]티아민질산염|[M256191]콘드로이틴설페이트나트륨",
  "main_item_ingr_eng": "Magnesium Oxide/Sodium Chondroitin Sulfate/Thiamine Nitrate/Tocopherol Acetate Powder 50%",
  "edi_code": "",
  "atc_code": "",
@@ -21,7 +21,7 @@
    "ee_doc_id": "1",
    "normalizer_version": 3,
    "first_observed_at": "2026-11-07T18:56:36Z",
-   "last_observed_at": "2026-11-14T19:18:24Z",
+   "last_observed_at": "2026-11-28T21:15:35Z",
    "official_revision_date": "2026-10-30"
   }
  ]

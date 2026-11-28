@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "item_seq": "202603614",
+ "item_name": "감마빅연질캡슐",
+ "entp_name": "(주)바스칸바이오제약",
+ "permit_date": "20261127",
+ "cancel_date": "",
+ "status": "정상",
+ "main_item_ingr": "[M040262]산화마그네슘|[M223240]토코페롤아세테이트|[M051415]푸르설티아민|[M204304]피리독신염산염|[M208932]γ-오리자놀|[M096429]시아노코발라민",
+ "main_item_ingr_eng": "Cyanocobalamin/Fursultiamine/Gamma-Oryzanol/Magnesium Oxide/Pyridoxine Hydrochloride/Tocopherol Acetate",
+ "edi_code": "",
+ "atc_code": "",
+ "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202603614",
+ "revisions": [
+  {
+   "revision_id": "202603614-da5fc936",
+   "content_sha256": "da5fc93647e4bc551cb88b7a88920026985855593ea9f57c02768308682a2e79",
+   "ee_text": "○ 다음 경우의 비타민 E, B1, B6의 보급 - 육체피로 - 임신·수유기 - 병중·병후(병을 앓는 동안이나 회복 후)의 체력저하시 - 노년기 - 이 약에 함유된 비타민 등의 효능·효과는 다음과 같다. · 말초혈행장애 및 갱년기시 다음 증상의 완화 : 어깨ㆍ목결림, 수족저림ㆍ수족냉증(손발이 차가움) · 다음 증상의 완화 : 신경통, 근육통, 관절통(요통, 어깨결림 등), 구각염(입꼬리염), 구순염(입술염), 구내염(입안염), 설염(혀염), 습진, 피부염 · 각기 · 눈의 피로 ○ 마그네슘 결핍으로 인한 근육경련",
+   "ee_doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-11-28T21:17:43Z",
+   "last_observed_at": "2026-11-28T21:17:43Z",
+   "official_revision_date": "2026-11-27"
+  }
+ ],
+ "history_fetched_at": "2026-11-28T21:17:43Z"
+}

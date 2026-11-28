@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "item_seq": "202603557",
+ "item_name": "무코스타정100밀리그램(레바미피드)(수출용)",
+ "entp_name": "한국오츠카제약(주)",
+ "permit_date": "20261123",
+ "cancel_date": "",
+ "status": "정상",
+ "main_item_ingr": "[M083925]레바미피드",
+ "main_item_ingr_eng": "Rebamipide",
+ "edi_code": "",
+ "atc_code": "",
+ "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202603557",
+ "revisions": [
+  {
+   "revision_id": "202603557-fd3f1734",
+   "content_sha256": "fd3f173460a097df1068136e51f4a4ef913f241ca32791431b109f4ffb5cd27f",
+   "ee_text": "1. 위궤양 2. 다음 질환의 위점막병변(미란, 출혈, 발적, 부종)의 개선 : 급성위염, 만성위염의 급성악화기",
+   "ee_doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-11-28T21:16:47Z",
+   "last_observed_at": "2026-11-28T21:16:47Z",
+   "official_revision_date": "2026-11-23"
+  }
+ ],
+ "history_fetched_at": "2026-11-28T21:16:47Z"
+}

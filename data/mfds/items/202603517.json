@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "item_seq": "202603517",
+ "item_name": "라모스탈정25밀리그램(라모트리진)",
+ "entp_name": "명인제약(주)",
+ "permit_date": "20261117",
+ "cancel_date": "",
+ "status": "정상",
+ "main_item_ingr": "[M085586]라모트리진",
+ "main_item_ingr_eng": "Lamotrigine",
+ "edi_code": "",
+ "atc_code": "",
+ "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202603517",
+ "revisions": [
+  {
+   "revision_id": "202603517-4b0fda46",
+   "content_sha256": "4b0fda46db77461536aa3b03e209ba20c1aefbc47dace72fb3b64150d7e615b0",
+   "ee_text": "1. 간질(뇌전증) 1) 단독요법 및 부가요법 : 부분발작 및 전신 강직간대발작 2) 부가요법 : 레녹스-가스토 증후군에 의한 발작 2. 양극성 1형 장애 환자에서의 우울삽화의 재발 방지",
+   "ee_doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-11-28T21:15:37Z",
+   "last_observed_at": "2026-11-28T21:15:37Z",
+   "official_revision_date": "2026-11-17"
+  }
+ ],
+ "history_fetched_at": "2026-11-28T21:15:37Z"
+}
