@@ -12,8 +12,18 @@
  "edi_code": "625900181",
  "atc_code": "L01FX17",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202301485",
- "history_fetched_at": "2026-09-08T09:02:02Z",
+ "history_fetched_at": "2026-12-02T10:59:13Z",
  "revisions": [
+  {
+   "revision_id": "202301485-823c2b1d",
+   "content_sha256": "823c2b1deb2566012bf08ca81257861707ae367ba7be35cc398f576b743eb5ea",
+   "ee_text": "1. 삼중음성유방암(TNBC, triple negative breast cancer) - PD-1 또는 PD-L1 억제제 기반 치료에 적합하지 않은 절제 불가능한 국소 진행성 또는 전이성 TNBC 성인 환자의 1차 치료로서 단독요법 - PD-L1 발현이 양성(CPS ≥ 10)인 절제 불가능한 국소 진행성 또는 전이성 TNBC 성인 환자의 1차 치료로서 펨브롤리주맙과 병용요법 - 이전에 두 번 이상의 전신 치료를 받은 적이 있고, 그 중 적어도 한 번은 전이성 질환에서 치료를 받은, 절제 불가능한 국소 진행성 또는 전이성 TNBC 성인 환자의 치료로서 단독요법 2. 호르몬수용체 양성 및 인간표피성장인자수용체2 음성(HR+/HER2-) 유방암 절제 불가능한 또는 전이성인 HR+/HER2-(IHC 0, IHC 1+ 또는 IHC 2+/ISH–) 유방암으로 내분비 기반 치료와 진행성 단계에서 최소 두 번의 추가 전신 치료를 받은 성인 환자의 치료로서 단독요법",
+   "ee_doc_id": "20",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-02T10:59:13Z",
+   "last_observed_at": "2026-12-02T10:59:13Z",
+   "official_revision_date": "2026-12-01"
+  },
   {
    "revision_id": "202301485-cdf6a497",
    "content_sha256": "cdf6a497a09d335fdb2b6b234f31858491ccef4faa3e06397c3a167e31d80677",
