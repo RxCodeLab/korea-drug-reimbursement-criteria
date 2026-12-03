@@ -11,6 +11,7 @@ from urllib.parse import quote, unquote
 from html import escape as html_escape
 
 import mfds_match
+from class_names import CLASS_NAMES_PATH, resolve_class_headings
 from common import BASE, DATA
 from fetch_mfds import CLASS_HEADER, term_groups_from_titles
 from search import ACTION_LABELS, ROLE_ORDER
@@ -58,7 +59,10 @@ def load_normalized() -> list[dict]:
     return documents
 
 
-def build_index(documents: list[dict], names: dict[str, dict] | None = None) -> list[dict]:
+
+
+def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
+                class_headings: dict[str, str]) -> list[dict]:
     names = names or {}
     records: list[dict] = []
     for document in documents:
@@ -67,14 +71,18 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None) -> 
         for entry in document["entries"]:
             source = attachments[entry["attachment_ordinal"]]
             body = entry["body"]
+            class_no = entry["class_no"]
+            class_header = entry["class_header"]
+            if class_header.strip() == f"[{class_no}]":
+                class_header = class_headings.get(class_no, class_header)
             records.append({
                 "key": entry["block_identity"],
                 "title": entry["title"],
                 "body": body[:MAX_BODY_CHARS],
                 "truncated": len(body) > MAX_BODY_CHARS,
                 "action": entry["action"],
-                "class_no": entry["class_no"],
-                "class_header": entry["class_header"],
+                "class_no": class_no,
+                "class_header": class_header,
                 "effective_date": version["시행일자"],
                 "notice_number": version["발령번호"],
                 "sequence": version["행정규칙일련번호"],
@@ -723,16 +731,6 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
 GENERAL_CLASS = "[일반원칙]"
 
 
-def class_heading(entries: list[dict]) -> str:
-    """One heading per class number; the same number is worded differently across notices."""
-    class_no = entries[0]["class_no"]
-    if class_no == "일반원칙":
-        return "일반원칙"
-    headers = collections.Counter(entry["class_header"] for entry in entries
-                                  if entry["class_header"].startswith(f"[{class_no}]"))
-    return headers.most_common(1)[0][0] if headers else f"[{class_no}]"
-
-
 def unique_titles(groups: list[list[dict]], names: dict[str, dict]) -> dict[str, str]:
     """Page headings that differ between pages: the notice's title without its product list, then the full
     title, then the full title with the class number."""
@@ -756,7 +754,8 @@ def unique_titles(groups: list[list[dict]], names: dict[str, dict]) -> dict[str,
 
 
 def build_criteria_pages(groups: list[list[dict]], footer_label: str,
-                         names: dict[str, dict] | None = None) -> list[dict]:
+                         names: dict[str, dict] | None = None, *,
+                         class_headings: dict[str, str]) -> list[dict]:
     """Writes one page per criterion and returns catalog entries (title, path, class_header, class_no, lastmod)."""
     names = names or {}
     output = PUBLIC / "criteria"
@@ -764,12 +763,13 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
         shutil.rmtree(output)
     slugs = page_slugs([items[0]["identity"] for items in groups])
     titles = unique_titles(groups, names)
+    headings = {**class_headings, "일반원칙": "일반원칙"}
     entries = [{
         "identity": items[0]["identity"],
         "title": items[0]["title"],
         "path": f"criteria/{quote(slugs[items[0]['identity']])}.html",
         "class_no": items[0]["class_no"],
-        "class_header": items[0]["class_header"],
+        "class_header": headings.get(items[0]["class_no"], f'[{items[0]["class_no"]}]'),
         "lastmod": iso_date(max(record["notice_date"] for record in items)),
     } for items in groups]
     by_class: dict[str, list[dict]] = collections.defaultdict(list)
@@ -786,7 +786,7 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
         siblings = [(other["title"], own(other)) for other in by_class[entry["class_no"]]
                     if entry["class_no"] != "미상" and other is not entry]
         page = criteria_page(newest, items, entry["path"], names.get(entry["identity"]), related, siblings,
-                             titles[entry["identity"]], class_heading(by_class[entry["class_no"]]))
+                             titles[entry["identity"]], entry["class_header"])
         output.mkdir(parents=True, exist_ok=True)
         (output / f"{slugs[entry['identity']]}.html").write_text(
             page.replace(FOOTER_LABEL_PLACEHOLDER, footer_label) + chr(10), encoding="utf-8")
@@ -839,7 +839,7 @@ def static_drug_list(catalog: list[dict]) -> str:
     for entry in catalog:
         by_class[entry["class_no"]].append(entry)
     sections = "".join(
-        f"<h3>{html_escape(class_heading(by_class[class_no]))}</h3><ul>"
+        f'<h3>{html_escape(by_class[class_no][0]["class_header"])}</h3><ul>'
         + "".join(f'<li><a href="{entry["path"]}">{html_escape(entry["title"])}</a></li>' for entry in by_class[class_no])
         + "</ul>"
         for class_no in sorted(by_class, key=class_sort_key)
@@ -948,6 +948,8 @@ def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
     from hira_drug_site import ingest_site_baselines
 
     documents = load_normalized()
+    table_names = json.loads(CLASS_NAMES_PATH.read_text(encoding="utf-8"))["names"]
+    class_headings = resolve_class_headings(documents, table_names)
     criteria_documents = documents + ingest_site_baselines(documents, NORMALIZED.parent, required=include_hira)
     if replace_output and PUBLIC.exists():
         shutil.rmtree(PUBLIC)
@@ -957,14 +959,14 @@ def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
     mfds_rows, mfds_build = build_mfds_public(products)
     groups = criteria_groups(criteria_documents)
     names = criteria_names(groups, products)
-    index = build_index(criteria_documents, names)
+    index = build_index(criteria_documents, names, class_headings=class_headings)
     # Criteria load first; notices and attachments are fetched after them (assets/search-ui.js).
     criteria_rows = [browser_record(row, CRITERIA_INDEX_FIELDS) for row in index if row["class_no"]]
     document_rows = [browser_record(row, DOCUMENT_INDEX_FIELDS) for row in index if not row["class_no"]]
     (PUBLIC / "search-index.json").write_text(_compact_json(criteria_rows), encoding="utf-8")
     (PUBLIC / "documents-index.json").write_text(_compact_json(document_rows), encoding="utf-8")
     footer_label = latest_notice_label(documents) + last_success_label()
-    catalog = build_criteria_pages(groups, footer_label, names)
+    catalog = build_criteria_pages(groups, footer_label, names, class_headings=class_headings)
     write_page_redirects(catalog)
     latest_notice = latest_notice_date(documents)
     write_crawler_files([(SITE_URL, latest_notice)] + [(SITE_URL + entry["path"], entry["lastmod"]) for entry in catalog])

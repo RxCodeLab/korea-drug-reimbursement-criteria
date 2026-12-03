@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -50,6 +51,40 @@ def _document(entries: list[dict], attachments: list[dict] | None = None) -> dic
         "attachments": attachments or [_attachment(1, "annex")],
         "entries": entries,
     }
+
+
+@pytest.fixture
+def class_names_table(tmp_path):
+    source = {
+        "title": "의약품분류표", "issuer": "식품의약품안전처", "rule": "예규 제223호",
+        "effective": "20260223", "url": "https://www.law.go.kr/",
+    }
+    path = tmp_path / "drug_class_names.json"
+    path.write_text(json.dumps({"source": source, "names": {"123": "자율신경제"}}), encoding="utf-8")
+    return path
+
+
+def test_class_name_check_covers_notices_and_published_hira_rows(class_names_table):
+    notices = [_document([_entry("고시 기준", "본문")])]
+    hira_rows = [{"class_no": "123"}, {"class_no": "일반원칙"}, {"class_no": "미상"}]
+    assert verify.validate_class_names(notices, hira_rows, class_names_table) == []
+
+    notices[0]["entries"][0]["class_header"] = "[142]"
+    hira_rows.append({"class_no": "999"})
+    errors = verify.validate_class_names(notices, hira_rows, class_names_table)
+    assert len(errors) == 2
+    assert "[142]" in errors[0] and "[999]" in errors[1]
+
+
+def test_class_name_check_rejects_missing_source_field_and_invalid_key(class_names_table):
+    table = json.loads(class_names_table.read_text(encoding="utf-8"))
+    del table["source"]["url"]
+    table["names"]["24"] = "잘못된 번호"
+    class_names_table.write_text(json.dumps(table), encoding="utf-8")
+
+    errors = verify.validate_class_names([], [], class_names_table)
+    assert len(errors) == 2
+    assert "[url]" in errors[0] and "[24]" in errors[1]
 
 
 def test_boundary_check_rejects_body_swallowed_into_title() -> None:

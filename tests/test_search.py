@@ -1,7 +1,7 @@
 import collections
 import json
 import re
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import pytest
 
@@ -742,7 +742,8 @@ def test_criteria_page_links_general_principle_and_siblings(tmp_path, monkeypatc
                "block_identity": "[일반원칙]당뇨병용제", "body": "일반원칙 본문"}
     document["entries"] = [drug, sibling, general, notice]
 
-    catalog = build_site.build_criteria_pages(build_site.criteria_groups([document]), "")
+    headings = build_site.resolve_class_headings([document], {})
+    catalog = build_site.build_criteria_pages(build_site.criteria_groups([document]), "", class_headings=headings)
 
     page = (public / "criteria" / "396-dapagliflozin경구제.html").read_text(encoding="utf-8")
     assert '함께 적용되는 일반원칙: <a href="%EC%9D%BC%EB%B0%98%EC%9B%90%EC%B9%99-%EB%8B%B9%EB%87%A8%EB%B3%91%EC%9A%A9%EC%A0%9C.html">당뇨병용제</a>' in page
@@ -806,6 +807,44 @@ def test_catalog_groups_by_class_number_across_header_wordings():
     listing = build_site.static_drug_list([entry("A", "[142] 자격요법제"), entry("B", "[142] 자격료법제"),
                                            entry("C", "[142] 자격요법제")])
     assert listing.count("<h3>") == 1 and "<h3>[142] 자격요법제</h3>" in listing
+
+
+def test_class_heading_resolver_uses_newest_named_notice_and_table_fallback():
+    older, latest_named, latest_bare = [normalized_document() for _ in range(3)]
+    older["entries"][0]["class_header"] = "[219] 이전 명칭"
+    latest_named["version"]["발령일자"] = "20250101"
+    latest_named["entries"][0]["class_header"] = "[219] 최근 명칭"
+    latest_bare["version"]["발령일자"] = "20250102"
+    latest_bare["entries"][0]["class_header"] = "[219]"
+    latest_bare["entries"].extend([
+        {**latest_bare["entries"][0], "class_header": "[219]   "},
+        {**latest_bare["entries"][0], "class_no": "123", "class_header": "[123]"},
+        {**latest_bare["entries"][0], "class_no": "999", "class_header": "[123] 다른 분류"},
+    ])
+
+    assert build_site.resolve_class_headings(
+        [latest_bare, older, latest_named], {"219": "식약처 명칭", "123": "자율신경제"},
+    ) == {"219": "[219] 최근 명칭", "123": "[123] 자율신경제"}
+
+
+def test_resolved_class_headings_for_pages_and_bare_search_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_site, "PUBLIC", tmp_path)
+    old, recent = [normalized_document() for _ in range(2)]
+    old["entries"][0]["class_header"] = "[219] 고시 명칭"
+    recent["version"].update(시행일자="20250201", 발령일자="20250130", 행정규칙일련번호="seq-2")
+    recent["entries"][0]["class_header"] = "[219]"
+    headings = build_site.resolve_class_headings([old, recent], {})
+    catalog = build_site.build_criteria_pages(
+        build_site.criteria_groups([old, recent]), "", class_headings=headings,
+    )
+
+    assert "<h3>[219] 고시 명칭</h3>" in build_site.static_drug_list(catalog)
+    page = (tmp_path / unquote(catalog[0]["path"])).read_text(encoding="utf-8")
+    assert "› [219] 고시 명칭</nav>" in page
+
+    old["entries"][0]["class_header"] = "[219] 원래 검색 문구"
+    rows = build_site.build_index([old, recent], class_headings=headings)
+    assert [r["class_header"] for r in rows if r["class_no"]] == ["[219] 원래 검색 문구", "[219] 고시 명칭"]
 
 
 def test_mfds_shards_cover_every_row_and_fragment(tmp_path):
