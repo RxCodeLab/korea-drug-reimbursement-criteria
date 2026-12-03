@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>페이지를 찾을 수 없습니다</title>
+</head>
+<body>
+<h1>페이지를 찾을 수 없습니다</h1>
+<p><a id="home" href="/korea-drug-reimbursement-criteria/">약제 급여기준 검색으로 돌아가기</a></p>
+<script>
+(() => {
+  const home = document.getElementById("home");
+  const path = location.pathname;
+  const criterion = path.match(/^(.*?)\/criteria\/(.*)$/);
+  if (!criterion) {
+    if (!path.startsWith(home.pathname)) home.href = "/";
+    return;
+  }
+
+  const root = new URL(location.origin);
+  root.pathname = criterion[1] + "/";
+  home.href = root.href;
+  let filename;
+  try {
+    filename = decodeURIComponent(criterion[2].split("/").pop());
+  } catch {
+    return;
+  }
+  const query = filename.replace(/\.html$/i, "")
+    .replace(/^(?:[0-9]{3}|일반원칙)-/, "")
+    .replace(/-/g, " ").trim();
+  if (query) {
+    root.searchParams.set("q", query);
+    location.replace(root.href);
+  }
+})();
+</script>
+</body>
+</html>

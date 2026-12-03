@@ -1,6 +1,7 @@
 import collections
 import json
 import re
+from urllib.parse import quote
 
 import pytest
 
@@ -587,6 +588,53 @@ def test_index_footer_shows_last_success_date_without_failure_markup(tmp_path, m
         assert "수록 고시 중 최근 발령일: 2024-12-31" in section
         assert "마지막 수집 성공: 2026-09-06" in section
         assert "실패" not in section and "시도" not in section and "warn" not in section
+
+
+@pytest.fixture
+def redirect_build(tmp_path, monkeypatch):
+    normalized = tmp_path / "normalized"
+    normalized.mkdir()
+    document = normalized_document()
+    (normalized / "seq-1.json").write_text(json.dumps(document), encoding="utf-8")
+    monkeypatch.setattr(build_site, "NORMALIZED", normalized)
+    public = tmp_path / "public"
+    monkeypatch.setattr(build_site, "PUBLIC", public)
+    return public, tmp_path / "page_redirects.json"
+
+
+def test_build_writes_redirects_outside_sitemap_and_search_index(redirect_build):
+    public, mapping = redirect_build
+    build_site.main()
+    index = (public / "search-index.json").read_bytes()
+    old_slug = "219-dapagliflozin-경구제"
+    new_slug = "219-dapagliflozin경구제"
+    mapping.write_text(json.dumps({old_slug: new_slug}, ensure_ascii=False), encoding="utf-8")
+    build_site.main()
+
+    target = f"{quote(new_slug)}.html"
+    page = (public / "criteria" / f"{old_slug}.html").read_text(encoding="utf-8")
+    assert '<html lang="ko">' in page
+    assert f'<meta http-equiv="refresh" content="0; url={target}">' in page
+    assert f'<link rel="canonical" href="{target}">' in page
+    assert '<meta name="robots" content="noindex">' in page
+    assert f'<a href="{target}">이 기준은 새 주소로 옮겨졌습니다</a>' in page
+    assert (public / "criteria" / f"{new_slug}.html").is_file()
+    sitemap = (public / "sitemap.xml").read_text(encoding="utf-8")
+    assert f"/criteria/{target}</loc>" in sitemap
+    assert f"/criteria/{quote(old_slug)}.html</loc>" not in sitemap
+    assert (public / "search-index.json").read_bytes() == index
+    assert (public / "404.html").read_bytes() == (build_site.SITE_FILES / "404.html").read_bytes()
+
+
+@pytest.mark.parametrize(("old_slug", "new_slug", "error"), [
+    ("219-이전주소", "219-없는페이지", "이동할 기준 페이지가 생성되지 않았습니다"),
+    ("219-dapagliflozin경구제", "219-dapagliflozin경구제", "이전 기준 주소가 실제 기준 페이지와 겹칩니다"),
+])
+def test_build_rejects_invalid_redirects(redirect_build, old_slug, new_slug, error):
+    _, mapping = redirect_build
+    mapping.write_text(json.dumps({old_slug: new_slug}, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match=error):
+        build_site.main()
 
 
 def test_identity_slug_is_stable_across_title_changes(tmp_path, monkeypatch):

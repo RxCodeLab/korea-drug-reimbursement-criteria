@@ -6,7 +6,7 @@ import json
 import re
 import shutil
 import unicodedata
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from html import escape as html_escape
 
@@ -793,6 +793,40 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
     return entries
 
 
+def write_page_redirects(catalog: list[dict]) -> None:
+    mapping_path = NORMALIZED.parent / "page_redirects.json"
+    if not mapping_path.exists():
+        return
+
+    redirects = json.loads(mapping_path.read_text(encoding="utf-8"))
+    criteria_paths = {unquote(entry["path"]) for entry in catalog}
+    for old_slug, new_slug in redirects.items():
+        if not re.fullmatch(r"[0-9a-z가-힣]+(?:-[0-9a-z가-힣]+)*", old_slug):
+            raise ValueError(f"이전 기준 주소 형식이 잘못되었습니다: {old_slug}")
+        if f"criteria/{old_slug}.html" in criteria_paths:
+            raise ValueError(f"이전 기준 주소가 실제 기준 페이지와 겹칩니다: {old_slug}")
+        if f"criteria/{new_slug}.html" not in criteria_paths:
+            raise ValueError(f"이동할 기준 페이지가 생성되지 않았습니다: {old_slug} → {new_slug}")
+
+    for old_slug, new_slug in redirects.items():
+        target = f"{quote(new_slug)}.html"
+        page = f"""<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>기준 주소 변경</title>
+<meta http-equiv="refresh" content="0; url={target}">
+<link rel="canonical" href="{target}">
+<meta name="robots" content="noindex">
+</head>
+<body>
+<a href="{target}">이 기준은 새 주소로 옮겨졌습니다</a>
+</body>
+</html>
+"""
+        (PUBLIC / "criteria" / f"{old_slug}.html").write_text(page, encoding="utf-8")
+
+
 def class_sort_key(class_no: str) -> tuple:
     return (0, 0) if not class_no.isdigit() else (1, int(class_no))
 
@@ -931,6 +965,7 @@ def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
     (PUBLIC / "documents-index.json").write_text(_compact_json(document_rows), encoding="utf-8")
     footer_label = latest_notice_label(documents) + last_success_label()
     catalog = build_criteria_pages(groups, footer_label, names)
+    write_page_redirects(catalog)
     latest_notice = latest_notice_date(documents)
     write_crawler_files([(SITE_URL, latest_notice)] + [(SITE_URL + entry["path"], entry["lastmod"]) for entry in catalog])
     page = render_index_page(catalog, footer_label, latest_effective_date(documents), latest_notice, mfds_build)
