@@ -3,6 +3,7 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 import common
@@ -310,3 +311,38 @@ def test_timeout_budget_documented_for_full_sweep():
     """토요일 전량 실행(열거 ~8분 + 매칭 + 이력 백필)이 350분 예산 안에 들어온다는 근거가 있어야 한다."""
     document = yaml.safe_load(_source())
     assert document["jobs"]["build"]["timeout-minutes"] == 350
+
+
+def test_mfds_snapshot_is_built_on_full_listings_and_published_to_a_fixed_release():
+    workflow = yaml.safe_load(_source())
+    build = {step.get("name"): step for step in workflow["jobs"]["build"]["steps"]}
+    publish = {step.get("name"): step for step in workflow["jobs"]["publish-data"]["steps"]}
+    condition = build["Build MFDS SQLite"]["if"]
+    assert f"github.event.schedule == '{_schedule_crons(workflow)[1]}'" in condition
+    assert "steps.fetch_mfds.outcome == 'success'" in condition
+    assert "inputs.full_sweep" not in condition
+    order = list(build)
+    assert order.index("Build MFDS SQLite") < order.index("Audit collected data for leaked secrets")
+    assert order.index("Audit collected data for leaked secrets") < order.index("Compress MFDS SQLite")
+    assert build["Compress MFDS SQLite"]["if"] == "steps.build_mfds_db.outcome == 'success'"
+    assert "data/mfds.db.gz" in next(step for step in workflow["jobs"]["build"]["steps"]
+                                     if step.get("uses", "").startswith("actions/upload-artifact"))["with"]["path"]
+    run = publish["Publish MFDS SQLite snapshot"]["run"]
+    assert "--latest=false" in run and "gh release upload mfds-latest" in run and "--clobber" in run
+
+
+@pytest.mark.parametrize("artifact", ["data/cautions/cautions.jsonl", "data/mfds.db"])
+def test_secret_audit_rejects_decoded_mfds_key_across_chunks(tmp_path, artifact):
+    workflow = yaml.safe_load(_source())
+    audit = next(step for step in workflow["jobs"]["build"]["steps"]
+                 if step.get("name") == "Audit collected data for leaked secrets")
+    path = tmp_path / artifact
+    path.parent.mkdir(parents=True)
+    encoded, decoded = "fake%2FMFDS%3D", "fake/MFDS="
+    path.write_bytes(b"x" * (1024 * 1024 - 3) + decoded.encode())
+    result = subprocess.run(["bash", "-c", audit["run"]], cwd=tmp_path,
+                            env={**os.environ, "DATA_GO_KEY": encoded, "LAW_OC": ""},
+                            capture_output=True, text=True)
+    assert result.returncode == 1
+    assert artifact in result.stdout
+    assert all(value not in result.stdout + result.stderr for value in (encoded, decoded))

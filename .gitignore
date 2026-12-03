@@ -9,6 +9,10 @@ data/raw/
 data/versions.json
 
 data/criteria.db
+data/cautions/
+data/mfds.db
+data/mfds.db.gz
+data/mfds.db.gz.sha256
 data/criteria.db.tmp
 data/report_*.html
 public/

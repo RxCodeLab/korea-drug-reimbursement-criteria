@@ -8,10 +8,12 @@ import sqlite3
 import sys
 import tempfile
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
-from common import DATA, DB_PATH, RAW, has_credential_query
+from common import DATA, DATE_YYYYMMDD, DB_PATH, RAW, has_credential_query
+from fetch_mfds import CAUTIONS_PATH, EE, SCHEMA_VERSION, UD, DocSpec
 from documents import normalize_punctuation
 from ingest import RE_PUMMYEONG, norm_title
 
@@ -105,37 +107,109 @@ def revision_title_errors(documents: Iterable[dict]) -> list[str]:
     return sorted(errors)
 
 
+MFDS_PRODUCT_COLUMNS = (
+    "item_seq", "item_name", "entp_name", "permit_date", "cancel_date", "status", "main_item_ingr",
+    "main_item_ingr_eng", "edi_code", "atc_code", "source_url",
+)
+
+
+def _validate_mfds_date(value: str, *, legacy: bool = False) -> None:
+    if legacy and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        value = value.replace("-", "")
+    if not DATE_YYYYMMDD.fullmatch(value):
+        raise ValueError("날짜는 YYYYMMDD 형식이어야 합니다")
+    datetime.strptime(value, "%Y%m%d")
+
+
+def _validate_mfds_timestamp(value: object) -> None:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value):
+        raise ValueError("관찰 시각은 UTC ISO 형식이어야 합니다")
+    datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+
+
+def _validate_mfds_source(record: dict) -> None:
+    if "source_url" in record:
+        source = record["source_url"]
+        if not isinstance(source, str) or not source.startswith("https://") or has_credential_query(source):
+            raise ValueError("출처 URL 형식이 잘못되었거나 인증정보가 들어 있습니다")
+
+
+def _validate_mfds_revisions(item: dict, spec: DocSpec, label: str) -> None:
+    revisions = item.get(spec.revisions, [])
+    if not isinstance(revisions, list) or (spec is EE and not revisions):
+        raise ValueError(f"{label} 이력 형식이 잘못되었습니다")
+    if spec.fetched_at in item:
+        _validate_mfds_timestamp(item[spec.fetched_at])
+    seen: set[str] = set()
+    for revision in revisions:
+        if not isinstance(revision, dict) or not isinstance(revision.get(spec.text), str):
+            raise ValueError(f"{label} 개정 형식이 잘못되었습니다")
+        text = revision[spec.text]
+        content_hash = revision["content_sha256"]
+        if hashlib.sha256(text.encode("utf-8")).hexdigest() != content_hash:
+            raise ValueError(f"{label} SHA-256이 일치하지 않습니다")
+        if revision["revision_id"] != f"{item['item_seq']}-{content_hash[:8]}":
+            raise ValueError("허가사항 개정 식별자가 일치하지 않습니다")
+        if content_hash in seen:
+            raise ValueError(f"같은 {label} 개정이 중복되었습니다")
+        seen.add(content_hash)
+        if not isinstance(revision[spec.doc_id], str):
+            raise ValueError(f"{label} 문서 식별자 형식이 잘못되었습니다")
+        for field in ("first_observed_at", "last_observed_at"):
+            _validate_mfds_timestamp(revision[field])
+        if "official_revision_date" in revision:
+            _validate_mfds_date(revision["official_revision_date"], legacy=spec is EE)
+        _validate_mfds_source(revision)
+
+
+def read_mfds_item(path: Path) -> dict:
+    item = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(item, dict) or type(item.get("schema_version")) is not int
+            or item["schema_version"] != SCHEMA_VERSION or item.get("complete") is not True):
+        raise ValueError("식약처 품목 스키마가 일치하지 않습니다")
+    if any(not isinstance(item.get(column), str) for column in MFDS_PRODUCT_COLUMNS):
+        raise ValueError("식약처 품목 필드가 없거나 형식이 잘못되었습니다")
+    if item["item_seq"] != path.stem:
+        raise ValueError("파일명과 품목기준코드가 다릅니다")
+    _validate_mfds_source(item)
+    for field in ("permit_date", "cancel_date"):
+        if item[field]:
+            _validate_mfds_date(item[field])
+    _validate_mfds_revisions(item, EE, "효능·효과")
+    _validate_mfds_revisions(item, UD, "용법·용량")
+    return item
+
+
 def validate_mfds_items(items_dir: Path = MFDS_ITEMS) -> list[str]:
     errors: list[str] = []
-    for path in sorted(items_dir.glob("*.json")) if items_dir.exists() else []:
+    for path in sorted(items_dir.glob("*.json")):
         try:
-            item = json.loads(path.read_text(encoding="utf-8"))
-            sequence = str(item["item_seq"])
-            if item.get("schema_version") != 1 or item.get("complete") is not True:
-                raise ValueError("schema-v1 MFDS 품목 형식에 맞지 않습니다")
-            if path.stem != sequence:
-                raise ValueError("파일명과 품목기준코드가 다릅니다")
-            if has_credential_query(item["source_url"]):
-                raise ValueError("출처 URL에 인증정보가 들어 있습니다")
-            revisions = item["revisions"]
-            if not isinstance(revisions, list) or not revisions:
-                raise ValueError("효능·효과 관찰 이력이 없습니다")
-            seen: set[str] = set()
-            for revision in revisions:
-                text = revision["ee_text"]
-                content_hash = revision["content_sha256"]
-                if hashlib.sha256(text.encode("utf-8")).hexdigest() != content_hash:
-                    raise ValueError("효능·효과 SHA-256이 일치하지 않습니다")
-                if revision["revision_id"] != f"{sequence}-{content_hash[:8]}":
-                    raise ValueError("허가사항 개정 식별자가 일치하지 않습니다")
-                if content_hash in seen:
-                    raise ValueError("같은 효능·효과 개정이 중복되었습니다")
-                seen.add(content_hash)
-                if not revision["first_observed_at"] or not revision["last_observed_at"]:
-                    raise ValueError("관찰 시각이 없습니다")
-        except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            read_mfds_item(path)
+        except (OSError, KeyError, TypeError, ValueError) as exc:
             errors.append(f"{path}: {exc}")
     return errors
+
+
+def read_mfds_cautions(path: Path) -> Iterable[dict]:
+    seen: set[str] = set()
+    with path.open(encoding="utf-8") as source:
+        for number, line in enumerate(source, start=1):
+            try:
+                caution = json.loads(line)
+                fields = ("item_seq", "text", "doc_id", "observed_at")
+                if not isinstance(caution, dict) or any(not isinstance(caution.get(key), str) for key in fields):
+                    raise ValueError("주의사항 필드가 없거나 형식이 잘못되었습니다")
+                sequence = caution["item_seq"]
+                if not re.fullmatch(r"[0-9]+", sequence) or sequence in seen:
+                    raise ValueError("주의사항 품목기준코드가 잘못되었거나 중복되었습니다")
+                _validate_mfds_timestamp(caution["observed_at"])
+                _validate_mfds_source(caution)
+                seen.add(sequence)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{path}:{number}: {exc}") from None
+            yield caution
+    if not seen:
+        raise ValueError(f"{path}: 주의사항 목록이 비어 있습니다")
 
 
 def validate() -> list[str]:
@@ -200,6 +274,12 @@ def validate() -> list[str]:
 
     errors.extend(revision_title_errors(normalized.values()))
     errors.extend(validate_mfds_items())
+    if CAUTIONS_PATH.exists():
+        try:
+            for _ in read_mfds_cautions(CAUTIONS_PATH):
+                pass
+        except (OSError, ValueError) as exc:
+            errors.append(str(exc))
 
     errors.extend(validate_database(normalized))
     errors.extend(validate_hira_baselines(normalized.values()))

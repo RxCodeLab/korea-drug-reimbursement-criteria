@@ -12,7 +12,7 @@ from html import escape as html_escape
 
 import mfds_match
 from common import BASE, DATA
-from fetch_mfds import CLASS_HEADER, term_groups_from_titles
+from fetch_mfds import CLASS_HEADER, UD, term_groups_from_titles
 from search import ACTION_LABELS, ROLE_ORDER
 
 ASSETS = BASE / "assets"
@@ -235,6 +235,8 @@ def build_mfds_public(products: list[dict] | None = None) -> tuple[list[list[obj
         ])
         if products is not None:
             products.append({key: record.get(key) or "" for key in PRODUCT_FIELDS})
+        record.pop(UD.revisions, None)
+        record.pop(UD.fetched_at, None)
         (items_dir / path.name).write_text(_compact_json(record), encoding="utf-8")
     rows.sort(key=lambda r: (r[1], r[0]))
     return rows, write_mfds_indexes(output, rows)

@@ -55,6 +55,20 @@ dapagliflozin
 SELECT rowid FROM fts WHERE fts MATCH '다파글리플로진';
 ```
 
+### 식약처 허가 품목 SQLite
+
+식약처 허가 품목은 [mfds.db.gz](https://github.com/RxCodeLab/korea-drug-reimbursement-criteria/releases/download/mfds-latest/mfds.db.gz)로 공개됩니다. 매주 토요일 전 품목을 다시 받아 만들며 압축을 풀면 SQLite 파일입니다.
+
+| 테이블 | 내용 |
+| --- | --- |
+| `products` | 품목기준코드, 제품명, 업체명, 성분, 허가일, 허가 상태와 취소일, EDI·ATC 코드 |
+| `indications` | 효능·효과와 그 변경 이력(`revision_no` 0이 현재) |
+| `usages` | 용법·용량과 그 변경 이력(`revision_no` 0이 현재, 공식 개정일은 `YYYYMMDD`) |
+| `cautions` | 사용상의 주의사항(최근 전량 열거 시점의 현재 문서만) |
+| `build_info` | 생성 시각, 주의사항을 받은 시각, 테이블별 행 수 |
+
+용법·용량의 과거 이력은 실행마다 미수집 품목을 최대 200개씩 추가로 조회해 채웁니다.
+
 ### HIRA 단독 약제 기준 스냅샷 갱신
 
 최신 HIRA 감사 인벤토리와 팝업·기준집 캐시(`data/hira_portal/`), L1 약제 원장(`data/items/mohw_drug.jsonl`), 복지부 정규화 자료를 갖춘 감사 작업 디렉터리에서 `python hira_drug_site.py --refresh --as-of YYYYMMDD`를 실행합니다. 생성된 `data/hira_drug_baselines.json`과 `data/hira_drug_baselines.manifest.json`의 수록·제외 목록, 원문, 분류 및 시행일 근거의 변경을 함께 검토합니다. 변경을 승인한 경우에만 `hira_drug_site.py`의 `REVIEWED_AS_OF`와 `REVIEWED_MEMBERSHIP`을 갱신합니다. 팝업별 상태와 근거 해시는 `membership_claims(rows, manifest)`로 계산할 수 있습니다. 이후 `python ingest.py && python verify.py && python build_site.py`로 확인합니다. 감사 캐시가 없는 기본 빌드도 코드에 고정된 검토 기록을 대조합니다.
