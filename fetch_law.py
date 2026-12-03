@@ -17,6 +17,8 @@ from common import (
 
 LIST_URL = "https://www.law.go.kr/DRF/lawSearch.do"
 SVC_URL = "https://www.law.go.kr/DRF/lawService.do"
+RULE_ID = "37382"
+FIRST_EFFECTIVE = "20180101"
 VERSION_FIELDS = ("행정규칙일련번호", "시행일자", "발령일자", "발령번호", "행정규칙명")
 ZIP_FORMATS = {"hwpx", "docx", "xlsx", "zip"}
 CFB_SIGNATURE = bytes.fromhex("D0CF11E0A1B11AE1")
@@ -115,14 +117,16 @@ def list_versions() -> list[dict]:
         while True:
             j = api_json(LIST_URL, {
                 "OC": oc, "target": "admrul", "type": "JSON", "nw": nw,
-                "query": RULE_NAME, "display": 100, "page": page, "sort": "efdes",
+                "query": RULE_NAME.removesuffix("(약제)"), "display": 100, "page": page, "sort": "efdes",
             })
             body = j.get("AdmRulSearch", {})
             page_items = body.get("admrul", [])
             if isinstance(page_items, dict):
                 page_items = [page_items]
-            items = [it for it in page_items if it.get("행정규칙명") == RULE_NAME]
-            versions.extend(items)
+            versions.extend(
+                it for it in page_items
+                if str(it.get("행정규칙ID")) == RULE_ID and it.get("시행일자", "") >= FIRST_EFFECTIVE
+            )
             total = int(body.get("totalCnt", 0))
             if page * 100 >= total or not page_items:
                 break
@@ -229,7 +233,7 @@ def main() -> None:
 
     versions = list_versions()
     if not versions:
-        raise SystemExit("API가 정확히 일치하는 고시 버전을 반환하지 않았습니다")
+        raise SystemExit("API가 대상 연혁의 고시 버전을 반환하지 않았습니다")
     print(f"연혁 총 {len(versions)}건 (시행 {versions[0]['시행일자']} ~ {versions[-1]['시행일자']})")
     atomic_json(RAW.parent / "versions.json", [version_metadata(version) for version in versions])
 

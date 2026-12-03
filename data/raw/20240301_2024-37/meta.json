@@ -1,0 +1,57 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000236932",
+  "시행일자": "20240301",
+  "발령일자": "20240229",
+  "발령번호": "2024-37",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(악제)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=138389545",
+   "original_name": "「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」 일부개정고시.hwpx",
+   "stored_name": "001_「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」 일부개정고시.hwpx",
+   "format": "hwpx",
+   "role": "notice",
+   "size": 63062,
+   "sha256": "52598fb191b4ff5c3353d077313287237d600115b515ae807f6fc84d8420972e",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=138389549",
+   "original_name": "「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」 일부개정고시.pdf",
+   "stored_name": "002_「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」 일부개정고시.pdf",
+   "format": "pdf",
+   "role": "notice",
+   "size": 327549,
+   "sha256": "c20f95418b27e7ddae519f2dc983f7af0a160097cca29928f7a1348ed8eb3de3",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=138389593",
+   "original_name": "별지. 변경 급여기준.hwpx",
+   "stored_name": "003_별지. 변경 급여기준.hwpx",
+   "format": "hwpx",
+   "role": "annex",
+   "size": 74116,
+   "sha256": "411e27befe7008ce4dae20703710ac93d57913bf0b1150bd86d26a1835e8e899",
+   "status": "complete"
+  },
+  {
+   "ordinal": 4,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=138389597",
+   "original_name": "별지. 변경 급여기준.pdf",
+   "stored_name": "004_별지. 변경 급여기준.pdf",
+   "format": "pdf",
+   "role": "annex",
+   "size": 546724,
+   "sha256": "d6e5b0df6354b65b0c6328cce7ef85fb349031b97609f61d97a6f52bce05f386",
+   "status": "complete"
+  }
+ ]
+}

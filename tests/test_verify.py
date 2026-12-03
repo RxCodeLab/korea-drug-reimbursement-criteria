@@ -139,3 +139,36 @@ def test_database_check_leaves_original_untouched(built_database: tuple[Path, di
     assert verify.validate_database(normalized) == []
     assert database.read_bytes() == before and database.stat().st_mtime_ns == mtime
     assert not list(database.parent.glob("*.db-*"))
+
+
+@pytest.mark.parametrize("title", [
+    "Ozanimod 경구제 (품명: 제포시아캡슐",
+    "약제 ［용량",
+    "약제 ([용량)]",
+    "약제 ]",
+])
+def test_boundary_check_rejects_unbalanced_title_brackets(title: str) -> None:
+    errors = verify.entry_boundary_errors(_document([_entry(title, "본문")]))
+    assert len(errors) == 1 and "괄호" in errors[0]
+
+
+def test_boundary_check_preserves_documented_valganciclovir_typo() -> None:
+    title = "Valganciclovir 경구제 (품명: 발싸이트정450밀리그람 등, 발싸이트액제용분말))"
+    attachment_sha256 = "c0804889354b803a880da007b8e0421922bed0638fdcd87657d88094484ac79f"
+    entry = {**_entry(title, "본문", class_no="629"), "attachment_sha256": attachment_sha256}
+    document = _document([entry])
+    document["version"]["행정규칙일련번호"] = "2100000232082"
+    assert verify.entry_boundary_errors(document) == []
+    entry["attachment_sha256"] = DIGEST
+    assert "괄호" in verify.entry_boundary_errors(document)[0]
+
+
+def test_revision_title_check_rejects_balanced_prefix_of_sibling_revision() -> None:
+    short = _document([_entry("Ozanimod 경구제", "본문")])
+    short["version"]["발령번호"] = "2024-55"
+    long = _document([_entry("Ozanimod 경구제 (품명: 제포시아캡슐 0.92밀리그램 등)", "본문")])
+    errors = verify.revision_title_errors([short, long])
+    assert len(errors) == 1 and "2024-55" in errors[0] and "2026-176" in errors[0]
+    assert verify.revision_title_errors([long, long]) == []
+    short["entries"][0] = _entry("Ozanimod 경구제", "본문", class_no="219")
+    assert verify.revision_title_errors([short, long]) == []

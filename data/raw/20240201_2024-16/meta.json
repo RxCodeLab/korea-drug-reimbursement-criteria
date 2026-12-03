@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000235864",
+  "시행일자": "20240201",
+  "발령일자": "20240130",
+  "발령번호": "2024-16",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(악제)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=137406405",
+   "original_name": "(2024-16호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwpx",
+   "stored_name": "001_(2024-16호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 53578,
+   "sha256": "c89fa999b15765a7550f08447e157a21a5a47fc5708fb728c3ac2dd75e4d70ec",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=137420805",
+   "original_name": "(2024-16호) 제개정이유서.hwp",
+   "stored_name": "002_(2024-16호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 22016,
+   "sha256": "7f81d7934c6ac3284f329bee08cfa7c6a61dda7f3ffc0ab778ae90b4bdfbb447",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=137420809",
+   "original_name": "(2024-16호) 제개정이유서.pdf",
+   "stored_name": "003_(2024-16호) 제개정이유서.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 34754,
+   "sha256": "9382f88f8624897a33dab1c57ed949e9cdda358b13c238ddd3d87988e09ba565",
+   "status": "complete"
+  }
+ ]
+}

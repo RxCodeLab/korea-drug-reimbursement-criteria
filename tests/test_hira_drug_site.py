@@ -115,7 +115,9 @@ def test_default_ingest_build_and_gate_use_same_hira_input_without_local_cache(h
     assert "건강보험심사평가원 보험인정기준" in html
     assert "기준 본문 출처" in html
     assert row["popup_url"].replace("&", "&amp;") in html
-    assert "2017-12-01 시행" in html and "고시 제2017-215호" in html
+    assert "2017-12-01 시행" in html and "· 관련 고시 제2017-215호" in html
+    assert "기준 1건 수록" in html
+    assert "수록 기준" in html
     assert row["text"] in html
 
 

@@ -1,5 +1,3 @@
-"""Reviewed HIRA drug criteria and their publication provenance."""
-
 import argparse
 import hashlib
 import json
@@ -59,8 +57,6 @@ PREVIOUS_DATE = re.compile(
 PREVIOUS_DATE_VALUE = re.compile(DATE.pattern + r"(?!\d|[./-]\s*\d)(?:\s*일|\.)?")
 UNREADABLE_DATE = object()
 
-# Same-notice copies confirmed by comparing the cached text with the MOHW site entry.
-# The exclusions apply only while the mapped MOHW notice and entry are present.
 SITE_EQUIVALENTS = {
     "[114]loxoprofensodium60mg경구제": "[114]loxoprofensodiumhydrate60mg경구제",
     "[124]hyoscinebutylbromide주사제": "[421]hyoscinebutylbromide주사제",
@@ -68,13 +64,15 @@ SITE_EQUIVALENTS = {
     "[439]onasemnogeneabeparvovec주사제": "[119]onasemnogeneabeparvovec주사제",
     "[미상]cholinealfoscerate경구시럽주사제": "[119]cholinealfoscerate경구ᆞ시럽ᆞ주사제",
     "[미상]clonidinehydrochloride경구제": "[119]clonidinehcl경구제",
+    "[미상]vilanteroltrifenatate+fluticasonefuroate+umeclidinium흡입제": (
+        "[229]vilanteroltrifenatate+fluticasonefuroate+umeclidinium흡입제"
+    ),
     "[일반원칙]경구용서방형제제(정제,캡슐제,과립제)분할처방투여기준": (
         "[일반원칙]경구용서방형제제(정제,캡슐제,과립제)분할처방.투여"
     ),
     "[일반원칙]일회용인공누액제sodiumhyaluronate": "[일반원칙]일회용인공누액제",
 }
 
-# Reviewed product spellings for this predecessor, including its dose-qualified legacy label.
 PRODUCT_ALIASES = {
     "20171201/0007/1": {"쎄레브렉스캡슐", "쎄레브렉스캡슐200밀리그람", "세레브렉스캡슐"},
 }
@@ -944,7 +942,6 @@ def refresh_snapshot(documents, as_of, data=DATA):
     print(f"HIRA 스냅샷 후보={len(candidates)}개 수록={len(rows)}개 제외={len(excluded)}개 ({as_of})")
 
 
-# Reviewed membership and R8 copy evidence. Refresh never updates these claims.
 REVIEWED_AS_OF = "20261203"
 REVIEWED_MEMBERSHIP = {
     "20020308/0016/2": ("unknown_effective", "f64af304d4348988a0bc26243e46b2ea416155f061f1ab5968b62452417150d2"),
@@ -1141,17 +1138,17 @@ REVIEWED_MEMBERSHIP = {
     "20210301/0004/2": ("incomplete_text", "2e23fe4075fc57fdf6d9ed07a46c6a6deca61c17eef840c8768f620b6bb088ed"),
     "20210601/0002/6": ("included", "fa6c5570dc9092161c853b1736d0131869f90d5b404eb1fa555e434ac32c2f6e"),
     "20220701/0004/3": ("included", "c9e12c51ba0821edbbfd5b13d4d541fb84141ce8b4fa875f13e69866b23f7f95"),
-    "20220701/0005/3": ("mohw_copy", "e95e55b2388423d82a1b8026a0c1dc5cc6998e8cba54b61c04323f2dfcc5dcd5"),
+    "20220701/0005/3": ("mohw_copy", "4892f51fa06b2d0f6d3c1d01b28f42069ea8d596962be7c4363f193b9faa2942"),
     "20220801/0001/3": ("mohw_copy", "131cb1b324b3af0a22d910503694f343ca1a4285610e45b7a69f840900b65cee"),
     "20240101/0001/8": ("mohw_copy", "b24884a3d328d673f51b7df52157981e4a9fbe924ebf5986cc3c8a57691ee664"),
-    "20240201/0001/4": ("included", "4fde1cb333db81134e82504c12e50721f118679b7e5d3a8ebd09f89671fcedec"),
-    "20240201/0002/4": ("included", "77230b8b79f62b39a51686de35458755e624dd156dd3530f415f7c01adbcc2f1"),
-    "20240201/0003/4": ("included", "8f5527f66d609731ab7ebde5752bce479a083c4ab9bd36d15caf0eebd3a2d5cc"),
-    "20240201/0005/4": ("included", "ad63050dd89eb010ee63ca1539e022fb98dbb4dde0ec66488df27e56a5dbc000"),
-    "20240301/0005/1": ("included", "4060d254aa3567410ef5c0fb9faed43ef65f1f7fe43260071fbe78fd79de87bf"),
+    "20240201/0001/4": ("mohw_copy", "e2bba156e4655cfe134a7e3e2639f71f1e1ee595405548c658dc80124f3eeb34"),
+    "20240201/0002/4": ("mohw_copy", "4e3674c0fa91714cb3af7f0c98f13bbe215edb4090ad27c65fdd5004cc990116"),
+    "20240201/0003/4": ("mohw_copy", "40bcc06dee1a8d023cfe05d146ef4f9004e619aa19edc8b5649cd24a797f06c0"),
+    "20240201/0005/4": ("mohw_copy", "95568021ba99304e70ea7a6b3a8ef7380beb14e06a6f1e8fce66b1fbd8a6d252"),
+    "20240301/0005/1": ("mohw_copy", "3f6c48ace3b38e301ef85c3f757b14fe4d37a9a6cd84551d020d4233923f0f59"),
     "20240401/0011/1": ("included", "e346767ffb8167bf854f223d8023feeecf501973b6f2053019dae3c85e928b62"),
     "20250901/0004/2": ("mohw_copy", "be4385cad2e733cd5b4b9486b01e2422fbe5168c2f67550435845f1115edfc52"),
-    "20260701/0003/1": ("mohw_copy", "1d04071f30842dd24f9190c0465470443d3ea2af695ec42d4bb2d3e64ab00d02"),
+    "20260701/0003/1": ("mohw_copy", "cba7bfa548693ff36b612a9f564e2cac5a9c2163bcc39923f1d6099161673a70"),
 }
 
 

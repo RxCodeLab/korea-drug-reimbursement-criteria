@@ -32,8 +32,23 @@ RE_BODY_START = re.compile(r"^(허가사항|식품의약품안전처장|각\s*�
 RE_ANNEX_START = re.compile(r"^\[별지\s*\d*\]$")
 # Running page header repeated at the top of annex pages.
 RE_RUNNING_HEADER = re.compile(r"^[ⅠⅡⅢⅣⅤ]\.\s*약제")
-# General-principle titles sit in a narrow table cell and wrap into short lines ('보조생식술에' / '사용되는' /
-# '호르몬약제'); short lines before the body are the rest of the title.
+_PRODUCT_LABEL = r"\(품명\s*:[^()\[\]\n]*(?:\n[^()\[\]]+)?\)"
+_DRUG_HEAD = r"[A-Za-z0-9][A-Za-z0-9.%+αβⅧ, /\t\n-]*"
+_DOSAGE_FORM = r"(?:(?:복합)?(?:경구|주사|흡입|외용)제|제제|패취제)"
+RE_PRODUCT_TITLE_TAIL = re.compile(
+    rf"(?:{_DRUG_HEAD}\s*(?:{_DOSAGE_FORM}\s*)?|{_DOSAGE_FORM}\s*)?{_PRODUCT_LABEL}"
+    r"(?:,[ \t]*|(?=[ \t]*(?:\n|$)))"
+)
+RE_STRENGTH_TITLE_TAIL = re.compile(r"^\d+(?:\.\d+)?\s*(?:mg|밀리그램)\b", re.I)
+RE_DISPLACED_LABEL_END = re.compile(r"(?:등[ \t]*\)|[가-힣A-Za-z0-9-]+[ \t]*\n[ \t]*\))(?=\n|$)")
+_PUBLISHED_IDENTITIES = {
+    ("528cc6985d40def09b8f95334ed64ccd0ed7c00895dd457c1b25f84f2289dcf2",
+     "[245]budesonide(micronized)2.3mg제제"): "[245]budesonide(micronized)",
+    ("046283b5f2facf17fa7e53aa04c9bf2724f32885d1e9aecf7ac1195c488b1485",
+     "[131]triamcinoloneacetonide주사제"): "[131]triamcinolone",
+    ("b9487adefadfeee13cc8e3f520d0abee55b6907d60c76dd64932d29603ea31ee",
+     "[일반원칙]일회용인공누액제sodiumhyaluronate"): "[일반원칙]일회용인공누액제",
+}
 GENERAL_TITLE_LINE_MAX = 12
 # Shorter sections after an annex marker are leftover headers, not content.
 MIN_ANNEX_SECTION_CHARS = 200
@@ -177,7 +192,7 @@ def split_blocks(text: str) -> list[dict[str, str]]:
     return split_annex(text)[0]
 
 
-def split_annex(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+def split_annex(text: str, *, include_matching_title: bool = False) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     """Criteria blocks, and the other annex sections that follow a '[별지 N]' marker (title, body)."""
     lines = normalize_punctuation(text).split("\n")
     blocks: list[dict[str, Any]] = []
@@ -208,7 +223,6 @@ def split_annex(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
         title_start = i + 1
         item = RE_ITEM_NO.match(line)
         steroid_header = None
-        # In the 2019-313 annex the steroid row's item number has an extra bracket.
         if line == "[245]]" and class_header == "[245] 부신호르몬제" and current:
             steroid_start = i + 1
             while steroid_start < len(lines) and not lines[steroid_start].strip():
@@ -218,7 +232,6 @@ def split_annex(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
                     and lines[steroid_start].strip() == "스테로이드 주사제 (품명: 제일덱사메타손주사액 등)"):
                 item = RE_ITEM_NO.fullmatch("[245]")
                 steroid_header = class_header
-                # Keep the previous header state for later rows in this annex.
                 class_header = class_headers["245"] = line
                 match = None
                 title_start = steroid_start
@@ -226,7 +239,6 @@ def split_annex(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
         if match and not RE_PUMMYEONG.search(line):
             class_header = line
             class_headers[match.group(1)] = line
-            # Some annex tables omit the standalone class number from the first drug row.
             inferred_start = _title_after_class_header(lines, title_start) if match.group(1) != "일반원칙" else None
             if inferred_start is None:
                 i += 1
@@ -296,7 +308,6 @@ def split_annex(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
                 j += 1
             title = _join_title_lines(title_lines)
             if number == "일반원칙":
-                # The page header often spells the full name with its spacing: prefer it when it is the same name.
                 header_name = RE_CLASS_HEADER.match(class_headers.get("일반원칙", "") or "[일반원칙]")
                 header_name = header_name.group(2).strip() if header_name else ""
                 if header_name and re.sub(r"\s+", "", header_name) == re.sub(r"\s+", "", title):
@@ -331,8 +342,12 @@ def split_annex(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
         compact_title = re.sub(r"\s+", "", title)
         if not title or compact_title in {"구분", "품명", "성분명"} or (not body and not RE_PUMMYEONG.search(title)):
             continue
-        result.append({"action": block["action"], "class_no": block["class_no"],
-                       "class_header": block["class_header"], "title": title, "body": body})
+        restored_title, body = _restore_title_tail(title, body, block["body_lines"])
+        entry = {"action": block["action"], "class_no": block["class_no"],
+                 "class_header": block["class_header"], "title": restored_title, "body": body}
+        if include_matching_title and title != restored_title:
+            entry["matching_title"] = title
+        result.append(entry)
     return result, [section for section in map(_annex_section, sections) if section]
 
 
@@ -356,6 +371,61 @@ def _join_title_lines(lines: list[str]) -> str:
         glue = "" if inside and re.search(r"[A-Za-z0-9]$", title) and re.match(r"[A-Za-z0-9]", line) else " "
         title = f"{title}{glue}{line}" if title else line
     return title.strip()
+
+
+def _restore_title_tail(title: str, body: str, source_lines: list[str]) -> tuple[str, str]:
+    def restore(start: int, end: int) -> tuple[str, str]:
+        lines = body[start:end].splitlines()
+        restored = _join_title_lines([title, *(line.strip() for line in lines)])
+        restored = re.sub(r"\s+", " ", restored)
+        if lines[-1].strip() == ")":
+            restored = restored[:-2] + ")"
+        if start == 0:
+            end += re.match(r"(?:[ \t]*\n)*", body[end:]).end()
+        elif body[end:].startswith("\n"):
+            end += 1
+        return restored, body[:start] + body[end:]
+
+    open_product = RE_PUMMYEONG.search(title) and title.count("(") > title.count(")")
+    if open_product:
+        balance = title.count("(") - title.count(")")
+        end = 0
+        for line in body.splitlines(keepends=True):
+            part = line.strip()
+            if not part or (_is_body_start(part) and not RE_STRENGTH_TITLE_TAIL.match(part)):
+                break
+            balance += part.count("(") - part.count(")")
+            end += len(line)
+            if balance <= 0:
+                if part.endswith(")"):
+                    return restore(0, end - int(line.endswith("\n")))
+                break
+    else:
+        end = 0
+        while True:
+            start = end + re.match(r"[ \t\n]*", body[end:]).end()
+            match = RE_PRODUCT_TITLE_TAIL.match(body, start)
+            if match is None:
+                break
+            end = match.end()
+        if end:
+            return restore(0, end)
+
+    for page, line in enumerate(source_lines[:15]):
+        if not RE_PAGE_NUMBER.fullmatch(line.strip()):
+            continue
+        header = [re.sub(r"\s+", "", line) for line in source_lines[page + 1:page + 3]]
+        if header != ["구분", "세부인정기준및방법"]:
+            continue
+        after_header = "\n".join(line.rstrip() for line in source_lines[page + 3:page + 8])
+        match = (RE_DISPLACED_LABEL_END.match(after_header) if open_product
+                 else RE_PRODUCT_TITLE_TAIL.match(after_header))
+        if match is not None:
+            fragment = match.group()
+            position = body.find("\n" + fragment + "\n") + 1
+            if position > 0:
+                return restore(position, position + len(fragment))
+    return title, body
 
 
 def norm_title(class_no: str, title: str) -> str:
@@ -411,11 +481,12 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
                 raise ExtractionError("문서에서 텍스트를 추출하지 못했습니다")
             record["parser_status"] = "complete"
             if attachment["role"] == "annex":
-                parsed, sections = split_annex(text)
+                parsed, sections = split_annex(text, include_matching_title=True)
                 if not parsed:
                     raise ExtractionError("별지에서 유효한 기준 블록을 찾지 못했습니다")
                 for block in parsed:
-                    identity = (attachment["ordinal"], norm_title(block["class_no"], block["title"]))
+                    key = norm_title(block["class_no"], block["title"])
+                    identity = (attachment["ordinal"], _PUBLISHED_IDENTITIES.get((attachment["sha256"], key), key))
                     if identity in seen_blocks:
                         raise RuntimeError(f"{version_dir.name}에 중복된 블록 식별자가 있습니다: {identity[1]}")
                     seen_blocks.add(identity)

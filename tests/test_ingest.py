@@ -771,7 +771,6 @@ def test_split_annex_keeps_action_and_class_header_after_next_annex_marker() -> 
 
 
 def test_split_blocks_keeps_wrapped_general_principle_title() -> None:
-    # Real layouts: the title cell wraps into short lines; the page header may spell the full name.
     text = "\n".join([
         "[일반원칙] 보조생식술에 사용되는 호르몬 약제",
         "구 분 세부인정기준및방법",
@@ -813,3 +812,82 @@ def test_steroid_row_with_extra_bracket_ends_evolocumab_block() -> None:
     }
     assert epinephrine["class_header"] == "[245]]"
     assert len(ingest.split_blocks(text.replace("스테로이드 주사제", "다른 주사제"))) == 2
+
+
+@pytest.mark.parametrize(
+    ("source_title", "title"),
+    [
+        ("[142]\nOzanimod 경구제\n(품명:\n제포시아캡슐\n0.92밀리그램 등)",
+         "Ozanimod 경구제 (품명: 제포시아캡슐 0.92밀리그램 등)"),
+        ("[214]\nRiociguat 경구제\n(품명:아뎀파스정\n0.5mg 등)",
+         "Riociguat 경구제 (품명:아뎀파스정 0.5mg 등)"),
+        ("[219]\nMavacamten\n경구제\n(품명: 캄지오스캡슐\n2.5밀리그램 등)",
+         "Mavacamten 경구제 (품명: 캄지오스캡슐 2.5밀리그램 등)"),
+        ("[245]\nBudesonide\n(micronized)\n2.3mg 제제(품명:\n엔토코트)",
+         "Budesonide (micronized) 2.3mg 제제(품명: 엔토코트)"),
+        ("[629]\nValganciclovir 경구제\n(품명: 발싸이트정450밀리그람 등, 발싸이트액제용분말))",
+         "Valganciclovir 경구제 (품명: 발싸이트정450밀리그람 등, 발싸이트액제용분말))"),
+    ],
+)
+def test_split_blocks_restores_title_before_body(source_title: str, title: str) -> None:
+    body = "1. 허가사항 범위 내에서 투여 시 인정함.\n\n  가. 세부 조건"
+    (entry,) = ingest.split_blocks(f"{source_title}\n\n{body}")
+    assert entry["title"] == title
+    assert entry["body"] == body
+
+
+def test_split_blocks_keeps_body_indentation_after_budesonide_title() -> None:
+    text = (
+        "[245]\nBudesonide\n(micronized)\n2.3mg 제제(품명:\n엔토코트)\n\n"
+        " 허가사항 범위 내에서 궤양성 대장염, 직장항문염 상병에 투\n여 시 요양급여를 인정함."
+    )
+    (entry,) = ingest.split_blocks(text)
+    assert entry["body"] == " 허가사항 범위 내에서 궤양성 대장염, 직장항문염 상병에 투\n여 시 요양급여를 인정함."
+
+
+@pytest.mark.parametrize(
+    ("source_title", "body_opening", "tail", "body_continuation", "title"),
+    [
+        ("[399]\nTiopronin\n경구제(품명:", "식품의약품안전처장이 인정한 범위 내에서 투여 시 인정함.\n\n"
+         " ○ 식품의약품안전처장이 인정한 범위:",
+         "비아트리스티올라정\n)", "  시스틴뇨증 환자의 시스틴 결석형성 예방 (※타 요법 병행)",
+         "Tiopronin 경구제(품명: 비아트리스티올라정)"),
+        ("[639]\nEculizumab\n주사제\n(품명: 솔리리스주", "1. 각 약제별 허가사항 범위 내에서 인정함.\n- 아    래 -",
+         "등)", " 가. 발작성 야간 혈색소뇨증(PNH: Paroxysmal Nocturnal Hemoglobinuria)",
+         "Eculizumab 주사제 (품명: 솔리리스주 등)"),
+        ("[131]\nTriamcinolone", "허가사항 범위 내에서 인정함.\n\n- 아    래 -\n",
+         "acetonide\n주사제(품명:\n마카이드주)", "\n○ 당뇨병성 황반부종",
+         "Triamcinolone acetonide 주사제(품명: 마카이드주)"),
+    ],
+)
+def test_split_blocks_restores_title_across_table_page_break(
+    source_title: str, body_opening: str, tail: str, body_continuation: str, title: str,
+) -> None:
+    text = f"{source_title}\n\n{body_opening}\n- 97 -\n구  분\n세부인정기준 및 방법\n{tail}\n{body_continuation}"
+    (entry,) = ingest.split_blocks(text)
+    assert entry["title"] == title
+    expected_body = f"{body_opening}\n{body_continuation}"
+    assert entry["body"] == expected_body
+
+    (without_table_header,) = ingest.split_blocks(text.replace("세부인정기준 및 방법\n", ""))
+    assert tail in without_table_header["body"]
+
+
+@pytest.mark.parametrize("header", ["[131]", "[일반원칙] 일회용 인공누액제\n[일반원칙]"])
+def test_split_blocks_keeps_all_artificial_tear_products_in_title(header: str) -> None:
+    text = (
+        f"{header}\n일회용 인공누액제\n\nSodium hyaluronate\n(품명: 알론점안액 등),\n\n"
+        "Carboxymethylcellulose\n(품명: 리프레쉬플러스\n점안액0.5% 등),\n\n"
+        "Polysorbate 80\n(품명: 아이듀점안액 등),\n\n"
+        "Polyethyleneglycol 400+Propyleneglycol (품명: 시스폴점안액),\n\n"
+        "Diquafosol\n(품명: 디쿠아스-에스\n점안액 3% 등),\n\n"
+        "Rebamipide\n(품명: 레바아이점안액 등),\n\n"
+        "Cyclosporine0.05%\n(품명: 레스타시스점안액 등),\n\n"
+        "Cyclosporine0.1%\n(품명: 아이커비스점안액)\n"
+        "1. 각 약제의 “세부사항” 범위 내에서 요양급여 함을 원칙으로 함."
+    )
+    (entry,) = ingest.split_blocks(text)
+    _, _, title = text.partition("\n일회용 인공누액제\n")
+    products, _, _ = title.partition("\n1. ")
+    assert entry["title"] == "일회용 인공누액제 " + " ".join(products.split())
+    assert entry["body"] == "1. 각 약제의 “세부사항” 범위 내에서 요양급여 함을 원칙으로 함."

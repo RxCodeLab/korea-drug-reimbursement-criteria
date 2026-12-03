@@ -351,13 +351,14 @@ def criteria_names(groups: list[list[dict]], products: list[dict]) -> dict[str, 
     names: dict[str, dict] = {}
     for items in groups:
         newest = items[0]
-        terms = term_groups_from_titles([newest["title"]])
+        matching_title = newest.get("matching_title", newest["title"])
+        terms = term_groups_from_titles([matching_title])
         # Titles listing several drugs, each with its own (품명 …), get no single Korean name.
-        if not terms or newest["title"].count("(품명") > 1:
+        if not terms or matching_title.count("(품명") > 1:
             continue
         # matched is a set; sorted so hash-seed order never decides ties in the chosen names.
         matched = [by_seq[seq] for seq in sorted(mfds_match.match_terms(index, terms).matched) if seq in by_seq]
-        form = title_form(newest["title"])
+        form = title_form(matching_title)
         if form:
             matched = [item for item in matched if FORM_MARKERS[form].search(brand_name(item["item_name"]) or item["item_name"])] or matched
         if not matched:
@@ -377,7 +378,7 @@ def criteria_names(groups: list[list[dict]], products: list[dict]) -> dict[str, 
         ordered = list(statuses.items())
         brands = ordered[:1] + [(brand, state) for brand, state in ordered[1:] if not state]
         names[newest["identity"]] = {
-            "ingredient": korean_ingredient(labels, title_head(newest["title"])),
+            "ingredient": korean_ingredient(labels, title_head(matching_title)),
             "brands": brands[:BRANDS_SHOWN],
         }
     return names
@@ -407,6 +408,7 @@ BASE_CSS = (
     "a{color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}"
     ".meta,.hint{color:var(--muted)}.notice-body{font-family:inherit;font-size:.9375rem;line-height:1.65;word-break:keep-all;"
     "white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:.8rem;border-radius:4px}"
+    ".notice-paragraph-gap{display:block;white-space:normal;height:1lh}"
     ".notice-heading{font-weight:700}.revision-date,.revision-badges{display:inline-block;white-space:nowrap}"
     ".revision-badges .badge+.badge{margin-inline-start:.25rem}"
     ".badge{display:inline-block;padding:0 .5rem;border-radius:999px;font-size:.8rem;font-weight:600;line-height:1.7;color:var(--muted);background:var(--soft)}"
@@ -448,9 +450,9 @@ details{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.
 .more{display:block;width:100%;margin:.8rem 0;padding:.7rem;font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:6px;cursor:pointer}.more:hover,.examples button:hover{border-color:var(--muted)}
 .related{border:0;padding:0}.related>summary{list-style:none}.related>summary::-webkit-details-marker{display:none}.related>summary>h2::after{content:"펼치기";margin-left:.6rem;padding:.05rem .65rem;font-size:.8rem;font-weight:600;vertical-align:middle;color:var(--accent);border:1px solid var(--line);border-radius:999px}.related[open]>summary>h2::after{content:"접기"}
 .catalog{margin-top:2rem;color:var(--muted);font-size:.9rem}.catalog h3{font-size:.95rem;margin:1rem 0 .3rem;color:var(--fg)}.catalog ul{columns:2;margin:.3rem 0;padding-left:1.2rem}@media(max-width:600px){.catalog ul{columns:1}}
-@media(prefers-color-scheme:dark){details.catalog{border-color:var(--control-line)}}
+@media(prefers-color-scheme:dark){details.catalog,.examples button{border-color:var(--control-line)}}
 </style></head><body>
-<h1>약제 급여기준 변경 이력 검색</h1><p class="hint">보건복지부 약제 급여기준과 식약처 허가사항을 찾습니다.</p>
+<h1>약제 급여기준 변경 이력 검색</h1><p class="hint">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다.</p>
 <div class="bar"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"><p id="result-counts" class="meta" role="status"></p></div>
 <div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
 <p id="query-help" class="hint">입력한 문구가 포함된 결과를 바로 표시합니다. 시행일은 YYYY-MM-DD로 입력하세요.</p>
@@ -529,6 +531,7 @@ def criteria_groups(documents: list[dict]) -> list[list[dict]]:
                 "identity": entry["block_identity"],
                 "title": entry["title"],
                 "class_no": entry["class_no"],
+                **({"matching_title": entry["matching_title"]} if "matching_title" in entry else {}),
                 "class_header": entry["class_header"],
                 "action": entry["action"],
                 "body": entry["body"],
@@ -601,6 +604,30 @@ def page_description(items: list[dict], names: dict | None) -> str:
     return text if len(text) <= 160 else text[:159].rstrip() + "…"
 
 
+NOTICE_HEADING = r"(?:^|(?<=[\r\n]))([ \t]{0,2}(?:[가나다라마바사아자차카타파하]|[1-9][0-9]?)\.)[ \t]+\S[^\r\n]*"
+NOTICE_LINE_BREAK = r"(?:\r\n|\r(?!\n)|\n)"
+HIRA_BODY_PARTS = rf"{NOTICE_HEADING}|{NOTICE_LINE_BREAK}(?:[ \t]*{NOTICE_LINE_BREAK})+"
+SENTENCE_END = r"(?:[.!?。！？]|함|됨|임|있음|없음|한다|된다|있다|없다)[ \t]*$"
+
+
+def notice_body_html(body: str, hira: bool) -> tuple[str, bool]:
+    matches = list(re.finditer(HIRA_BODY_PARTS if hira else NOTICE_HEADING, body))
+    has_sections = sum(match[1] is not None for match in matches) >= 2
+    parts = []
+    start = 0
+    for match in matches:
+        part, marker = match[0], match[1]
+        if marker and not hira and not has_sections:
+            continue
+        styled = marker if marker and hira and re.search(SENTENCE_END, part) else part
+        css_class = "notice-heading" if marker else "notice-paragraph-gap"
+        parts.append(html_escape(body[start:match.start()]))
+        parts.append(f'<span class="{css_class}">{html_escape(styled)}</span>')
+        start = match.start() + len(styled)
+    parts.append(html_escape(body[start:]))
+    return "".join(parts).replace("\r", "&#13;"), has_sections
+
+
 def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | None = None,
                   related: list[tuple[str, str]] = (), siblings: list[tuple[str, str]] = (),
                   heading: str | None = None, class_label: str | None = None) -> str:
@@ -635,7 +662,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         f'{html_escape(class_label or newest["class_header"] or "[" + newest["class_no"] + "]")}</nav>',
         f"<h1>{html_escape(title)}</h1>",
     ]
-    facts = [f"개정 이력 {len(items)}건"]
+    facts = ["기준 1건 수록" if len(items) == 1 and newest.get("hira_url") else f"개정 이력 {len(items)}건"]
     if items[0] is not newest:
         facts.insert(0, f"최근 개정 {iso_date(newest['effective_date'])} 시행")
     parts.append(f'<p class="meta">{" · ".join(facts)}</p>')
@@ -654,36 +681,36 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         parts.append(f'<p class="meta">함께 적용되는 일반원칙: {links}</p>')
     for number, record in enumerate(items, 1):
         date = record["effective_date"]
+        hira = bool(record.get("hira_url"))
         notice_url = ("https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq="
                       + quote(str(record["sequence"])))
-        source_label = "국가법령정보센터 원문"
+        source_label = "보건복지부 고시 원문"
         source_prefix = ""
-        if "hira_url" in record:
+        if hira:
             notice_url = html_escape(record["hira_url"], quote=True)
             source_label = "건강보험심사평가원 보험인정기준"
             source_prefix = "기준 본문 출처 · "
         revision_id = f"revision-{number}"
         raw_body = record["body"]
-        body = html_escape(raw_body)
-        lines = re.split(r"(?:^|(?<=[\r\n]))([ \t]{0,2}(?:[가나다라마바사아자차카타파하]|[1-9][0-9]?)\.[ \t]+\S[^\r\n]*)",
-                         raw_body)
-        has_sections = len(lines) >= 5
-        if has_sections:
-            body = "".join(f'<span class="notice-heading">{html_escape(line)}</span>' if index % 2 else html_escape(line)
-                           for index, line in enumerate(lines))
+        body, has_sections = notice_body_html(raw_body, hira)
         back_link = ""
         if has_sections or len(raw_body) >= 600:
             back_link = f'<a href="#{revision_id}">시행일·원문 링크로 돌아가기</a>'
         action = html_escape(record["action"])
-        latest = '<span class="badge" data-kind="latest">최신</span>' if record is newest else ""
+        badge = '<span class="badge">수록 기준</span>' if hira else ""
+        if not hira and record is newest:
+            badge = '<span class="badge" data-kind="latest">최신</span>'
+        if not hira or record["action"] != "기준":
+            badge += f'<span class="badge" data-kind="{action}">{action}</span>'
+        notice_prefix = "· 관련 " if hira else ""
         parts.append(
             "<article>"
             f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date">{iso_date(date)} 시행</span> '
-            f'<span class="revision-date">고시 제{html_escape(record["notice_number"])}호</span> '
-            f'<span class="revision-badges">{latest}<span class="badge" data-kind="{action}">{action}</span></span></h2>'
+            f'<span class="revision-date">{notice_prefix}고시 제{html_escape(record["notice_number"])}호</span> '
+            f'<span class="revision-badges">{badge}</span></h2>'
             f'<p class="meta">{source_prefix}<a href="{notice_url}" target="_blank" rel="noopener">'
             f"{source_label}</a></p>"
-            f'<pre class="notice-body">\n{body.replace(chr(13), "&#13;")}</pre>{back_link}</article>'
+            f'<pre class="notice-body">\n{body}</pre>{back_link}</article>'
         )
     if siblings:
         links = "".join(f'<li><a href="{path}">{html_escape(label)}</a></li>' for label, path in siblings)

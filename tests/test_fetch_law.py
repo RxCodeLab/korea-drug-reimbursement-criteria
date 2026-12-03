@@ -9,6 +9,30 @@ from fetch_law import attachment_pairs, attachment_role, completed_meta_valid, f
 from common import parse_changes_since
 
 
+def test_list_versions_filters_by_lineage_and_effective_date(monkeypatch):
+    name = "요양급여의 적용기준 및 방법에 관한 세부사항"
+    typo = {
+        "행정규칙명": name + "(악제)", "행정규칙ID": "37382", "행정규칙일련번호": "3",
+        "시행일자": "20240201", "발령일자": "20240131", "발령번호": "2024-20",
+    }
+    first = dict(typo, 행정규칙명=name + "(약제)", 행정규칙일련번호="2",
+                 시행일자="20180101", 발령일자="20171229", 발령번호="2017-253")
+    older = dict(first, 행정규칙일련번호="1", 시행일자="20171231")
+    unrelated = dict(first, 행정규칙일련번호="4", 행정규칙ID="37383")
+
+    def fake_api_json(url, params):
+        assert url == fetch_law.LIST_URL
+        assert params["query"] == name
+        if params["nw"] == 1:
+            return {"AdmRulSearch": {"totalCnt": "1", "admrul": typo}}
+        return {"AdmRulSearch": {"totalCnt": "4", "admrul": [typo, first, older, unrelated]}}
+
+    monkeypatch.setattr(fetch_law, "require_oc", lambda: "unused")
+    monkeypatch.setattr(fetch_law, "api_json", fake_api_json)
+    assert fetch_law.list_versions() == [first, typo]
+    assert fetch_law.version_metadata(typo)["행정규칙명"] == name + "(악제)"
+
+
 def test_urls_redact_or_remove_query_secrets():
     url = "https://example.test/file?OC=secret@example.test&token=abc&safe=1"
     assert credential_free_url(url) == "https://example.test/file?safe=1"

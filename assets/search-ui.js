@@ -12,10 +12,10 @@ const roleRank=role=>roleRanks[role]??Object.keys(roleRanks).length;
 const versionHeader=(record,separator=' · ')=>{
   const header=document.createDocumentFragment();
   header.append(el('span',`${dateLabel(record.effective_date)} 시행`,'revision-date'),separator,
-    el('span',`고시 제${record.notice_number}호`,'revision-date'));
+    el('span',`${record.hira_url?' · 관련 ':''}고시 제${record.notice_number}호`,'revision-date'));
   return header;
 };
-const noticeLink=seq=>{const a=el('a','국가법령정보센터 원문');a.href=`https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=${encodeURIComponent(seq)}`;a.target='_blank';a.rel='noopener';return a};
+const noticeLink=(seq,label='국가법령정보센터 원문')=>{const a=el('a',label);a.href=`https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=${encodeURIComponent(seq)}`;a.target='_blank';a.rel='noopener';return a};
 // data-kind selects the badge color in CSS.
 const badge=(text,kind)=>{const n=el('span',text,'badge');if(kind)n.dataset.kind=kind;return n};
 const byRole=(a,b)=>roleRank(a.role)-roleRank(b.role)||a.ordinal-b.ordinal;
@@ -28,39 +28,50 @@ function lazyDetails(summary,build,cls){
   return details;
 }
 const bodyText=record=>record.body+(record.truncated?TRUNCATED:'');
+const noticeHeading=/(?:^|(?<=[\r\n]))([ \t]{0,2}(?:[가나다라마바사아자차카타파하]|[1-9][0-9]?)\.)[ \t]+\S[^\r\n]*/g;
+const noticeLineBreak=/(?:\r\n|\r(?!\n)|\n)/;
+const hiraBodyParts=new RegExp(`${noticeHeading.source}|${noticeLineBreak.source}(?:[ \t]*${noticeLineBreak.source})+`,'g');
+const sentenceEnd=/(?:[.!?。！？]|함|됨|임|있음|없음|한다|된다|있다|없다)[ \t]*$/;
+function noticeBody(record){
+  const text=bodyText(record),body=el('pre',undefined,'notice-body');
+  const hira=Boolean(record.hira_url);
+  const parts=[...record.body.matchAll(hira?hiraBodyParts:noticeHeading)];
+  const hasSections=parts.filter(match=>match[1]).length>=2;
+  let start=0;
+  for(const match of parts){
+    const [part,marker]=match;
+    if(marker&&!hira&&!hasSections)continue;
+    const styled=marker&&hira&&sentenceEnd.test(part)?marker:part;
+    body.append(text.slice(start,match.index),el('span',styled,marker?'notice-heading':'notice-paragraph-gap'));
+    start=match.index+styled.length;
+  }
+  body.append(text.slice(start));
+  return {body,hasSections};
+}
 let revisionId=0;
 function revisionNode(record,latest){
-  const revision=el('div',undefined,latest?'criterion-revision latest':'criterion-revision');
+  const hira=Boolean(record.hira_url);
+  const revision=el('div',undefined,latest&&!hira?'criterion-revision latest':'criterion-revision');
   const head=el('p',undefined,'revision');
   const badges=el('span',undefined,'revision-badges');
-  if(latest)badges.append(badge('최신','latest'));
-  badges.append(badge(actionLabel(record.action),record.action));
+  if(hira)badges.append(badge('수록 기준'));
+  else if(latest)badges.append(badge('최신','latest'));
+  if(!hira||record.action!=='기준')badges.append(badge(actionLabel(record.action),record.action));
   head.append(versionHeader(record,''),badges);
   head.id=`revision-${++revisionId}`;head.tabIndex=-1;
   const source=el('p',undefined,'meta revision-source');
-  if(record.hira_url){
+  if(hira){
     const link=el('a','건강보험심사평가원 보험인정기준');
     link.href=record.hira_url;link.target='_blank';link.rel='noopener';
     source.append('기준 본문 출처 · ',link);
-  }else source.append(noticeLink(record.sequence));
+  }else source.append(noticeLink(record.sequence,'보건복지부 고시 원문'));
   const summary=el('summary');
   summary.append(el('span','기준 본문 펼치기','show-body'),el('span','기준 본문 접기','hide-body'));
   revision.append(head,source,lazyDetails(summary,details=>{
-    const text=bodyText(record),body=el('pre',text,'notice-body');
-    const headings=[...record.body.matchAll(/(?:^|(?<=[\r\n]))[ \t]{0,2}(?:[가나다라마바사아자차카타파하]|[1-9][0-9]?)\.[ \t]+\S[^\r\n]*/g)];
-    if(headings.length>=2){
-      // Wrap existing heading lines without changing any notice characters or line endings.
-      body.replaceChildren();
-      let start=0;
-      for(const match of headings){
-        body.append(text.slice(start,match.index),el('span',match[0],'notice-heading'));
-        start=match.index+match[0].length;
-      }
-      body.append(text.slice(start));
-    }
-    if(!record.hira_url)details.append(el('p',`첨부 자료: ${record.source_name}`,'meta attachment'));
+    const {body,hasSections}=noticeBody(record);
+    if(!hira)details.append(el('p',`첨부 자료: ${record.source_name}`,'meta attachment'));
     details.append(body);
-    if(headings.length>=2||Array.from(record.body).length>=600)details.append(jump('시행일·원문 링크로 돌아가기',head.id,true));
+    if(hasSections||Array.from(record.body).length>=600)details.append(jump('시행일·원문 링크로 돌아가기',head.id,true));
   },'rev'));
   return revision;
 }
@@ -87,7 +98,8 @@ function criterionNode(items){
   const meta=[];
   if(distinctClassHeader(newest))meta.push(newest.class_header);
   if(latest&&latest!==newest)meta.push(`최근 개정 ${dateLabel(latest.effective_date)} 시행`);
-  meta.push(`개정 이력 ${(data.criteria.revisionsOf.get(newest.key)||items.length).toLocaleString()}건`);
+  const revisionCount=data.criteria.revisionsOf.get(newest.key)||items.length;
+  meta.push(newest.hira_url&&revisionCount===1?'기준 1건 수록':`개정 이력 ${revisionCount.toLocaleString()}건`);
   article.append(el('p',meta.join(' · '),'meta'));
   // Korean names from the MFDS items the title matches; they are why a brand search finds this criterion.
   if(newest.aliases){
@@ -161,7 +173,6 @@ function olderNode(count,note,loadDoc){
   });
   return older;
 }
-// Materialize the representative and history product up front; members are drawn one page at a time.
 function mfdsGroupNode(index,bucket){
   const{best,withdrawn}=groupRepresentative(index,bucket);
   let richest=best;
@@ -306,7 +317,7 @@ function renderStatus(){
     const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
     edit.type='button';edit.addEventListener('click',()=>{q.focus();q.select()});
     empty.append(el('h2','문구 일치 결과 0건'),
-      el('p','입력한 문구가 포함된 결과를 찾으니 성분명이나 제품명으로 다시 검색해 보세요. 결과가 없어도 급여 제외를 뜻하지 않으니 급여 여부는 공식 고시나 심평원에서 확인하세요.'),edit);
+      el('p','성분명이나 제품명으로 다시 검색해 보세요. 결과가 없어도 급여 제외를 뜻하지 않습니다. 급여 여부는 공식 고시나 심평원에서 확인하세요.'),edit);
     root.append(empty);
   }
 }
@@ -389,7 +400,6 @@ function productsFor(terms){
   if(!productQueries.has(key))remember(productQueries,key,productResults(terms,loadMfds,fullIndex),PRODUCT_QUERY_CACHE);
   return productQueries.get(key);
 }
-// A ?q= link starts product search alongside criteria; related documents load last.
 function updateCriteria(){
   const terms=queryTerms();
   if(!view||view.query!==terms.join(' ')){render();return}

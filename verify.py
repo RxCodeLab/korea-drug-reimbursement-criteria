@@ -7,14 +7,22 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+from collections import defaultdict
 from pathlib import Path
+from typing import Iterable
 
 from common import DATA, DB_PATH, RAW, has_credential_query
+from documents import normalize_punctuation
+from ingest import RE_PUMMYEONG, norm_title
 
 NORMALIZED = DATA / "normalized"
 MFDS_ITEMS = DATA / "mfds" / "items"
-# Longer titles mean body text leaked into the title; real titles, product lists included, stay under 200 chars.
 MAX_TITLE_CHARS = 200
+MAX_PRODUCT_LIST_TITLE_CHARS = 400
+UNBALANCED_SOURCE_TITLES = frozenset({
+    ("2100000232082", "c0804889354b803a880da007b8e0421922bed0638fdcd87657d88094484ac79f",
+     "Valganciclovir 경구제 (품명: 발싸이트정450밀리그람 등, 발싸이트액제용분말))"),
+})
 RE_ITEM_HEADER_LINE = re.compile(r"^\[(\d{3}|일반원칙)\]$")
 # Same marker as ingest.RE_ANNEX_START: a new annex, which must never be inside a criterion body.
 RE_ANNEX_START = re.compile(r"^\[별지\s*\d*\]$")
@@ -31,6 +39,17 @@ def digest(path: Path) -> tuple[int, str]:
     return size, h.hexdigest()
 
 
+def _balanced_title(title: str) -> bool:
+    stack: list[str] = []
+    closing = {"(": ")", "[": "]"}
+    for char in normalize_punctuation(title):
+        if char in closing:
+            stack.append(closing[char])
+        elif char in closing.values() and (not stack or stack.pop() != char):
+            return False
+    return not stack
+
+
 def entry_boundary_errors(document: dict) -> list[str]:
     """Boundary errors in one normalized document: body text in a title, or another item or annex in a body."""
     errors: list[str] = []
@@ -42,8 +61,14 @@ def entry_boundary_errors(document: dict) -> list[str]:
         header_no = re.match(r"^\[(\d{3})\]", entry["class_header"])
         if header_no and header_no.group(1) != entry["class_no"]:
             errors.append(f"항목 분류번호 [{entry['class_no']}]와 분류 헤더 {entry['class_header'][:30]}가 다릅니다: {title[:60]}")
-        if len(title) > MAX_TITLE_CHARS:
-            errors.append(f"항목 제목이 {MAX_TITLE_CHARS}자를 넘습니다(본문이 제목에 섮임): {title[:60]}…")
+        sequence = document["version"]["행정규칙일련번호"]
+        if not _balanced_title(title) and (sequence, entry["attachment_sha256"], title) not in UNBALANCED_SOURCE_TITLES:
+            errors.append(f"항목 제목의 괄호가 맞지 않습니다: {title}")
+        limit = MAX_TITLE_CHARS
+        if len(RE_PUMMYEONG.findall(title)) >= 3 and title.endswith(")"):
+            limit = MAX_PRODUCT_LIST_TITLE_CHARS
+        if len(title) > limit:
+            errors.append(f"항목 제목이 {limit}자를 넘습니다(본문이 제목에 섞임): {title[:60]}…")
         for line in entry["body"].split("\n"):
             if RE_ITEM_HEADER_LINE.fullmatch(line.strip()) or RE_ANNEX_START.fullmatch(line.strip()):
                 errors.append(f"항목 본문에 다른 항목 헤더 {line.strip()}이 들어 있습니다: {title[:60]}")
@@ -56,6 +81,28 @@ def entry_boundary_errors(document: dict) -> list[str]:
                 and not entry_counts.get(attachment["ordinal"])):
             errors.append(f"필수 첨부 {attachment['stored_name']}을(를) 파싱했다고 하지만 항목이 하나도 없습니다")
     return errors
+
+
+def revision_title_errors(documents: Iterable[dict]) -> list[str]:
+    groups: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for document in documents:
+        notice = document["version"]["발령번호"]
+        for entry in document["entries"]:
+            if entry["class_no"]:
+                revision = (entry["title"], notice)
+                groups[entry["block_identity"]].append(revision)
+                key = norm_title(entry["class_no"], entry["title"])
+                if key != entry["block_identity"]:
+                    groups[key].append(revision)
+    errors: set[str] = set()
+    for revisions in groups.values():
+        for title, notice in revisions:
+            longer = next(((other, source) for other, source in revisions
+                           if len(other) > len(title) and other.startswith(title)), None)
+            if longer:
+                other, source = longer
+                errors.add(f"{notice}호 항목 제목이 같은 기준의 {source}호 제목 앞부분에서 끝납니다: {title} → {other}")
+    return sorted(errors)
 
 
 def validate_mfds_items(items_dir: Path = MFDS_ITEMS) -> list[str]:
@@ -151,6 +198,7 @@ def validate() -> list[str]:
         extra = sorted(set(normalized) - set(metas))
         errors.append(f"정규화 문서 범위가 일치하지 않습니다: 누락={missing} 추가={extra}")
 
+    errors.extend(revision_title_errors(normalized.values()))
     errors.extend(validate_mfds_items())
 
     errors.extend(validate_database(normalized))
