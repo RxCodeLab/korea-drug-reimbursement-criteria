@@ -23,6 +23,7 @@ RE_CLASS_HEADER = re.compile(r"^\[(\d{3}|일반원칙)\]\s*(\S.*)$")
 RE_ITEM_NO = re.compile(r"^\[(\d{3}|일반원칙)\]$")
 RE_ACTION = re.compile(r"\[\s*(신\s*설|변\s*경|삭\s*제)\s*\]")
 RE_PUMMYEONG = re.compile(r"\(품명\s*:")
+RE_DOSAGE_FORM = re.compile(r"^(?:복합)?(?:경구|주사|흡입|외용)제$")
 RE_NUMBERED_CONDITION = re.compile(r"^\d+[.)]")
 RE_PAGE_NUMBER = re.compile(r"^-\s*\d+\s*-$")
 # First body line that directly follows a title; it is not part of the title.
@@ -128,6 +129,50 @@ def _artifact_follows(lines: list[str], start: int, window: int = 4) -> bool:
     )
 
 
+def _is_body_start(line: str) -> bool:
+    return bool(RE_BODY_START.match(line) or RE_NUMBERED_CONDITION.match(line))
+
+
+def _product_label_end(lines: list[str], start: int) -> int | None:
+    """Find the end of a parenthesized product label, including wrapped lines."""
+    if start >= len(lines) or not RE_PUMMYEONG.match(lines[start].strip()):
+        return None
+    balance = 0
+    for i in range(start, min(len(lines), start + 8)):
+        line = lines[i].strip()
+        if _is_body_start(line) or line.startswith("[") or _is_layout_artifact(line):
+            break
+        balance += line.count("(") - line.count(")")
+        if balance <= 0:
+            return i + 1 if balance == 0 and line.rstrip(",").endswith(")") else None
+    return None
+
+
+def _title_after_class_header(lines: list[str], start: int) -> int | None:
+    while start < len(lines) and _is_layout_artifact(lines[start]):
+        start += 1
+    if start >= len(lines):
+        return None
+    title = lines[start].strip()
+    if title.startswith(("[", "(")) or _is_body_start(title):
+        return None
+    return start if _product_label_end(lines, start + 1) is not None else None
+
+
+def _page_title_continuation(lines: list[str], page: int) -> tuple[list[str], int] | None:
+    start = page + 3
+    if start >= len(lines):
+        return None
+    table_header = [re.sub(r"\s+", "", line) for line in lines[page + 1:start]]
+    if table_header != ["구분", "세부인정기준및방법"]:
+        return None
+    label = start + 1 if RE_DOSAGE_FORM.fullmatch(lines[start].strip()) else start
+    end = _product_label_end(lines, label)
+    if end is None:
+        return None
+    return [line.strip() for line in lines[start:end]], end
+
+
 def split_blocks(text: str) -> list[dict[str, str]]:
     return split_annex(text)[0]
 
@@ -160,22 +205,43 @@ def split_annex(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
             i += 1
             continue
         match = RE_CLASS_HEADER.match(line)
+        title_start = i + 1
+        item = RE_ITEM_NO.match(line)
+        steroid_header = None
+        # In the 2019-313 annex the steroid row's item number has an extra bracket.
+        if line == "[245]]" and class_header == "[245] 부신호르몬제" and current:
+            steroid_start = i + 1
+            while steroid_start < len(lines) and not lines[steroid_start].strip():
+                steroid_start += 1
+            if (current["class_no"] == "218" and current["title"].startswith("Evolocumab 주사제")
+                    and steroid_start < len(lines)
+                    and lines[steroid_start].strip() == "스테로이드 주사제 (품명: 제일덱사메타손주사액 등)"):
+                item = RE_ITEM_NO.fullmatch("[245]")
+                steroid_header = class_header
+                # Keep the previous header state for later rows in this annex.
+                class_header = class_headers["245"] = line
+                match = None
+                title_start = steroid_start
+        header_item = None
         if match and not RE_PUMMYEONG.search(line):
             class_header = line
             class_headers[match.group(1)] = line
-            # A class header line is a table header; left in, it would end up at the end of the previous item.
-            i += 1
-            continue
-        item = RE_ITEM_NO.match(line)
+            # Some annex tables omit the standalone class number from the first drug row.
+            inferred_start = _title_after_class_header(lines, title_start) if match.group(1) != "일반원칙" else None
+            if inferred_start is None:
+                i += 1
+                continue
+            header_item = match
+            title_start = inferred_start
         # '[113] Cannabidiol (품명: …)': class number and title on one line. With 품명 it is an item, not a header.
         inline_item = None if item or not match else (match if RE_PUMMYEONG.search(line) else None)
-        if item or inline_item:
-            number = (item or inline_item).group(1)
-            if item and current and number == current["class_no"] and i + 1 < len(lines):
-                repeated_title = re.sub(r"\s+", "", lines[i + 1])
+        if item or inline_item or header_item:
+            number = (item or inline_item or header_item).group(1)
+            if (item or header_item) and current and number == current["class_no"] and title_start < len(lines):
+                repeated_title = re.sub(r"\s+", "", lines[title_start])
                 current_base = re.sub(r"\s+", "", current["title"].split("(", 1)[0])
                 if repeated_title and current_base and repeated_title == current_base:
-                    i += 2
+                    i = title_start + 1
                     while i < len(lines) and lines[i].strip().startswith("("):
                         balance = lines[i].count("(") - lines[i].count(")")
                         i += 1
@@ -189,7 +255,7 @@ def split_annex(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
             title_lines: list[str] = [inline_item.group(2).strip()] if inline_item else []
             # A page break can put the first body lines before the title; move them back into the body.
             displaced: list[str] = []
-            j = i + 1
+            j = title_start
             title_closed = bool(title_lines) and title_lines[0].endswith(")")
             while not title_closed and j < len(lines) and len(title_lines) < 8:
                 candidate = lines[j].strip()
@@ -238,12 +304,19 @@ def split_annex(text: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
                 item_header = f"[일반원칙] {title}"
             else:
                 # Only a header with the item's own class number; another class's header would mislabel it.
-                item_header = class_headers.get(number, "")
+                item_header = steroid_header or class_headers.get(number, "")
             current = {"action": action, "class_no": number, "class_header": item_header,
                        "title": title, "body_lines": displaced}
             i = j
             continue
         if current is not None:
+            if (RE_PAGE_NUMBER.fullmatch(line) and current["class_no"] != "일반원칙"
+                    and not RE_PUMMYEONG.search(current["title"])):
+                continuation = _page_title_continuation(lines, i)
+                if continuation is not None:
+                    title_lines, i = continuation
+                    current["title"] = _join_title_lines([current["title"], *title_lines])
+                    continue
             current["body_lines"].append(lines[i])
         elif section is not None:
             section.append(lines[i])
@@ -432,11 +505,14 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
 
 
 def main() -> None:
+    from hira_drug_site import select_baselines
+
     documents = []
     for version_dir in sorted(RAW.iterdir()):
         meta_path = version_dir / "meta.json"
         if version_dir.is_dir() and meta_path.is_file():
             documents.append(_parse_version(version_dir, _validate_meta(meta_path)))
+    select_baselines(documents, DATA)
     versions, entries = _rebuild_database(documents)
     print(f"버전={versions}개 항목={entries}개 → {DB_PATH}")
 

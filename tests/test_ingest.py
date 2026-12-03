@@ -617,6 +617,104 @@ def test_split_blocks_accepts_class_number_and_title_on_one_line() -> None:
     assert second["body"] == "허가사항 범위 내에서 인정함."
 
 
+@pytest.mark.parametrize("table_headings", [[], ["구  분", "세부인정기준 및 방법"]])
+def test_split_annex_starts_item_after_class_header_without_standalone_number(table_headings: list[str]) -> None:
+    text = "\n".join([
+        "[변경]",
+        "[111]",
+        "Example 주사제 (품명: 예시주)",
+        "허가사항 범위 내에서 인정함.",
+        "[243] 갑상선, 부갑상선호르몬제",
+        *table_headings,
+        "Other 주사제",
+        "(품명: 다른주 등)",
+        "1. 투여대상",
+    ])
+
+    (first, second), sections = ingest.split_annex(text)
+
+    assert first["body"] == "허가사항 범위 내에서 인정함."
+    assert second == {
+        "action": "변경", "class_no": "243", "class_header": "[243] 갑상선, 부갑상선호르몬제",
+        "title": "Other 주사제 (품명: 다른주 등)", "body": "1. 투여대상",
+    }
+    assert sections == []
+
+
+@pytest.mark.parametrize("products", [
+    ["Example (품명: 예시주)", "", "Other 주사제", "(품명: 다른주 등)"],
+    ["A (품명: 가),", "B (품명: 나),", "C (품명: 다),", "D (품명: 라),",
+     "E (품명: 마),", "F (품명: 바),", "G (품명: 사),", "Other 주사제", "(품명: 다른주 등)"],
+])
+def test_split_annex_keeps_grouped_products_in_one_item(products: list[str]) -> None:
+    text = "\n".join(["[249]", *products, "1. 각 약제의 허가사항에 따라 인정함."])
+
+    (block,), _ = ingest.split_annex(text)
+
+    assert block["title"].startswith(products[0])
+    assert "Other 주사제" in f"{block['title']}\n{block['body']}"
+    assert block["body"].endswith("1. 각 약제의 허가사항에 따라 인정함.")
+
+
+@pytest.mark.parametrize("title_suffix", [[], ["주사제"]])
+def test_split_annex_restores_title_continued_after_page_header(title_suffix: list[str]) -> None:
+    text = "\n".join([
+        "[249]",
+        "Example",
+        "허가사항 범위 내에서 인정함.",
+        "- 2 -",
+        "구  분",
+        "세부인정기준 및 방법",
+        *title_suffix,
+        "(품명: 예시주",
+        "75IU)",
+        "1. 투여대상",
+    ])
+
+    (block,), _ = ingest.split_annex(text)
+
+    assert block["title"] == " ".join(["Example", *title_suffix, "(품명: 예시주 75IU)"])
+    assert block["body"] == "허가사항 범위 내에서 인정함.\n1. 투여대상"
+
+
+def test_split_annex_leaves_product_list_in_criterion_body() -> None:
+    text = "\n".join([
+        "[249]",
+        "Example 주사제 (품명: 예시주)",
+        "허가사항 범위 내에서 인정함.",
+        "- 2 -",
+        "구  분",
+        "세부인정기준 및 방법",
+        "병용 가능한 약제",
+        "(품명: 다른주)",
+        "1. 투여대상",
+    ])
+
+    (block,), _ = ingest.split_annex(text)
+
+    assert block["title"] == "Example 주사제 (품명: 예시주)"
+    assert block["body"] == "허가사항 범위 내에서 인정함.\n병용 가능한 약제\n(품명: 다른주)\n1. 투여대상"
+
+
+def test_split_annex_keeps_general_principle_product_scope_with_its_rule() -> None:
+    text = "\n".join([
+        "[일반원칙] 일회용 인공누액제",
+        "[일반원칙]",
+        "일회용 인공누액제",
+        "",
+        "Example 점안액 (품명: 예시점안액),",
+        "Other 점안액",
+        "(품명: 다른점안액)",
+        "1. 각 약제의 허가사항에 따라 인정함.",
+    ])
+
+    (block,), _ = ingest.split_annex(text)
+
+    assert block["title"] == "일회용 인공누액제"
+    assert block["class_no"] == "일반원칙"
+    assert "Other 점안액\n(품명: 다른점안액)" in block["body"]
+
+
 def test_split_annex_ends_last_criterion_at_next_annex() -> None:
     procedure = "□ 심사 대상\n ○ 다제내성결핵을 진료한 주치의가 신약 사용 전 심사를 요청하는 경우\n" * 5
     text = "\n".join([
@@ -696,3 +794,22 @@ def test_split_blocks_keeps_wrapped_general_principle_title() -> None:
     assert first["body"].startswith("1. 각 약제의")
     assert second["title"] == "코로나바이러스 감염증-19(COVID-19) 치료제 관련본인부담 경감등"
     assert second["body"] == "허가사항 범위를 초과하여 투여 시 요양급여를 인정함."
+
+
+def test_steroid_row_with_extra_bracket_ends_evolocumab_block() -> None:
+    text = (
+        "[변경]\n[218] 동맥경화용제\n"
+        "[218] Evolocumab 주사제 (품명: 레파타주 프리필드펜)\n"
+        "1. Evolocumab 투여 대상\n    • 울혈성 심부전 과거력\n"
+        "[245] 부신호르몬제\n[245]]\n\n"
+        "스테로이드 주사제 (품명: 제일덱사메타손주사액 등)\n1. 스테로이드 투여 대상\n"
+        "[245] Epinephrine bitartrate 주사제 (품명: 에피네프린주)\n1. Epinephrine 투여 대상"
+    )
+    evolocumab, steroid, epinephrine = ingest.split_blocks(text)
+    assert evolocumab["body"] == "1. Evolocumab 투여 대상\n    • 울혈성 심부전 과거력"
+    assert steroid == {
+        "action": "변경", "class_no": "245", "class_header": "[245] 부신호르몬제",
+        "title": "스테로이드 주사제 (품명: 제일덱사메타손주사액 등)", "body": "1. 스테로이드 투여 대상",
+    }
+    assert epinephrine["class_header"] == "[245]]"
+    assert len(ingest.split_blocks(text.replace("스테로이드 주사제", "다른 주사제"))) == 2

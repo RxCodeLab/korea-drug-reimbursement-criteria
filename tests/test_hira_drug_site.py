@@ -1,0 +1,462 @@
+import hashlib
+import json
+import shutil
+from types import SimpleNamespace
+
+import pytest
+
+import build_site
+import hira_drug_site
+import verify
+from common import atomic_json
+from hira_drug_site import (
+    CLASS_REFERENCE_2017,
+    MANIFEST,
+    PORTAL,
+    SNAPSHOT,
+    cached_list_rows,
+    cached_popup_history,
+    digest,
+    ingest_site_baselines,
+    membership_claims,
+    popup_url,
+    predecessor_links,
+    select_baselines,
+    successor_chain,
+)
+
+
+def write_list(raw, entries):
+    rows = []
+    for index, (popup_id, title, notice) in enumerate(entries, 1):
+        date, register, sequence = popup_id.split("/")
+        rows.append(
+            f'<tr><td class="col-tit"><a href="javascript:viewInsuAdtCrtr(1,'
+            f"'{date}','{sequence}','{register}','{index}')\">{title}</a></td>"
+            f'<td class="col-num2">고시 제{notice}호(약제)</td></tr>'
+        )
+    (raw / "list-001.html").write_text(
+        f'<span class="fcO">{len(rows)}</span>건 [1/1페이지]' + "".join(rows), encoding="utf-8",
+    )
+
+
+def write_other_criterion(popup, row, popup_id):
+    title = "다른 기준"
+    payload = popup.read_bytes().replace(row["title"].encode(), title.encode())
+    (popup.parent / f"popup-{popup_id.replace('/', '-')}.html").write_bytes(payload)
+    return {**row, "popup_id": popup_id, "popup_url": popup_url(popup_id), "title": title,
+            "popup_sha256": hashlib.sha256(payload).hexdigest(), "item_id": "[114]다른기준"}
+
+
+@pytest.fixture
+def hira_input(tmp_path, monkeypatch):
+    popup_id = "20171201/0007/1"
+    title = "Celecoxib 경구제(품명: 쎄레브렉스캡슐)"
+    body = "첫 줄\n둘째 줄"
+    payload = (
+        f'<div class="title">{title}</div><ul class="writer"><li>게시일 2017.12.01</li></ul>'
+        f'<div class="view">{body}\n■ 고시 개정 고시번호\n고시 제2017-215호 (2017.12.01)</div>'
+    ).encode()
+    evidence = {"notice_no": "2017-215", "effective": "20171201"}
+    row = {
+        "popup_id": popup_id, "popup_url": popup_url(popup_id), "popup_sha256": hashlib.sha256(payload).hexdigest(),
+        "item_id": "[114]celecoxib경구제", "class_no": "114", "title": title, "text": body,
+        **evidence, "issued": "20171127", "valid_to": None,
+        "date_evidence": {"kind": "popup", "reference": evidence, "sha256": digest(evidence)},
+    }
+    data = tmp_path / "data"
+    popup = data / PORTAL / "raw" / "popup-20171201-0007-1.html"
+    popup.parent.mkdir(parents=True)
+    popup.write_bytes(payload)
+    write_list(popup.parent, [(popup_id, f"[114] {title}", row["notice_no"])])
+    exclusion = {"popup_id": "20020308/0018/2", "item_id": "[미상]fluoxetine", "notice_no": "2002-17",
+                 "reason_code": "unknown_effective", "reason": "시행일 미확인"}
+
+    def save(rows=None, excluded=None, *, review=True):
+        rows = [row] if rows is None else sorted(rows, key=lambda item: item["popup_id"])
+        excluded = [exclusion] if excluded is None else excluded
+        included_ids = [item["popup_id"] for item in rows]
+        manifest = {
+            "schema_version": 2, "as_of": "20261203", "record_count": len(rows), "included_ids": included_ids,
+            "candidate_ids": sorted(included_ids + [item["popup_id"] for item in excluded]), "excluded": excluded,
+            "records_sha256": digest(rows),
+        }
+        atomic_json(data / SNAPSHOT, rows)
+        atomic_json(data / MANIFEST, manifest)
+        if review:
+            monkeypatch.setattr(hira_drug_site, "REVIEWED_AS_OF", manifest["as_of"])
+            monkeypatch.setattr(hira_drug_site, "REVIEWED_MEMBERSHIP", membership_claims(rows, manifest))
+
+    save()
+    return data, popup, row, save
+
+
+def test_default_ingest_build_and_gate_use_same_hira_input_without_local_cache(hira_input, tmp_path, monkeypatch):
+    data, popup, row, _ = hira_input
+    shutil.rmtree(popup.parent)
+    assert verify.validate_hira_baselines([], data) == []
+    (document,) = ingest_site_baselines([], data)
+    (entry,) = document["entries"]
+    assert entry["body"] == row["text"]
+    assert entry["attachment_sha256"] == row["popup_sha256"]
+
+    monkeypatch.setattr(build_site, "NORMALIZED", data / "normalized")
+    monkeypatch.setattr(build_site, "MFDS_ITEMS", data / "no-mfds")
+    monkeypatch.setattr(build_site, "PUBLIC", tmp_path / "default")
+    build_site.main()
+    (result,) = json.loads((build_site.PUBLIC / "search-index.json").read_text(encoding="utf-8"))
+    assert result["hira_url"] == row["popup_url"]
+    assert result["effective_date"] == "20171201"
+    assert result["notice_number"] == "2017-215"
+    assert result["body"] == row["text"]
+    assert json.loads((build_site.PUBLIC / "documents-index.json").read_text()) == []
+    (page,) = (build_site.PUBLIC / "criteria").glob("*.html")
+    html = page.read_text(encoding="utf-8")
+    assert "건강보험심사평가원 보험인정기준" in html
+    assert "기준 본문 출처" in html
+    assert row["popup_url"].replace("&", "&amp;") in html
+    assert "2017-12-01 시행" in html and "고시 제2017-215호" in html
+    assert row["text"] in html
+
+
+@pytest.mark.parametrize("effective,notice,suppressed", [
+    ("20200101", "2019-310", True),
+    ("20171201", "2017-216", True),
+    ("20171201", "2017-215", False),
+    ("20160101", "2015-239", False),
+    ("20270101", "2026-100", False),
+])
+def test_only_effective_newer_mohw_revision_suppresses_snapshot(hira_input, capsys, effective, notice, suppressed):
+    data, _, row, _ = hira_input
+    document = {"version": {"발령번호": notice, "시행일자": effective},
+                "entries": [{"class_no": "114", "block_identity": row["item_id"], "body": "복지부 기준"}]}
+    selected, excluded = select_baselines([document], data, as_of="20261203")
+    assert selected == ([] if suppressed else [row])
+    assert len(excluded) == int(suppressed)
+    if suppressed and effective != "20171201":
+        assert ingest_site_baselines([document], data) == []
+        assert notice in capsys.readouterr().out
+
+
+def test_same_notice_mohw_copy_requires_identity_and_text_match(hira_input):
+    data, _, row, _ = hira_input
+    document = {"version": {"발령번호": "2017-215", "시행일자": "20171201"},
+                "entries": [{"class_no": "114", "block_identity": row["item_id"], "body": row["text"]}]}
+    selected, excluded = select_baselines([document], data)
+    assert selected == []
+    assert excluded == [(row, "동일 보건복지부 고시 2017-215")]
+
+
+def test_predecessor_history_joins_amlodipine_atorvastatin_across_class_buckets():
+    title = "Amlodipine + Atorvastatin 경구제(품명: 카듀엣정 등)"
+    older = {"popup_id": "20140701/0008/1", "class_no": "미상", "notice_no": "2014-102",
+             "effective": "20140701", "title": title, "history": []}
+    newer = {"popup_id": "20170701/0013/1", "class_no": "219", "notice_no": "2017-109",
+             "effective": "20170701", "title": title,
+             "history": [{"notice_no": "2014-102", "effective": "20140701"}]}
+    other = {**older, "popup_id": "20140701/0008/2", "title": title.replace("카듀엣정", "다른제품")}
+    assert predecessor_links([older, newer, other]) == {older["popup_id"]: newer["popup_id"]}
+
+
+def test_cached_history_retires_predecessor_through_deleted_successor(hira_input):
+    data, popup, row, save = hira_input
+    successor = "20181201/0019/1"
+    later = "20191201/0019/1"
+    keeper = write_other_criterion(popup, row, "20171201/0007/2")
+    write_list(popup.parent, [
+        (row["popup_id"], f"[114] {row['title']}", row["notice_no"]),
+        (successor, f"[114] {row['title']}", "2018-223"),
+        (later, f"[119] {row['title']}", "2019-153"),
+        (keeper["popup_id"], f"[114] {keeper['title']}", keeper["notice_no"]),
+    ])
+    for popup_id, notice, previous, posted in [
+        (successor, "2018-223", "2017-215 (2017.12.01)", "2018.12.01"),
+        (later, "2019-153", "2018-223 (2018.12.01)", "2019.12.01"),
+    ]:
+        ending = "※ 동 고시는 고시 제2020-100호(2020.07.01.)로 삭제되었으며\n" if popup_id == later else ""
+        (popup.parent / f"popup-{popup_id.replace('/', '-')}.html").write_text(
+            f'<div class="title">{row["title"]}</div><ul class="writer"><li>게시일 {posted}</li></ul>'
+            f'<div class="view">급여 기준\n{ending}■ 고시 개정 고시번호\n고시 제{notice}호 ({posted})\n'
+            f'■ 변경 전 고시번호(시행일자)\n고시 제{previous}</div>', encoding="utf-8",
+        )
+    as_of = "20261203"
+    history = cached_popup_history(popup.parent, cached_list_rows(popup.parent), {}, as_of)
+    links = predecessor_links(history.values())
+    chain = successor_chain(row["popup_id"], history, links, as_of)
+    assert chain == [
+        {"popup_id": successor, "notice_no": "2018-223", "effective": "20181201"},
+        {"popup_id": later, "notice_no": "2019-153", "effective": "20191201"},
+        {"notice_no": "2020-100", "effective": "20200701", "action": "삭제"},
+    ]
+    previous = {"popup_id": row["popup_id"], "item_id": row["item_id"], "notice_no": row["notice_no"],
+                "reason_code": "hira_successor", "successor_chain": chain,
+                "reason": f"후속 HIRA 팝업 {successor}의 변경 전 고시"}
+    save([keeper], [previous])
+    assert verify.validate_hira_baselines([], data) == []
+    save([keeper, row], [], review=False)
+    assert "팝업 후속 고시 이력" in verify.validate_hira_baselines([], data)[0]
+    shutil.rmtree(popup.parent)
+    assert "검토 기록" in verify.validate_hira_baselines([], data)[0]
+
+
+def test_gate_rejects_eligible_candidate_moved_to_typed_exclusions(hira_input):
+    data, popup, row, save = hira_input
+    keeper = write_other_criterion(popup, row, "20171201/0007/2")
+    write_list(popup.parent, [(item["popup_id"], f"[114] {item['title']}", item["notice_no"])
+                              for item in (row, keeper)])
+    ledger = [{"item_id": item["item_id"], "action": "baseline", "status": "in_force", "text": item["text"],
+               "valid_from": item["effective"], "valid_to": None,
+               "source": {"publisher": "HIRA", "locator": item["popup_id"] + "#.view",
+                          "notice_no": item["notice_no"]}} for item in (row, keeper)]
+    ledger_path = data / "items/mohw_drug.jsonl"
+    ledger_path.parent.mkdir()
+    ledger_path.write_text("".join(json.dumps(item) + "\n" for item in ledger))
+    inventory = {"items": [{"id": item["popup_id"], "item_id": item["item_id"], "match": "hira_only",
+                            "effective": item["effective"], "notice_no": item["notice_no"],
+                            "superseded": None} for item in (row, keeper)],
+                 "current_reference_issues": []}
+    atomic_json(data / PORTAL / "drug_items.json", inventory)
+    save([keeper, row], [])
+    assert verify.validate_hira_baselines([], data) == []
+    save([keeper], [], review=False)
+    assert "후보 목록이 약제 원장" in verify.validate_hira_baselines([], data)[0]
+    exclusion = {key: row[key] for key in ("popup_id", "item_id", "notice_no")}
+    exclusion.update(reason_code="unknown_effective", reason="시행일 미확인")
+    save([keeper], [exclusion], review=False)
+    assert "시행일 근거가 감사 인벤토리" in verify.validate_hira_baselines([], data)[0]
+    exclusion.update(reason_code="incomplete_text", reason="전문 미확인")
+    save([keeper], [exclusion], review=False)
+    assert "제외 사유가 약제 원장" in verify.validate_hira_baselines([], data)[0]
+    shutil.rmtree(data / PORTAL)
+    shutil.rmtree(ledger_path.parent)
+    assert "검토 기록" in verify.validate_hira_baselines([], data)[0]
+
+
+def test_cache_free_gate_rejects_coordinated_source_claim_changes(hira_input):
+    data, popup, row, save = hira_input
+    shutil.rmtree(popup.parent)
+    reference = {"notice_no": row["notice_no"], "effective": "20161201"}
+    row.update(text="변조 본문", effective=reference["effective"], class_no="999", item_id="[999]celecoxib경구제",
+               date_evidence={"kind": "popup", "reference": reference, "sha256": digest(reference)})
+    save(review=False)
+    assert "원문·근거 SHA-256" in verify.validate_hira_baselines([], data)[0]
+
+
+@pytest.mark.parametrize("change", ["missing", "body", "notice", "effective"])
+def test_cache_free_gate_rejects_missing_or_changed_mohw_steroid_copy(tmp_path, change):
+    for filename in (SNAPSHOT, MANIFEST, "versions.json"):
+        shutil.copyfile(hira_drug_site.DATA / filename, tmp_path / filename)
+    documents = build_site.load_normalized()
+    assert verify.validate_hira_baselines(documents, tmp_path) == []
+
+    notice = next(doc for doc in documents if doc["version"]["행정규칙일련번호"] == "2100000185826")
+    steroid = next(entry for entry in notice["entries"] if entry["block_identity"] == "[245]스테로이드주사제")
+    if change == "missing":
+        notice["entries"].remove(steroid)
+    elif change == "body":
+        steroid["body"] += "\n본문 변경"
+    elif change == "notice":
+        notice["version"]["발령번호"] = "2019-314"
+    else:
+        notice["version"]["시행일자"] = "20200102"
+    (error,) = verify.validate_hira_baselines(documents, tmp_path)
+    assert "동일 보건복지부 고시 근거" in error and "20200101/0002/6" in error
+
+
+@pytest.mark.parametrize("product,explicit,suppressed,warning", [
+    ("쎄레브렉스캡슐", True, True, False),
+    ("쎄레브렉스캡슐", False, False, True),
+    ("다른제품", True, False, False),
+    (None, True, False, True),
+])
+def test_cross_class_mohw_supersession_requires_evidence_and_matching_products(
+        hira_input, capsys, product, explicit, suppressed, warning):
+    data, _, row, _ = hira_input
+    body = "복지부 기준"
+    if explicit:
+        body += "\n변경 전 고시번호(시행일자)\n고시 제2017-215호 (2017.12.01)"
+    title = f"Celecoxib 경구제(품명: {product})" if product else "Celecoxib 경구제"
+    document = {"version": {"발령번호": "2020-10", "시행일자": "20200101"},
+                "entries": [{"class_no": "119", "block_identity": "[119]celecoxib경구제",
+                             "title": title, "body": body}]}
+    assert len(ingest_site_baselines([document], data)) == int(not suppressed)
+    output = capsys.readouterr().err
+    assert ("분류 변경 확인 필요" in output) == warning
+    assert verify.validate_hira_baselines([document], data) == []
+    diagnostic = capsys.readouterr().err
+    assert ("[경고]" in diagnostic and "2020-10" in diagnostic) == warning
+
+
+@pytest.mark.parametrize("product,date,suppressed,warning", [
+    ("세레브렉스캡슐 등", "2017.12.01", True, False),
+    ("쎄레브렉스캡슐 200밀리그람 등", "2017.12.01", True, False),
+    ("쎄레브릭스캡슐 등", "2017.12.01", False, True),
+    ("다른제품", "2017.12.01", False, False),
+    ("세레브렉스캡슐 등", "2017.12.02", False, False),
+    ("세레브렉스캡슐 등", "2017.13.01", False, True),
+])
+def test_mohw_predecessor_index_finds_renamed_criterion_with_product_evidence(
+        hira_input, capsys, product, date, suppressed, warning):
+    data, popup, row, save = hira_input
+    shutil.rmtree(popup.parent)
+    row["title"] = "Celecoxib 경구제(품명: 쎄레브렉스캡슐 200밀리그람 등)"
+    save()
+    document = {"version": {"발령번호": "2020-10", "시행일자": "20200101"},
+                "entries": [{"class_no": "119", "block_identity": "[119]celecoxib캡슐제",
+                             "title": f"Celecoxib 캡슐제(품명: {product})",
+                             "body": f"복지부 기준\n변경 전 고시\n고시 제2017-215호 ({date})"}]}
+    assert len(ingest_site_baselines([document], data)) == int(not suppressed)
+    assert ("2020-10" in capsys.readouterr().err) == warning
+    assert verify.validate_hira_baselines([document], data) == []
+
+
+@pytest.mark.parametrize("suffix,suppressed,warning", [
+    ("", True, False),
+    (" (약제)", True, False),
+    (" (2017.12 .01)", True, False),
+    (" (2017 . 12 . 01.)", True, False),
+    (" (2017.12 .02)", False, False),
+    (" (2017 . 12 . 02.)", False, False),
+    (" 시행일: (2017 / 12 / 01)", True, False),
+    (" (2017.12 .XX)", False, True),
+    (" (2017 . 12)", False, True),
+    (" (시행일 미상)", False, True),
+    (" 시행일: 2017.12 .XX", False, True),
+])
+def test_mohw_predecessor_date_spacing_and_unreadable_dates(hira_input, capsys, suffix, suppressed, warning):
+    data, popup, row, _ = hira_input
+    shutil.rmtree(popup.parent)
+    document = {"version": {"발령번호": "2020-10", "시행일자": "20200101"},
+                "entries": [{"class_no": "119", "block_identity": "[119]celecoxib캡슐제",
+                             "title": "Celecoxib 캡슐제(품명: 세레브렉스캡슐 등)",
+                             "body": f"복지부 기준\n변경 전 고시번호 고시 제2017-215호{suffix}"}]}
+    selected, excluded = select_baselines([document], data, as_of="20261203")
+    assert selected == ([] if suppressed else [row])
+    assert len(excluded) == int(suppressed)
+    diagnostic = capsys.readouterr().err
+    assert ("변경 전 고시 시행일 확인 필요" in diagnostic) == warning
+    if warning:
+        assert all(value in diagnostic for value in (row["popup_id"], "2017-215", "2020-10"))
+
+
+@pytest.mark.parametrize("field,diagnostic", [
+    ("title", "제목·본문"), ("text", "제목·본문"), ("class_no", "분류"),
+    ("notice_no", "고시번호"), ("effective", "시행일"),
+])
+def test_cached_sources_reject_coordinated_snapshot_edits(hira_input, field, diagnostic):
+    data, _, row, save = hira_input
+    field_values = {"title": row["title"].replace("쎄레브렉스캡슐", "다른제품"), "text": "본문 변경",
+                    "class_no": "999", "notice_no": "2017-216", "effective": "20000101"}
+    row[field] = field_values[field]
+    row["item_id"] = f"[{row['class_no']}]celecoxib경구제"
+    reference = {key: row[key] for key in ("notice_no", "effective")}
+    row["date_evidence"].update(reference=reference, sha256=digest(reference))
+    save()
+    assert diagnostic in verify.validate_hira_baselines([], data)[0]
+
+
+@pytest.mark.parametrize("damage", ["missing_snapshot", "missing_manifest", "both_missing", "empty", "truncated"])
+def test_hira_publication_requires_complete_snapshot(hira_input, damage):
+    data, _, row, _ = hira_input
+    if damage in {"missing_snapshot", "both_missing"}:
+        (data / SNAPSHOT).unlink()
+    if damage in {"missing_manifest", "both_missing"}:
+        (data / MANIFEST).unlink()
+    if damage == "empty":
+        atomic_json(data / SNAPSHOT, [])
+    if damage == "truncated":
+        manifest = json.loads((data / MANIFEST).read_text(encoding="utf-8"))
+        manifest["record_count"] = 2
+        manifest["included_ids"].append("20190101/0002/1")
+        manifest["candidate_ids"].append("20190101/0002/1")
+        atomic_json(data / MANIFEST, manifest)
+        assert json.loads((data / SNAPSHOT).read_text(encoding="utf-8")) == [row]
+    assert verify.validate_hira_baselines([], data, required=True)
+    if damage != "both_missing":
+        assert verify.validate_hira_baselines([], data)
+    else:
+        assert verify.validate_hira_baselines([], data) == []
+
+
+@pytest.mark.parametrize("corruption,diagnostic", [
+    ("cached_html", "SHA-256"), ("url", "인증정보"), ("embedded_url", "인증정보"),
+    ("notice", "시행일"), ("date", "시행일"), ("end", "시행일"), ("identity", "식별자"),
+    ("body", "원문·근거"),
+])
+def test_gate_rejects_corrupt_hira_snapshot(hira_input, corruption, diagnostic):
+    data, popup, row, save = hira_input
+    if corruption == "cached_html":
+        popup.write_bytes(popup.read_bytes() + b"\n")
+    elif corruption == "url":
+        row["popup_url"] += "&%61pi_key=example"
+    elif corruption == "embedded_url":
+        row["text"] += "\nhttps://example.com/details?%61pi_key=example"
+    elif corruption == "notice":
+        row["notice_no"] = "2017-216"
+    elif corruption == "date":
+        row["effective"] = "20171202"
+    elif corruption == "end":
+        row["valid_to"] = "20200101"
+    elif corruption == "identity":
+        row["item_id"] = "[000]unrelated"
+    else:
+        atomic_json(data / SNAPSHOT, [{**row, "text": "본문 변경"}])
+        shutil.rmtree(popup.parent)
+    if corruption != "body":
+        save()
+    (error,) = verify.validate_hira_baselines([], data)
+    assert diagnostic in error
+    with pytest.raises(ValueError, match=diagnostic):
+        ingest_site_baselines([], data)
+
+
+def test_handbook_fallback_uses_cited_date_and_pinned_digest(hira_input):
+    data, popup, row, save = hira_input
+    shutil.rmtree(popup.parent)
+    reference = {
+        "url": "https://repository.hira.or.kr/bitstream/2019.oak/1277/2/handbook.pdf#page=20",
+        "pdf_sha256": "a" * 64, "citation": "Celecoxib 경구제 고시 제2017-215호 17.12.1. 92",
+    }
+    row["date_evidence"] = {"kind": "handbook", "reference": reference, "sha256": digest(reference)}
+    save()
+    assert verify.validate_hira_baselines([], data) == []
+    row["effective"] = "20000101"
+    save()
+    assert "시행일" in verify.validate_hira_baselines([], data)[0]
+    row["effective"] = "20171201"
+    reference["citation"] += " 위조"
+    save()
+    assert "시행일" in verify.validate_hira_baselines([], data)[0]
+
+
+def test_cached_handbook_binds_citation_page_digest_and_inferred_class(hira_input, monkeypatch):
+    import pypdf
+
+    data, popup, row, save = hira_input
+    write_list(popup.parent, [(row["popup_id"], row["title"], row["notice_no"])])
+    payload = popup.read_bytes().split("■".encode())[0] + b"</div>"
+    popup.write_bytes(payload)
+    row["popup_sha256"] = hashlib.sha256(payload).hexdigest()
+    pdf = popup.parent / "drug-criteria-2017.pdf"
+    pdf.write_bytes(b"reference fixture")
+    line = "Celecoxib 경구제 고시 제2017-215호 17.12.1. 92"
+    empty = SimpleNamespace(extract_text=lambda: "")
+    index_page = SimpleNamespace(extract_text=lambda: f"✤ 114 해열진통소염제\n{line}")
+    monkeypatch.setattr(pypdf, "PdfReader", lambda path: SimpleNamespace(pages=[empty] * 19 + [index_page]))
+    reference = {"url": f"{CLASS_REFERENCE_2017}#page=20", "citation": line,
+                 "pdf_sha256": hashlib.sha256(pdf.read_bytes()).hexdigest()}
+    row["date_evidence"] = {"kind": "handbook", "reference": reference, "sha256": digest(reference)}
+    save()
+    assert verify.validate_hira_baselines([], data) == []
+    for field, value in [("citation", line + " 변경"), ("pdf_sha256", "a" * 64),
+                         ("url", f"{CLASS_REFERENCE_2017}#page=19")]:
+        original = reference[field]
+        reference[field] = value
+        row["date_evidence"]["sha256"] = digest(reference)
+        save()
+        assert "PDF 인용 또는 SHA-256" in verify.validate_hira_baselines([], data)[0]
+        reference[field] = original
+    row["date_evidence"]["sha256"] = digest(reference)
+    row.update(class_no="999", item_id="[999]celecoxib경구제")
+    save()
+    assert "분류" in verify.validate_hira_baselines([], data)[0]
