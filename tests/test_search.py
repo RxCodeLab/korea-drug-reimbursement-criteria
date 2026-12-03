@@ -120,10 +120,10 @@ def test_static_index_is_deterministic_and_contains_provenance(tmp_path, monkeyp
     assert '"notice":"고시문"' in page and '"comparison":"변경대비표"' in page
     assert 'const roleRanks={"notice":0' in page
     assert "관련 고시문 및 첨부자료" in page
-    assert "효능·효과가 같은 품목은 함께 묶었습니다." in page
+    assert "효능·효과가 같은 ${units.length.toLocaleString()}개 묶음으로 표시합니다." in page
     assert "source_sha256.slice" not in page
     assert "const list=el('ul')" not in page
-    assert "summary.append(shortProductName(representative.item_name" in page
+    assert "shortProductName(representative.item_name,representative.main_item_ingr),'product-name'" in page
     # Example searches, with the newest effective date from the data.
     assert 'data-q="다파글리플로진"' in page and 'data-q="2025-01-01"' in page
     # 저장 순서가 현재 개정 우선이므로 클라이언트는 재정렬하지 않는다.
@@ -419,7 +419,7 @@ def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch):
     build_site.main()
     page = (public / "index.html").read_text(encoding="utf-8")
     assert '<a href="https://github.com/RxCodeLab/korea-drug-reimbursement-criteria">데이터 수집·검증 과정 보기</a>' in page
-    assert "최근 갱신: 2024-12-31" in page
+    assert "수록 고시 중 최근 발령일: 2024-12-31" in page
     assert "new URLSearchParams(location.search).get('q')" in page
     assert "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=" in page
     assert "const mfdsTier=" not in page  # test-only reference, kept out of the page
@@ -438,7 +438,7 @@ def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch):
     assert "raw.map(searchableCriterion)" in page and "record.hay.includes(term)" in page
     assert "setTimeout(render,150)" in page
     # Each dataset reports its own failure.
-    assert "급여기준 색인을 불러오지 못했습니다" in page and "허가 품목을 불러오지 못했습니다" in page and "사이트가 갱신되었습니다" in page
+    assert "급여기준 검색 실패" in page and "허가 품목을 불러오지 못했습니다" in page and "사이트가 갱신되었습니다" in page
     # 상세 페이지 URL은 최신 제목이 아니라 항목 식별자에서 나온다
     assert 'href="criteria/219-dapagliflozin%EA%B2%BD%EA%B5%AC%EC%A0%9C.html"' in page
     # A group's representative is its best-tier product.
@@ -575,7 +575,7 @@ def test_index_footer_shows_last_success_date_without_failure_markup(tmp_path, m
     detail = next((tmp_path / "public" / "criteria").glob("*.html")).read_text(encoding="utf-8")
     for content in (page, detail):
         section = footer(content)
-        assert "최근 갱신: 2024-12-31" in section
+        assert "수록 고시 중 최근 발령일: 2024-12-31" in section
         assert "실패" not in section and "시도" not in section and "warn" not in section
 
     (tmp_path / "collection.json").write_text(json.dumps({"last_success_date": "20260906"}), encoding="utf-8")
@@ -584,7 +584,7 @@ def test_index_footer_shows_last_success_date_without_failure_markup(tmp_path, m
     detail = next((tmp_path / "public" / "criteria").glob("*.html")).read_text(encoding="utf-8")
     for content in (page, detail):
         section = footer(content)
-        assert "최근 갱신: 2024-12-31" in section
+        assert "수록 고시 중 최근 발령일: 2024-12-31" in section
         assert "마지막 수집 성공: 2026-09-06" in section
         assert "실패" not in section and "시도" not in section and "warn" not in section
 

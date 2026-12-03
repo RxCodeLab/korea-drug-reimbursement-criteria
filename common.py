@@ -6,6 +6,7 @@ import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from html import unescape
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -20,7 +21,20 @@ RULE_NAME = "요양급여의 적용기준 및 방법에 관한 세부사항(약�
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) drug-criteria-tracker/1.0"
 DATE_YYYYMMDD = re.compile(r"^\d{8}$")
 # URL 쿼리에 나타나면 인증정보로 간주하는 키. 저장·게시되는 모든 URL 검사가 이 집합 하나를 쓴다.
-CREDENTIAL_QUERY_KEYS = frozenset({"oc", "law_oc", "api_key", "apikey", "key", "token", "access_token"})
+CREDENTIAL_QUERY_KEYS = frozenset({
+    "oc", "law_oc", "api_key", "apikey", "key", "servicekey", "data_go_key", "token", "access_token",
+})
+_URL_CANDIDATE = re.compile(
+    r"""https?://[^\s<>"']+|//(?:[a-z0-9]|\[[a-f0-9:])[^\s<>"']*|[^\s<>"'=?]*\?[^\s<>"']*""", re.I,
+)
+_URL_ATTRIBUTE = re.compile(
+    r"""\b(href|xlink:href|src|srcset|imagesrcset|action|formaction|poster|cite|data|ping|"""
+    r"""background|longdesc|usemap|manifest|profile|archive|codebase|classid|dynsrc|lowsrc|"""
+    r"""itemid|itemtype|url)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s<>"'`]+))""", re.I,
+)
+_HTML_ENTITY = re.compile(r"&(?:#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[^\t\n\f <&#;]{1,32};?)")
+_URL_CONTROLS = str.maketrans("", "", "\t\n\r")
+_URL_LIST_ATTRIBUTES = {"srcset", "imagesrcset", "ping", "archive", "itemtype"}
 
 
 def today_kst() -> str:
@@ -59,13 +73,86 @@ def require_oc() -> str:
 
 def has_credential_query(url: str) -> bool:
     """URL 쿼리에 인증정보 키가 들어 있으면 True. 해석할 수 없는 URL도 안전하지 않은 것으로 본다."""
-    if "law_oc" in url.casefold():
-        return True
-    try:
-        query = urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query, keep_blank_values=True)
-    except ValueError:
-        return True
-    return any(key.casefold() in CREDENTIAL_QUERY_KEYS for key, _ in query)
+    for candidate in (url, unescape(url)):
+        if "law_oc" in candidate.casefold():
+            return True
+        try:
+            query = urllib.parse.parse_qsl(urllib.parse.urlsplit(candidate).query, keep_blank_values=True)
+        except ValueError:
+            return True
+        if any(key.casefold() in CREDENTIAL_QUERY_KEYS for key, _ in query):
+            return True
+    return False
+
+
+def validate_credential_urls(text: str, *, replacement: str | None = None, direct: bool = False) -> str:
+    """Inspect absolute and relative URL references in a field or text response."""
+    def unsafe_spans(value):
+        for match in _URL_ATTRIBUTE.finditer(value):
+            group = match.lastindex
+            if match[1].lower() in _URL_LIST_ATTRIBUTES:
+                offset = match.start(group)
+                for entry in re.finditer(r"[^\s,]+", match[group]):
+                    if has_credential_query(entry[0]):
+                        yield offset + entry.start(), offset + entry.end()
+            elif has_credential_query(match[group]):
+                yield match.span(group)
+        for match in _URL_CANDIDATE.finditer(value):
+            if has_credential_query(match[0]):
+                yield match.span()
+
+    def inspect(value):
+        return [(0, len(value))] if direct and has_credential_query(value) else list(unsafe_spans(value))
+
+    spans = inspect(text)
+    decoded = unescape(text)
+    for value, decode in ((text, False), (decoded, True)):
+        if decode and value == text:
+            continue
+        stripped = value.translate(_URL_CONTROLS)
+        for candidate, strip in ((value, False), (stripped, True)):
+            if candidate == text or (strip and candidate == value):
+                continue
+            rejected = inspect(candidate)
+            if not rejected:
+                continue
+            offsets = []
+            start = 0
+            if decode:
+                for entity in _HTML_ENTITY.finditer(text):
+                    offsets.extend((i, i + 1) for i in range(start, entity.start()))
+                    offsets.extend([entity.span()] * len(unescape(entity[0])))
+                    start = entity.end()
+            offsets.extend((i, i + 1) for i in range(start, len(text)))
+            if strip:
+                offsets = [offset for char, offset in zip(value, offsets, strict=True)
+                           if ord(char) not in _URL_CONTROLS]
+            spans.extend((offsets[first][0], offsets[last - 1][1]) for first, last in rejected)
+    if not spans:
+        return text
+    if replacement is None:
+        raise ValueError("저장 자료에 인증정보가 포함된 URL이 있습니다")
+    output, end = [], 0
+    for first, last in sorted(spans):
+        if first >= end:
+            output.extend((text[end:first], replacement))
+        end = max(end, last)
+    return "".join([*output, text[end:]])
+
+
+def validate_credential_fields(value, *, replacement: str | None = None, direct: bool = False):
+    """Apply the same URL rules to nested persisted data."""
+    if isinstance(value, dict):
+        return {
+            key: validate_credential_fields(child, replacement=replacement,
+                                            direct=isinstance(key, str) and (key == "url" or key.endswith("_url")))
+            for key, child in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [validate_credential_fields(child, replacement=replacement, direct=direct) for child in value]
+    if isinstance(value, str):
+        return validate_credential_urls(value, replacement=replacement, direct=direct)
+    return value
 
 
 def credential_free_url(url: str) -> str:

@@ -1,6 +1,6 @@
 // DOM rendering. render_index_page substitutes placeholders by plain string replace, so never spell them out in comments.
 const {MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,indicationGroups,productTerms,productResults,searchTerms,groupRepresentative,shortProductName,numberedLines,ingredientLabel}=SearchCore;
-const q=document.querySelector('#q'),status=document.querySelector('#status'),root=document.querySelector('#results'),intro=document.querySelector('#intro');
+const q=document.querySelector('#q'),bar=document.querySelector('.bar'),counts=document.querySelector('#result-counts'),status=document.querySelector('#status'),root=document.querySelector('#results'),intro=document.querySelector('#intro');
 const pageTitle=document.title;
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const actionLabels=__ACTION_LABELS__;
@@ -9,7 +9,12 @@ const roleRanks=__ROLE_RANKS__;
 const productSuffixes=__PRODUCT_SUFFIXES__;
 const roleRank=role=>roleRanks[role]??Object.keys(roleRanks).length;
 // Keeps the date and notice number from breaking at their hyphens on narrow screens.
-const versionHeader=record=>{const f=document.createDocumentFragment();f.append(el('span',`${dateLabel(record.effective_date)} 시행`,'nw'),' · ',el('span',`고시 제${record.notice_number}호`,'nw'));return f};
+const versionHeader=(record,separator=' · ')=>{
+  const header=document.createDocumentFragment();
+  header.append(el('span',`${dateLabel(record.effective_date)} 시행`,'revision-date'),separator,
+    el('span',`고시 제${record.notice_number}호`,'revision-date'));
+  return header;
+};
 const noticeLink=seq=>{const a=el('a','국가법령정보센터 원문');a.href=`https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=${encodeURIComponent(seq)}`;a.target='_blank';a.rel='noopener';return a};
 // data-kind selects the badge color in CSS.
 const badge=(text,kind)=>{const n=el('span',text,'badge');if(kind)n.dataset.kind=kind;return n};
@@ -23,23 +28,50 @@ function lazyDetails(summary,build,cls){
   return details;
 }
 const bodyText=record=>record.body+(record.truncated?TRUNCATED:'');
+let revisionId=0;
 function revisionNode(record,latest){
+  const revision=el('div',undefined,latest?'criterion-revision latest':'criterion-revision');
+  const head=el('p',undefined,'revision');
+  const badges=el('span',undefined,'revision-badges');
+  if(latest)badges.append(badge('최신','latest'));
+  badges.append(badge(actionLabel(record.action),record.action));
+  head.append(versionHeader(record,''),badges);
+  head.id=`revision-${++revisionId}`;head.tabIndex=-1;
+  const source=el('p',undefined,'meta revision-source');
+  if(record.hira_url){
+    const link=el('a','건강보험심사평가원 보험인정기준');
+    link.href=record.hira_url;link.target='_blank';link.rel='noopener';
+    source.append('기준 본문 출처 · ',link);
+  }else source.append(noticeLink(record.sequence));
   const summary=el('summary');
-  if(latest)summary.append(badge('최신','latest'),' ');
-  summary.append(versionHeader(record),' ',badge(actionLabel(record.action),record.action));
-  return lazyDetails(summary,details=>{
-    const source=el('p',`출처: ${record.source_name} · `,'meta');source.append(noticeLink(record.sequence));
-    details.append(source,el('pre',bodyText(record)));
-  },latest?'rev latest':'rev');
+  summary.append(el('span','기준 본문 펼치기','show-body'),el('span','기준 본문 접기','hide-body'));
+  revision.append(head,source,lazyDetails(summary,details=>{
+    const text=bodyText(record),body=el('pre',text,'notice-body');
+    const headings=[...record.body.matchAll(/(?:^|(?<=[\r\n]))[ \t]{0,2}(?:[가나다라마바사아자차카타파하]|[1-9][0-9]?)\.[ \t]+\S[^\r\n]*/g)];
+    if(headings.length>=2){
+      // Wrap existing heading lines without changing any notice characters or line endings.
+      body.replaceChildren();
+      let start=0;
+      for(const match of headings){
+        body.append(text.slice(start,match.index),el('span',match[0],'notice-heading'));
+        start=match.index+match[0].length;
+      }
+      body.append(text.slice(start));
+    }
+    if(!record.hira_url)details.append(el('p',`첨부 자료: ${record.source_name}`,'meta attachment'));
+    details.append(body);
+    if(headings.length>=2||Array.from(record.body).length>=600)details.append(jump('시행일·원문 링크로 돌아가기',head.id,true));
+  },'rev'));
+  return revision;
 }
 // Draws count items limit at a time, with a '더 보기' button for the rest.
-function paged(section,count,limit,drawOne,moreLabel){
+function paged(section,count,limit,drawOne,moreLabel,list=section){
   const more=el('button',undefined,'more');more.type='button';
   let drawn=0;
   const draw=()=>{
     const end=Math.min(drawn+limit,count),frag=document.createDocumentFragment();
     for(;drawn<end;drawn++)drawOne(drawn,frag);
-    section.insertBefore(frag,more);
+    list.insertBefore(frag,list===section?more:null);
     const left=count-drawn;
     more.hidden=!left;
     if(left)more.textContent=moreLabel(left.toLocaleString());
@@ -54,7 +86,7 @@ function criterionNode(items){
   article.append(el('h3',newest.title));
   const meta=[];
   if(distinctClassHeader(newest))meta.push(newest.class_header);
-  if(latest)meta.push(`최근 개정 ${dateLabel(latest.effective_date)} 시행`);
+  if(latest&&latest!==newest)meta.push(`최근 개정 ${dateLabel(latest.effective_date)} 시행`);
   meta.push(`개정 이력 ${(data.criteria.revisionsOf.get(newest.key)||items.length).toLocaleString()}건`);
   article.append(el('p',meta.join(' · '),'meta'));
   // Korean names from the MFDS items the title matches; they are why a brand search finds this criterion.
@@ -84,15 +116,26 @@ function appendDocuments(groups,container){
     section.append(head);
     for(const record of items){
       const summary=el('summary');summary.append(badge(actionLabel(record.role),'role'),` ${record.title}`);
-      section.append(lazyDetails(summary,details=>details.append(el('pre',bodyText(record))),'rev'));
+      section.append(lazyDetails(summary,details=>details.append(el('pre',bodyText(record),'notice-body')),'rev'));
     }
     container.append(section);
   }
 }
-// Runs load on first open; a load that resolves false runs again on the next open.
-function onFirstOpen(details,load){
+function loadOnOpen(details,body,label,load,draw){
+  const status=el('div',undefined,'meta item-status');status.setAttribute('aria-live','polite');
+  body.append(status);
   let state='idle';
-  details.addEventListener('toggle',()=>{if(!details.open||state!=='idle')return;state='busy';load().then(ok=>{state=ok?'done':'idle'})});
+  const run=async()=>{
+    if(state==='busy'||state==='done')return;
+    state='busy';status.textContent=`${label} 불러오는 중…`;
+    const doc=await load();
+    if(!doc){
+      state='failed';status.replaceChildren(retryNote(label,`${label} 자료를 불러오지 못했습니다.`,run));
+      return;
+    }
+    state='done';status.remove();draw(doc);
+  };
+  details.addEventListener('toggle',()=>{if(details.open)run()});
 }
 // Resolves the item file, or null when it could not be fetched.
 const loadItem=item=>getJson(`mfds/items/${item.item_seq}.json`).catch(()=>null);
@@ -108,85 +151,133 @@ function currentNode(revision){
 }
 function olderNode(count,note,loadDoc){
   const older=el('details',undefined,'older');older.append(el('summary',`이전 효능·효과 ${count.toLocaleString()}건`));
-  onFirstOpen(older,()=>{
-    older.querySelector(':scope>p')?.remove();
-    return loadDoc().then(doc=>{
-      if(!doc){older.append(el('p','불러오지 못했습니다. 접었다가 다시 펼쳐 보세요.','meta'));return false}
-      if(note)older.append(el('p',note,'meta'));
-      for(const revision of(doc.revisions||[]).slice(1)){
-        const node=el('details',undefined,'rev'),summary=el('summary');
-        summary.append(badge('이전'),' ',revisionDate(revision));
-        node.append(summary,eeText(revision.ee_text));older.append(node);
-      }
-      return true;
-    });
+  loadOnOpen(older,older,'이전 효능·효과',loadDoc,doc=>{
+    if(note)older.append(el('p',note,'meta'));
+    for(const revision of(doc.revisions||[]).slice(1)){
+      const node=el('details',undefined,'rev'),summary=el('summary');
+      summary.append(badge('이전'),' ',revisionDate(revision));
+      node.append(summary,eeText(revision.ee_text));older.append(node);
+    }
   });
   return older;
 }
-// Only the representative and the product with the longest history become objects; a group of identical
-// injections can hold thousands of products.
+// Materialize the representative and history product up front; members are drawn one page at a time.
 function mfdsGroupNode(index,bucket){
   const{best,withdrawn}=groupRepresentative(index,bucket);
   let richest=best;
   for(const match of bucket)if(index.revisions[match[1]]>index.revisions[richest[1]])richest=match;
   const representative=materializeMfds(index,best[1],best[0]);
   const historyProduct=representative.revision_count>1?representative:materializeMfds(index,richest[1],richest[0]);
-  const group=el('details',undefined,'product'),summary=el('summary');
-  summary.append(shortProductName(representative.item_name,representative.main_item_ingr));
-  if(representative.withdrawn)summary.append(el('span',` (${representative.withdrawn})`,'count'));
-  if(bucket.length>1)summary.append(el('span',` 외 ${(bucket.length-1).toLocaleString()}개`+(withdrawn?` (허가 종료 ${withdrawn.toLocaleString()}개 포함)`:''),'count'));
-  group.append(summary);
+  const summary=el('summary');
+  summary.append(el('span',shortProductName(representative.item_name,representative.main_item_ingr),'product-name'));
+  const productInfo=[];
+  if(representative.withdrawn)productInfo.push(representative.withdrawn);
+  const totalWithdrawn=withdrawn+Number(Boolean(representative.withdrawn));
+  if(bucket.length>1)productInfo.push(`같은 효능·효과 품목 ${bucket.length.toLocaleString()}개`+(totalWithdrawn?` (허가 종료 ${totalWithdrawn.toLocaleString()}개 포함)`:''));
+  if(productInfo.length)summary.append(el('span',productInfo.join(' · '),'product-info'));
+  const group=lazyDetails(summary,()=>{
+    if(bucket.length<2)return;
+    const members=el('section',undefined,'group-members'),entries=el('ul');
+    members.append(el('h4','묶음에 포함된 품목'),entries);
+    paged(members,bucket.length,MFDS_GROUP_LIMIT,(i,frag)=>{
+      const[tier,row]=bucket[i];
+      const item=materializeMfds(index,row,tier);
+      frag.append(el('li',item.item_name+(item.withdrawn?` · ${item.withdrawn}`:'')));
+    },left=>`남은 묶음 품목 ${left}개 더 보기`,entries);
+    group.insertBefore(members,body);
+  },'product');
   const permit=representative.permit_date?`허가 ${dateLabel(representative.permit_date)}`:'허가일 미상';
   const meta=el('p',[`대표 품목: ${representative.item_name}`,representative.entp_name,permit,representative.withdrawn].filter(Boolean).join(' · '),'meta group-meta');
   const source=el('a','식약처 원문');
   source.href=representative.source_url;source.target='_blank';source.rel='noopener';
   meta.append(document.createTextNode(' · '),source);
-  const body=el('div');body.append(el('p','불러오는 중…','meta'));
+  const body=el('div');
   group.append(meta,body);
-  onFirstOpen(group,()=>loadItem(representative).then(doc=>{
-    if(!doc){body.replaceChildren(el('p','효능·효과를 불러오지 못했습니다. 접었다가 다시 펼쳐 보세요.','meta'));return false}
+  loadOnOpen(group,body,'효능·효과',()=>loadItem(representative),doc=>{
     const revisions=doc.revisions||[];
-    body.replaceChildren(revisions.length?currentNode(revisions[0]):el('p','효능·효과 정보가 없습니다.','meta'));
+    body.append(revisions.length?currentNode(revisions[0]):el('p','효능·효과 정보가 없습니다.','meta'));
     if(historyProduct.revision_count>1){
       const same=historyProduct===representative;
       body.append(olderNode(historyProduct.revision_count-1,same?'':`같은 효능·효과를 가진 ${historyProduct.item_name}의 변경 이력입니다.`,
         same?()=>Promise.resolve(doc):()=>loadItem(historyProduct)));
     }
-    return true;
-  }));
+  });
   return group;
 }
 function mfdsNode(index,matches){
   const section=el('section',undefined,'block mfds');section.id='sec-mfds';
   section.append(el('h2',`식약처 허가 품목 ${matches.length.toLocaleString()}개`));
-  section.append(el('p','효능·효과가 같은 품목은 함께 묶었습니다. 건강보험 급여 여부와 무관한 식약처 허가 정보입니다.','meta'));
   const units=[];
   for(const ingredient of indicationGroups(index,matches,productSuffixes))for(const bucket of ingredient.groups)units.push([ingredient.ingredient,bucket]);
+  section.append(el('p',`검색된 ${matches.length.toLocaleString()}개 품목을 효능·효과가 같은 ${units.length.toLocaleString()}개 묶음으로 표시합니다. 급여 적용 여부는 공식 고시에서 확인하세요.`,'meta'));
   let heading=null;
   paged(section,units.length,MFDS_GROUP_LIMIT,(i,frag)=>{
     const[ingredient,bucket]=units[i];
     if(ingredient!==heading){heading=ingredient;frag.append(el('h3',ingredient))}
     frag.append(mfdsGroupNode(index,bucket));
-  },left=>`남은 품목 그룹 ${left}개 더 보기`);
+  },left=>`남은 품목 묶음 ${left}개 더 보기`);
   return section;
 }
 // Scrolls without touching location.hash so the ?q= URL stays intact.
-function jump(label,id){
+function jump(label,id,focus=false){
   const a=el('a',label);a.href=`#${id}`;
-  a.addEventListener('click',event=>{event.preventDefault();const target=document.getElementById(id);if(!target)return;if(target.tagName==='DETAILS')target.open=true;target.scrollIntoView({block:'start'})});
+  a.addEventListener('click',event=>{
+    event.preventDefault();const target=document.getElementById(id);if(!target)return;
+    if(target.tagName==='DETAILS')target.open=true;
+    target.style.scrollMarginTop=`${bar.offsetHeight+12}px`;
+    if(focus)target.focus({preventScroll:true});
+    target.scrollIntoView({block:'start'});
+  });
   return a;
 }
-const setStatus=parts=>{status.replaceChildren();parts.filter(Boolean).forEach((part,i)=>{if(i)status.append(' · ');status.append(part)})};
+function setStatus(links=[]){
+  counts.replaceChildren(...links.filter(Boolean));
+  status.replaceChildren(...stateNotes());
+}
 // mfds tracks only the full product index, which is downloaded when a query needs too many blocks.
 const data={criteria:{rows:null,latest:new Map(),revisionsOf:new Map(),state:'loading'},mfds:{full:null,promise:null,state:'idle'},documents:{rows:null,state:'idle'}};
-const PRODUCT_NOTES={short:'허가 품목은 두 글자 이상 입력하면 찾습니다',loading:'허가 품목 불러오는 중…',failed:'허가 품목을 불러오지 못했습니다',stale:'사이트가 갱신되었습니다. 새로고침해 주세요.'};
+const PRODUCT_NOTES={short:'식약처 허가 품목은 검색어를 두 글자 이상 입력하세요.',loading:'식약처 허가 품목 검색 자료를 불러오는 중…'};
+function retryButton(label,retry){
+  const button=el('button',`${label} 다시 불러오기`,'retry');button.type='button';
+  button.addEventListener('click',retry);
+  return button;
+}
+function retryNote(label,message,retry){
+  const note=el('span',`${message} `);
+  note.append(retryButton(label,retry));
+  return note;
+}
+function failurePanel(title,message,label,retry){
+  const panel=el('div',undefined,'search-failure');
+  panel.append(el('strong',title),el('p',message),retryButton(label,retry));
+  return panel;
+}
 function stateNotes(){
   const notes=[];
-  if(data.criteria.state==='loading')notes.push('급여기준 색인 불러오는 중…');
-  if(data.criteria.state==='failed')notes.push('급여기준 색인을 불러오지 못했습니다');
-  if(view&&PRODUCT_NOTES[view.products.state])notes.push(PRODUCT_NOTES[view.products.state]);
-  if(view&&data.documents.state==='loading')notes.push('관련 문서 불러오는 중…');
-  if(data.documents.state==='failed')notes.push('관련 문서 색인을 불러오지 못했습니다');
+  if(data.criteria.state==='loading')notes.push(el('p','급여기준 검색 자료를 불러오는 중…'));
+  if(data.criteria.state==='failed'){
+    const failure=failurePanel('급여기준 검색 실패',
+      '급여기준을 불러오지 못했습니다. 급여 적용 여부는 공식 고시에서 확인하세요.','급여기준',loadCriteria);
+    if(view?.documents.length)failure.append(jump('관련 고시문 및 첨부자료 보기','sec-docs'));
+    notes.push(failure);
+  }
+  if(['failed','stale'].includes(view?.products.state)){
+    const current=view;
+    const message=current.products.state==='stale'
+      ?'식약처 허가 품목을 불러오지 못했습니다. 사이트가 갱신되었습니다. 계속 실패하면 새로고침해 주세요.'
+      :'식약처 허가 품목을 불러오지 못했습니다.';
+    notes.push(failurePanel('식약처 허가 품목 검색 실패',
+      message+(current.criteria.length?' 급여기준은 아래에서 볼 수 있습니다.':''),
+      '식약처 허가 품목',()=>showProducts(current,productTerms([current.query]))));
+  }
+  else if(view&&PRODUCT_NOTES[view.products.state])notes.push(el('p',PRODUCT_NOTES[view.products.state]));
+  if(view&&data.documents.state==='idle')notes.push(el('p','관련 문서 검색 자료를 기다리는 중…'));
+  if(view&&data.documents.state==='loading')notes.push(el('p','관련 문서 검색 자료를 불러오는 중…'));
+  if(data.documents.state==='failed'){
+    const row=el('p');row.append(retryNote('관련 문서 검색 자료','관련 문서 검색 자료를 불러오지 못했습니다.',()=>{
+      data.documents.state='idle';ensureDocuments();
+    }));notes.push(row);
+  }
   return notes;
 }
 const queryTerms=()=>searchTerms(q.value);
@@ -204,24 +295,30 @@ function documentsNode(documents){
 function renderStatus(){
   // Empty sections are left out; the empty-result message covers a query that finds nothing.
   const count=(n,label,unit,id)=>n?jump(`${label} ${n.toLocaleString()}${unit}`,id):null;
-  setStatus(data.criteria.state==='loading'?stateNotes():[
+  setStatus([
     count(view.criteria.length,'급여기준','개','sec-criteria'),
-    view.products.state==='ready'&&count(view.products.matches.length,'허가 품목','개','sec-mfds'),
+    view.products.state==='ready'&&count(view.products.matches.length,'식약처 허가 품목','개','sec-mfds'),
     data.documents.rows&&count(view.documents.length,'관련 문서','건','sec-docs'),
-    ...stateNotes(),
   ]);
   root.querySelector(':scope>.empty')?.remove();
-  const settled=data.criteria.state==='ready'&&view.products.state!=='loading'&&(data.documents.rows||data.documents.state==='failed');
-  if(!root.childElementCount&&settled)root.append(el('p','검색 결과가 없습니다. 성분명이나 제품명으로 다시 찾아보세요.','empty'));
+  const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&['ready','short','none'].includes(view.products.state);
+  if(!root.childElementCount&&complete){
+    const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
+    edit.type='button';edit.addEventListener('click',()=>{q.focus();q.select()});
+    empty.append(el('h2','문구 일치 결과 0건'),
+      el('p','입력한 문구가 포함된 결과를 찾으니 성분명이나 제품명으로 다시 검색해 보세요. 결과가 없어도 급여 제외를 뜻하지 않으니 급여 여부는 공식 고시나 심평원에서 확인하세요.'),edit);
+    root.append(empty);
+  }
 }
-// force: redraw even when the terms are unchanged (the criteria index just arrived).
-function render(force){
+function render(){
   const terms=queryTerms();
-  // A failed product search is retried when the same query is entered again.
-  if(!force&&view&&view.query===terms.join(' ')&&view.products.state!=='failed')return;
+  if(view&&view.query===terms.join(' ')){
+    if(view.products.state==='failed')showProducts(view,productTerms(terms));
+    return;
+  }
   root.replaceChildren();intro.hidden=terms.length>0;view=null;
   document.title=terms.length?`${q.value.trim()} - ${pageTitle}`:pageTitle;
-  if(!terms.length){setStatus(data.criteria.state==='ready'?[`급여기준 ${data.criteria.latest.size.toLocaleString()}개 · 개정 이력 ${data.criteria.revisions.toLocaleString()}건 수록`,...stateNotes()]:stateNotes());return}
+  if(!terms.length){setStatus(data.criteria.state==='ready'?[`급여기준 ${data.criteria.latest.size.toLocaleString()}개 · 개정 이력 ${data.criteria.revisions.toLocaleString()}건 수록`]:[]);return}
   const products=productTerms(terms);
   // 'short' notes the two-character minimum; 'none' is a date or notice-number query, which names no product.
   const productState=products.length?'loading':terms.some(term=>Array.from(term).length<2)?'short':'none';
@@ -229,8 +326,8 @@ function render(force){
         products:{state:productState},documents:matching(data.documents.rows,terms)};
   if(view.criteria.length)root.append(criteriaNode(view.criteria));
   const documents=documentsNode(view.documents);if(documents)root.append(documents);
-  renderStatus();
   if(products.length)showProducts(view,products);
+  else renderStatus();
 }
 function placeSection(id,node,before){
   document.getElementById(id)?.remove();
@@ -239,6 +336,9 @@ function placeSection(id,node,before){
 }
 // Responses for a query no longer on screen are dropped.
 function showProducts(current,terms){
+  if(view!==current)return;
+  current.products={state:'loading'};
+  renderStatus();
   productsFor(terms).then(result=>{
     if(view!==current)return;
     current.products={state:'ready',...result};
@@ -278,7 +378,7 @@ function fullIndex(){
     pauseDocuments();data.mfds.state='loading';
     data.mfds.promise=getJson(`mfds/search-index.json?v=${mfdsBuild}`).then(checkBuild).then(raw=>{
       data.mfds={full:buildMfdsIndex(raw),promise:data.mfds.promise,state:'ready'};ensureDocuments();return data.mfds.full;
-    },error=>{data.mfds={full:null,promise:null,state:'failed'};ensureDocuments();throw error});
+    }).catch(error=>{data.mfds={full:null,promise:null,state:'failed'};ensureDocuments();throw error});
   }
   return data.mfds.promise;
 }
@@ -289,28 +389,39 @@ function productsFor(terms){
   if(!productQueries.has(key))remember(productQueries,key,productResults(terms,loadMfds,fullIndex),PRODUCT_QUERY_CACHE);
   return productQueries.get(key);
 }
-// Load order: criteria first (a ?q= link also starts its product search, whose files are small), related
-// documents last.
-if(initialQuery){const terms=productTerms(searchTerms(initialQuery));if(terms.length)productsFor(terms).catch(()=>{})}
-getJson('search-index.json').then(raw=>{
-  const rows=raw.map(searchableCriterion),latest=new Map();
-  // Latest revision and revision count per criterion; results list only the revisions that matched.
-  const revisionsOf=new Map();
-  for(const record of rows){
-    const current=latest.get(record.key);if(!current||byNewest(record,current)<0)latest.set(record.key,record);
-    revisionsOf.set(record.key,(revisionsOf.get(record.key)||0)+1);
-  }
-  data.criteria={rows,latest,revisionsOf,revisions:rows.length,state:'ready'};render(true);
-}).catch(e=>{data.criteria={rows:[],latest:new Map(),revisionsOf:new Map(),revisions:0,state:'failed'};render(true);console.error(e)}).then(ensureDocuments);
+// A ?q= link starts product search alongside criteria; related documents load last.
+function updateCriteria(){
+  const terms=queryTerms();
+  if(!view||view.query!==terms.join(' ')){render();return}
+  view.criteria=groupCriteria(matching(data.criteria.rows,terms),terms);
+  document.getElementById('sec-criteria')?.remove();
+  if(view.criteria.length)root.prepend(criteriaNode(view.criteria));
+  renderStatus();
+}
+function loadCriteria(){
+  data.criteria.state='loading';
+  if(view)renderStatus();else setStatus();
+  return getJson('search-index.json').then(raw=>{
+    const rows=raw.map(searchableCriterion),latest=new Map(),revisionsOf=new Map();
+    for(const record of rows){
+      const current=latest.get(record.key);if(!current||byNewest(record,current)<0)latest.set(record.key,record);
+      revisionsOf.set(record.key,(revisionsOf.get(record.key)||0)+1);
+    }
+    data.criteria={rows,latest,revisionsOf,revisions:rows.length,state:'ready'};
+  }).catch(error=>{data.criteria.state='failed';console.error(error)}).then(updateCriteria);
+}
 // Documents never share bandwidth with the full product index: they wait for it, and a download already
 // running is dropped when the full index starts and restarted afterwards.
 let documentsDownload=null;
 function ensureDocuments(){
   if(data.documents.state!=='idle'||data.mfds.state==='loading')return;
   data.documents.state='loading';
-  if(view)renderStatus();
+  if(view)renderStatus();else render();
   const download=documentsDownload=new AbortController();
-  getJson('documents-index.json',{priority:'low',signal:download.signal}).then(raw=>{data.documents={rows:raw.map(searchableCriterion),state:'ready'};refreshDocuments()})
+  getJson('documents-index.json',{priority:'low',signal:download.signal}).then(raw=>{
+    if(download.signal.aborted)return;
+    data.documents={rows:raw.map(searchableCriterion),state:'ready'};refreshDocuments();
+  })
     .catch(e=>{if(download.signal.aborted)return;data.documents={rows:null,state:'failed'};refreshDocuments();console.error(e)});
 }
 function pauseDocuments(){
@@ -319,6 +430,8 @@ function pauseDocuments(){
   data.documents.state='idle';
   if(view)renderStatus();
 }
+if(initialQuery)render();
+loadCriteria().then(ensureDocuments);
 q.addEventListener('input',()=>{syncUrl();scheduleRender()});
 // Enter searches at once; on touch screens it also closes the keyboard so the results are visible.
 q.addEventListener('keydown',event=>{if(event.key!=='Enter')return;clearTimeout(renderTimer);render();if(matchMedia('(pointer:coarse)').matches)q.blur()});

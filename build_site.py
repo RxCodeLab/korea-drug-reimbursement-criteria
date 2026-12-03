@@ -82,6 +82,7 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None) -> 
                 "source_sha256": source["sha256"],
                 "role": "" if entry["class_no"] else source["role"],
                 "ordinal": source["ordinal"],
+                **({"hira_url": source["hira_url"]} if "hira_url" in source else {}),
             })
             aliases = name_aliases(names.get(entry["block_identity"])) if entry["class_no"] else ""
             if aliases:
@@ -91,7 +92,7 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None) -> 
 
 # Fields the search page reads. Hashes and the other bookkeeping fields stay in the SQLite snapshot.
 CRITERIA_INDEX_FIELDS = ("key", "title", "body", "action", "class_header", "effective_date", "notice_number",
-                         "sequence", "source_name", "aliases")
+                         "sequence", "source_name", "aliases", "hira_url")
 DOCUMENT_INDEX_FIELDS = ("title", "body", "role", "ordinal", "effective_date", "notice_number", "sequence")
 
 
@@ -395,16 +396,22 @@ def name_aliases(names: dict | None) -> str:
 
 # Shared by the search page and the static criteria pages.
 BASE_CSS = (
-    ":root{--fg:#1d2433;--muted:#5b6575;--line:#d3d9e2;--soft:#f3f5f8;--bg:#fff;--accent:#1b5fc1;"
+    ":root{--fg:#1d2433;--muted:#5b6575;--line:#d3d9e2;--control-line:#7b8595;--soft:#f3f5f8;--bg:#fff;--accent:#1b5fc1;"
     "--new:#16703a;--new-bg:#e2f3e7;--chg:#34507a;--chg-bg:#e6ecf5;--del:#a3261f;--del-bg:#fbe5e3;color-scheme:light}"
-    "@media(prefers-color-scheme:dark){:root{--fg:#e4e8ef;--muted:#9ba5b5;--line:#343d4b;--soft:#1a2029;--bg:#11151b;"
+    "@media(prefers-color-scheme:dark){:root{--fg:#e4e8ef;--muted:#9ba5b5;--line:#343d4b;--control-line:#626e80;--soft:#1a2029;--bg:#11151b;"
     "--accent:#7eb0ff;--new:#8fdca7;--new-bg:#16321f;--chg:#b5c8e8;--chg-bg:#1f2a3b;--del:#ffaaa3;--del-bg:#3d1c1a;"
     "color-scheme:dark}}"
-    'body{font-family:system-ui,"Malgun Gothic",sans-serif;max-width:1000px;margin:0 auto;padding:2rem 1rem;'
-    "line-height:1.55;color:var(--fg);background:var(--bg)}"
+    'body{font-family:system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;max-width:1000px;margin:0 auto;padding:2rem 1rem;'
+    "font-size:1rem;line-height:1.55;color:var(--fg);background:var(--bg)}"
     "h1,h2,h3,summary{word-break:keep-all;overflow-wrap:anywhere;line-height:1.35}h1{font-size:clamp(1.4rem,5vw,1.9rem);margin:0 0 .4rem}"
     "a{color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}"
-    ".meta,.hint{color:var(--muted)}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:.8rem;border-radius:4px}"
+    ".meta,.hint{color:var(--muted)}.notice-body{font-family:inherit;font-size:.9375rem;line-height:1.65;word-break:keep-all;"
+    "white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:.8rem;border-radius:4px}"
+    ".notice-heading{font-weight:700}.revision-date,.revision-badges{display:inline-block;white-space:nowrap}"
+    ".revision-badges .badge+.badge{margin-inline-start:.25rem}"
+    ".badge{display:inline-block;padding:0 .5rem;border-radius:999px;font-size:.8rem;font-weight:600;line-height:1.7;color:var(--muted);background:var(--soft)}"
+    '.badge[data-kind="신설"]{color:var(--new);background:var(--new-bg)}.badge[data-kind="변경"]{color:var(--chg);background:var(--chg-bg)}'
+    '.badge[data-kind="삭제"]{color:var(--del);background:var(--del-bg)}.badge[data-kind="latest"]{color:var(--bg);background:var(--accent)}'
     "footer{margin-top:2.5rem;padding-top:.8rem;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}"
 )
 
@@ -417,24 +424,36 @@ __HEAD_META__
 __BASE_CSS__
 .hint{margin:0 0 .8rem}.bar{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem;border-bottom:1px solid var(--line)}
 input{width:100%;box-sizing:border-box;padding:.8rem;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--muted);border-radius:6px}input:focus{border-color:var(--accent)}
-#status{margin:.45rem 0;font-size:.95rem}.intro{margin:1.5rem 0;color:var(--muted)}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+#q::placeholder{color:var(--muted);opacity:1}
+#result-counts{display:flex;flex-wrap:wrap;gap:.2rem 1rem;margin:.45rem 0;font-size:.9375rem}#result-counts:empty{display:none}
+#result-counts a{white-space:nowrap}#status{font-size:.9375rem}#status>p{margin:.35rem 0}.item-status{margin:.4rem 0;font-size:.9375rem}
+.search-failure{margin:.65rem 0;padding:.65rem .8rem;color:var(--fg);background:var(--del-bg);border-inline-start:4px solid var(--del);border-radius:4px}.search-failure strong{color:var(--del);font-size:1rem}.search-failure p{margin:.25rem 0 .55rem}.search-failure a{display:inline-block;margin:.3rem 0 .15rem .65rem}
+.intro{margin:1.15rem 0;color:var(--muted)}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+#query-help{margin:.4rem 0;font-size:.9375rem}.retry{font:inherit;color:var(--accent);background:var(--bg);border:1px solid var(--control-line);border-radius:6px;padding:.2rem .55rem;cursor:pointer}
 .examples button{font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:.3rem .9rem;cursor:pointer}
 .block{margin:1.8rem 0;scroll-margin-top:7rem}.block>h2,.related>summary>h2{font-size:1.3rem;margin:0 0 .4rem;padding-bottom:.35rem;border-bottom:2px solid var(--fg)}
 .criterion{padding:.5rem 0 .9rem;border-bottom:1px solid var(--line)}.criterion:last-child{border-bottom:0}.criterion h3{font-size:1.1rem;margin:.6rem 0 .2rem}.criterion>.meta{margin:0 0 .5rem;font-size:.92rem}.criterion>.names{margin:-.3rem 0 .5rem}
 .mfds h3{font-size:1rem;margin:1.5rem 0 .3rem;padding-left:.55rem;border-left:3px solid var(--accent)}.mfds>.meta{font-size:.92rem}.group-meta{font-size:.9rem;margin:.4rem 0}
+details.product{border-color:var(--control-line)}.product-info{display:block;margin:.2rem 0 0 1.125rem;color:var(--muted);font-size:.9rem;font-weight:400}
+.group-members{margin:.65rem 0;font-size:.9375rem}.group-members h4{margin:0}.group-members ul{margin:.25rem 0;padding-inline-start:1.25rem;overflow-wrap:anywhere}
 .ee{white-space:pre-line;overflow-wrap:anywhere;line-height:1.7;margin:.4rem 0;padding:.7rem .8rem;background:var(--soft);border-radius:4px}.rev>.ee{margin-bottom:.2rem}
 .current{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}.current>.revision{margin-top:0}
 details{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}summary{cursor:pointer;font-weight:600}.rev.latest{border-left:3px solid var(--accent)}
 .older{border:0;padding:0}.older>summary{color:var(--accent);font-weight:500;padding:.2rem 0}.older>.rev{margin-left:1rem}
-.badge{display:inline-block;padding:0 .5rem;border-radius:999px;font-size:.8rem;font-weight:600;line-height:1.7;color:var(--muted);background:var(--soft)}
-.badge[data-kind="신설"]{color:var(--new);background:var(--new-bg)}.badge[data-kind="변경"]{color:var(--chg);background:var(--chg-bg)}.badge[data-kind="삭제"]{color:var(--del);background:var(--del-bg)}.badge[data-kind="latest"]{color:var(--bg);background:var(--accent)}
-.count{color:var(--muted);font-weight:400}.nw{white-space:nowrap}.revision{font-weight:700;margin:.8rem 0 .2rem}.empty{padding:2rem 0;color:var(--muted)}
+.criterion-revision{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}.criterion-revision.latest{border-left:3px solid var(--accent)}
+.criterion-revision>.revision{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem;margin:0}.criterion-revision>.rev{border:0;padding:0;margin:.35rem 0 0}.criterion-revision summary{color:var(--accent);font-size:.9375rem}
+.revision-source,.attachment{margin:.25rem 0;font-size:.9375rem;overflow-wrap:anywhere}.older>.criterion-revision{margin-left:.5rem}
+.rev:not([open]) .hide-body,.rev[open] .show-body{display:none}
+.revision{font-weight:700;margin:.8rem 0 .2rem}.empty{margin:1.5rem 0}.empty h2{font-size:1.15rem;margin:0 0 .4rem}.empty p{color:var(--muted);margin:0 0 .65rem}
 .more{display:block;width:100%;margin:.8rem 0;padding:.7rem;font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:6px;cursor:pointer}.more:hover,.examples button:hover{border-color:var(--muted)}
 .related{border:0;padding:0}.related>summary{list-style:none}.related>summary::-webkit-details-marker{display:none}.related>summary>h2::after{content:"펼치기";margin-left:.6rem;padding:.05rem .65rem;font-size:.8rem;font-weight:600;vertical-align:middle;color:var(--accent);border:1px solid var(--line);border-radius:999px}.related[open]>summary>h2::after{content:"접기"}
 .catalog{margin-top:2rem;color:var(--muted);font-size:.9rem}.catalog h3{font-size:.95rem;margin:1rem 0 .3rem;color:var(--fg)}.catalog ul{columns:2;margin:.3rem 0;padding-left:1.2rem}@media(max-width:600px){.catalog ul{columns:1}}
+@media(prefers-color-scheme:dark){details.catalog{border-color:var(--control-line)}}
 </style></head><body>
-<h1>약제 급여기준 변경 이력 검색</h1><p class="hint">보건복지부 약제 급여기준의 신설·변경·삭제 이력과 식약처 허가 적응증을 찾습니다.</p>
-<div class="bar"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명 (예: 다파글리플로진, dapagliflozin)" aria-label="검색어" enterkeyhint="search"><p id="status" class="meta" aria-live="polite">급여기준 색인 불러오는 중…</p></div>
+<h1>약제 급여기준 변경 이력 검색</h1><p class="hint">보건복지부 약제 급여기준과 식약처 허가사항을 찾습니다.</p>
+<div class="bar"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"><p id="result-counts" class="meta" role="status"></p></div>
+<div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
+<p id="query-help" class="hint">입력한 문구가 포함된 결과를 바로 표시합니다. 시행일은 YYYY-MM-DD로 입력하세요.</p>
 __INTRO__<main id="results"></main>
 __DRUG_CATALOG__
 <footer>__FOOTER_LABEL__<a href="https://github.com/RxCodeLab/korea-drug-reimbursement-criteria">데이터 수집·검증 과정 보기</a></footer>
@@ -453,7 +472,7 @@ def latest_notice_label(documents: list[dict]) -> str:
     if not latest[0]:
         return ""
     date = f"{latest[0][:4]}-{latest[0][4:6]}-{latest[0][6:8]}"
-    return f"최근 갱신: {date} · "
+    return f"수록 고시 중 최근 발령일: {date} · "
 
 
 def last_success_label() -> str:
@@ -517,6 +536,7 @@ def criteria_groups(documents: list[dict]) -> list[list[dict]]:
                 "notice_date": str(version.get("발령일자") or ""),
                 "notice_number": version["발령번호"],
                 "sequence": version["행정규칙일련번호"],
+                **({"hira_url": entry["hira_url"]} if "hira_url" in entry else {}),
             })
     ordered = [
         sorted(items, key=lambda r: (r["effective_date"], r["sequence"]), reverse=True)
@@ -609,13 +629,15 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         f'<link rel="canonical" href="{html_escape(canonical)}">',
         json_ld({"@context": "https://schema.org", "@graph": graph}),
         f"<style>{BASE_CSS}article{{border:1px solid var(--line);border-radius:6px;margin:1rem 0;padding:.8rem}}"
-        "article h2{font-size:1.05rem;margin:.2rem 0}.crumbs{font-size:.92rem}"
+        "article h2{font-size:1.05rem;margin:.2rem 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem}.crumbs{font-size:.92rem}"
         ".siblings ul{columns:2;padding-left:1.2rem}@media(max-width:600px){.siblings ul{columns:1}}</style></head><body>",
         f'<nav class="crumbs meta"><a href="../">{SITE_NAME}</a> › '
         f'{html_escape(class_label or newest["class_header"] or "[" + newest["class_no"] + "]")}</nav>',
         f"<h1>{html_escape(title)}</h1>",
     ]
-    facts = [f"최근 개정 {iso_date(newest['effective_date'])} 시행", f"개정 이력 {len(items)}건"]
+    facts = [f"개정 이력 {len(items)}건"]
+    if items[0] is not newest:
+        facts.insert(0, f"최근 개정 {iso_date(newest['effective_date'])} 시행")
     parts.append(f'<p class="meta">{" · ".join(facts)}</p>')
     if names:
         brands = ", ".join(html_escape(brand + (f"({state})" if state else "")) for brand, state in names["brands"])
@@ -630,17 +652,38 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
     if related:
         links = ", ".join(f'<a href="{path}">{html_escape(label)}</a>' for label, path in related)
         parts.append(f'<p class="meta">함께 적용되는 일반원칙: {links}</p>')
-    for record in items:
+    for number, record in enumerate(items, 1):
         date = record["effective_date"]
         notice_url = ("https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq="
                       + quote(str(record["sequence"])))
+        source_label = "국가법령정보센터 원문"
+        source_prefix = ""
+        if "hira_url" in record:
+            notice_url = html_escape(record["hira_url"], quote=True)
+            source_label = "건강보험심사평가원 보험인정기준"
+            source_prefix = "기준 본문 출처 · "
+        revision_id = f"revision-{number}"
+        raw_body = record["body"]
+        body = html_escape(raw_body)
+        lines = re.split(r"(?:^|(?<=[\r\n]))([ \t]{0,2}(?:[가나다라마바사아자차카타파하]|[1-9][0-9]?)\.[ \t]+\S[^\r\n]*)",
+                         raw_body)
+        has_sections = len(lines) >= 5
+        if has_sections:
+            body = "".join(f'<span class="notice-heading">{html_escape(line)}</span>' if index % 2 else html_escape(line)
+                           for index, line in enumerate(lines))
+        back_link = ""
+        if has_sections or len(raw_body) >= 600:
+            back_link = f'<a href="#{revision_id}">시행일·원문 링크로 돌아가기</a>'
+        action = html_escape(record["action"])
+        latest = '<span class="badge" data-kind="latest">최신</span>' if record is newest else ""
         parts.append(
             "<article>"
-            f"<h2>{iso_date(date)} 시행 · "
-            f"고시 제{html_escape(record['notice_number'])}호 · {html_escape(record['action'])}</h2>"
-            f'<p class="meta"><a href="{notice_url}" target="_blank" rel="noopener">'
-            "국가법령정보센터 원문</a></p>"
-            f"<pre>{html_escape(record['body'])}</pre></article>"
+            f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date">{iso_date(date)} 시행</span> '
+            f'<span class="revision-date">고시 제{html_escape(record["notice_number"])}호</span> '
+            f'<span class="revision-badges">{latest}<span class="badge" data-kind="{action}">{action}</span></span></h2>'
+            f'<p class="meta">{source_prefix}<a href="{notice_url}" target="_blank" rel="noopener">'
+            f"{source_label}</a></p>"
+            f'<pre class="notice-body">\n{body.replace(chr(13), "&#13;")}</pre>{back_link}</article>'
         )
     if siblings:
         links = "".join(f'<li><a href="{path}">{html_escape(label)}</a></li>' for label, path in siblings)
@@ -713,7 +756,8 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
         body = " ".join(newest["body"].split())
         related = [(other["title"], own(other)) for other in general
                    if other is not entry and f"{GENERAL_CLASS} {' '.join(other['title'].split())}" in body]
-        siblings = [(other["title"], own(other)) for other in by_class[entry["class_no"]] if other is not entry]
+        siblings = [(other["title"], own(other)) for other in by_class[entry["class_no"]]
+                    if entry["class_no"] != "미상" and other is not entry]
         page = criteria_page(newest, items, entry["path"], names.get(entry["identity"]), related, siblings,
                              titles[entry["identity"]], class_heading(by_class[entry["class_no"]]))
         output.mkdir(parents=True, exist_ok=True)
@@ -785,7 +829,7 @@ def intro_html(latest_effective: str) -> str:
     buttons = "".join(
         f'<button type="button" data-q="{html_escape(query)}">{html_escape(label)}</button>' for query, label in examples
     )
-    return ('<section id="intro" class="intro"><p>성분명(한글·영문), 제품명, 시행일(YYYY-MM-DD)로 찾을 수 있습니다.</p>'
+    return ('<section id="intro" class="intro">'
             f'<p class="examples">예시 {buttons}</p></section>')
 
 
@@ -839,17 +883,20 @@ def render_index_page(catalog: list[dict], footer_label: str, latest_effective: 
     )
 
 
-def main() -> None:
-    if PUBLIC.exists():
+def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
+    from hira_drug_site import ingest_site_baselines
+
+    documents = load_normalized()
+    criteria_documents = documents + ingest_site_baselines(documents, NORMALIZED.parent, required=include_hira)
+    if replace_output and PUBLIC.exists():
         shutil.rmtree(PUBLIC)
     PUBLIC.mkdir()
     copy_static_files()
-    documents = load_normalized()
     products: list[dict] = []
     mfds_rows, mfds_build = build_mfds_public(products)
-    groups = criteria_groups(documents)
+    groups = criteria_groups(criteria_documents)
     names = criteria_names(groups, products)
-    index = build_index(documents, names)
+    index = build_index(criteria_documents, names)
     # Criteria load first; notices and attachments are fetched after them (assets/search-ui.js).
     criteria_rows = [browser_record(row, CRITERIA_INDEX_FIELDS) for row in index if row["class_no"]]
     document_rows = [browser_record(row, DOCUMENT_INDEX_FIELDS) for row in index if not row["class_no"]]
@@ -866,4 +913,15 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path, help="새 로컬 출력 디렉터리")
+    parser.add_argument("--include-hira", action="store_true", help="HIRA 스냅샷이 없으면 빌드를 중단")
+    args = parser.parse_args()
+    if args.output is not None:
+        if args.output.exists() or args.output.is_symlink():
+            parser.error("--output은 새 디렉터리여야 합니다")
+        PUBLIC = args.output
+    main(include_hira=args.include_hira, replace_output=args.output is None)

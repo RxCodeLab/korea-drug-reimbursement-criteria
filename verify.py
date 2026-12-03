@@ -154,7 +154,19 @@ def validate() -> list[str]:
     errors.extend(validate_mfds_items())
 
     errors.extend(validate_database(normalized))
+    errors.extend(validate_hira_baselines(normalized.values()))
     return errors
+
+
+def validate_hira_baselines(documents, data: Path | None = None, *, required: bool = False) -> list[str]:
+    data = DATA if data is None else data
+    try:
+        from hira_drug_site import select_baselines
+
+        select_baselines(documents, data, required=required)
+    except (ImportError, OSError, KeyError, TypeError, ValueError) as exc:
+        return [f"HIRA 단독 기준 검증 실패: {exc}"]
+    return []
 
 
 def validate_database(normalized: dict[str, dict]) -> list[str]:
