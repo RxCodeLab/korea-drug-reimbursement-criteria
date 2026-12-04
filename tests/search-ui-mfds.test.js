@@ -104,6 +104,8 @@ test('product metadata keeps the official link with its representative product',
     permit_date:[0],revision_count:[1],content_group:[0],withdrawn:[0],detail_version:['1'],
     dicts:{entp_name:['제조사'],main_item_ingr:['한글'],main_item_ingr_eng:['Test'],permit_date:['20200101'],withdrawn:['']}
   }),[[0,0]])`);
+  product.open = true;
+  product.fire('toggle');
   const content = product.children.find(node => node.className === 'product-content') || product;
   const meta = content.children.find(node => node.className === 'meta group-meta');
   const source = meta.children.at(-1);
@@ -113,7 +115,7 @@ test('product metadata keeps the official link with its representative product',
   assert.match(source.firstElementChild.href, /^https:\/\/nedrug\.mfds\.go\.kr\//);
 });
 
-test('the first combination exposes representative rows while the other combinations build on open', () => {
+test('closed combinations contain searchable product summaries while detail bodies stay lazy', () => {
   const { run, calls } = page();
   run(`const index=buildMfdsIndex({
     item_seq:[1,2,3],item_name:['가정','나정','다정'],entp_name:[0,0,0],main_item_ingr:[0,1,0],main_item_ingr_eng:[0,0,0],
@@ -125,30 +127,28 @@ test('the first combination exposes representative rows while the other combinat
   assert.equal(section.firstElementChild.textContent, '식약처 허가 품목 3개');
   assert.match(section.children[2].textContent, /성분 조합 2개.*효능·효과가 같은 품목/);
   const [single, combination] = section.children[3].children;
-  assert.ok(single.open && !combination.open);
-  assert.equal(single.children.length, 2);
-  assert.equal(combination.children.length, 1);
-  for (const [group, label, count] of [[single,'가','2개'],[combination,'가 + 나','1개']]) {
+  assert.ok(!single.open && !combination.open);
+  for (const [group, label, count] of [[single,'가','2개'],[combination,'가 +\u00a0나','1개']]) {
     assert.equal(group.tagName, 'DETAILS');
     assert.deepEqual(group.firstElementChild.firstElementChild.children.map(node => node.textContent), [label, count]);
-    group.open = true;
-    group.fire('toggle');
-    group.fire('toggle');
     assert.equal(group.children.length, 2);
+    for (const product of group.children[1].children) {
+      assert.ok(!product.open);
+      assert.equal(product.children.length, 1);
+      assert.equal(product.firstElementChild.tagName, 'SUMMARY');
+    }
   }
-  assert.ok(single.open && combination.open);
-  const products = single.children[1].children.filter(node => node.className === 'product');
-  assert.deepEqual(products.map(node => node.firstElementChild.textContent), ['가정', '다정']);
+  assert.deepEqual(single.children[1].children.map(node => node.firstElementChild.textContent), ['가정', '다정']);
+  assert.equal(combination.children[1].firstElementChild.firstElementChild.textContent, '나정');
   assert.ok(!calls.some(call => call.url.startsWith('mfds/items/')));
   const directMatch = run('mfdsNode(index,[[0,1]],"나정")');
   assert.equal(directMatch.productName, '나정');
-  const direct = directMatch.section.children[2].firstElementChild;
-  assert.equal(direct.tagName, 'SECTION');
-  assert.equal(direct.children[1].firstElementChild.className, 'product');
-  assert.equal(direct.children[1].firstElementChild.firstElementChild.id, 'mfds-product');
+  const direct = directMatch.section.children.find(node => node.id === 'mfds-product');
+  assert.match(direct.textContent, /나정허가 2020-01-01/);
+  assert.equal(direct.children[1].firstElementChild.children[2].href, '#mfds-product-2');
 });
 
-test('MFDS links to the single matching official notice and otherwise to the criteria section', () => {
+test('MFDS links to the single matching official notice or offers an official next step when there are no criteria', () => {
   const { run } = page();
   run(`data.criteria.state='ready';
     view={products:{notice:el('p')},criteria:[[{sequence:'123'}]]};
@@ -157,6 +157,9 @@ test('MFDS links to the single matching official notice and otherwise to the cri
   run('view.criteria.push([{sequence:"456"}]);updateMfdsNotice()');
   assert.equal(run('view.products.notice.children[1].href'), '#sec-criteria');
   run('view.criteria=[];updateMfdsNotice()');
-  assert.equal(run('view.products.notice.children[1].href'), '#sec-criteria');
-  assert.match(run("document.getElementById('sec-criteria').textContent"), /일치하는 급여기준이 없습니다/);
+  const official = run('view.products.notice.children[1].href');
+  assert.match(official, /^https:\/\/law\.go\.kr\/.*admRulId=37382/);
+  const empty = run("document.getElementById('sec-criteria')");
+  assert.match(empty.textContent, /일치하는 급여기준 없음/);
+  assert.equal(empty.children[1].children[1].href, official);
 });

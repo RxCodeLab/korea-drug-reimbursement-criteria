@@ -141,7 +141,7 @@ def test_static_index_is_deterministic_and_contains_provenance(tmp_path, monkeyp
     assert '"notice":"고시문"' in page and '"comparison":"변경대비표"' in page
     assert 'const roleRanks={"notice":0' in page
     assert "관련 고시문 및 첨부자료" in page
-    assert "급여 적용 여부는 공식 고시에서 확인하세요." in page
+    assert "국가법령정보센터 약제 급여기준 고시" in page
     assert "source_sha256.slice" not in page
     assert "const list=el('ul')" not in page
     assert "title.append(el('span',shortProductName(representative.item_name,representative.main_item_ingr)))" in page
@@ -749,7 +749,7 @@ def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch):
     # SEO: canonical·JSON-LD·크롤러 파일·정적 약제 목록
     assert '<link rel="canonical" href="https://rxcodelab.github.io/korea-drug-reimbursement-criteria/">' in page
     assert 'application/ld+json' in page and '"Dataset"' in page and '"SearchAction"' not in page
-    assert "수록된 약제 급여기준" in page
+    assert "전체 수록 기준 목록 1개" in page
     assert "Dapagliflozin 경구제" in page  # JS 없이 크롤러가 읽는 정적 목록
     robots = (public / "robots.txt").read_text(encoding="utf-8")
     assert "Sitemap: https://rxcodelab.github.io/korea-drug-reimbursement-criteria/sitemap.xml" in robots
@@ -1540,11 +1540,15 @@ def test_criterion_hira_href_normalizes_equivalent_default_port():
         assert not build_site.official_hira_url(url)
 
 
-def test_only_search_input_can_be_sticky_on_mobile():
+def test_mobile_sticky_search_keeps_date_hint_with_input_and_navigation_below():
     page = build_site.render_index_page([], "")
     assert re.search(r"@media\(width > 600px\)\{\.bar\{position:sticky;", page)
     assert re.search(r"@media\(max-width:600px\)\{\.bar\{display:contents\}\.bar-input\{position:sticky;", page)
-    assert re.search(r'id="q"[^>]*></div><nav[^>]*aria-label="검색 결과 바로가기"><p id="result-counts"', page)
+    assert re.search(
+        r'id="q"[^>]*aria-describedby="query-help"[^>]*><p id="query-help">[^<]*'
+        r'<span>YYYY-MM-DD</span></p></div><nav[^>]*aria-label="검색 결과 바로가기"><p id="result-counts"',
+        page,
+    )
 
 
 def test_product_prose_wraps_by_word_without_the_latest_revision_box():

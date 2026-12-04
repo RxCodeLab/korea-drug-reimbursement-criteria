@@ -227,8 +227,9 @@ test('home chips search by their ingredient or effective date', () => {
   const intro = nodes.get('#intro');
   const scope = nodes.get('.scope'), queryHelp = nodes.get('#query-help'), recovery = nodes.get('#section-recovery');
   const guidance = nodes.get('#search-guidance'), main = recovery.parentElement;
-  assert.deepEqual(guidance.children, [scope, queryHelp]);
-  assert.deepEqual(intro.parentElement.children, [guidance, intro, main]);
+  assert.deepEqual(guidance.children, [scope]);
+  assert.equal(queryHelp.parentElement, nodes.get('.bar-input'));
+  assert.deepEqual(intro.parentElement.children, [guidance, intro, main, nodes.get('#search-resources')]);
   const clickChip = query => intro.fire('click', { target: { closest: () => ({ dataset: { q: query } }) } });
   clickChip('Marstacimab');
   assert.equal(run('view.query'), 'marstacimab');
@@ -236,10 +237,12 @@ test('home chips search by their ingredient or effective date', () => {
   assert.equal(run('view.query'), '2026-12-01');
   assert.deepEqual(urls, ['?q=Marstacimab', '?q=2026-12-01']);
   assert.equal(intro.hidden, true);
-  assert.deepEqual(intro.parentElement.children, [intro, main, guidance]);
-  assert.deepEqual(guidance.children, [scope, queryHelp]);
+  assert.deepEqual(intro.parentElement.children, [intro, main, nodes.get('#search-resources')]);
+  assert.equal(guidance.parentElement, nodes.get('#search-resources'));
+  assert.deepEqual(guidance.children, [scope]);
+  assert.equal(queryHelp.parentElement, nodes.get('.bar-input'));
   run("q.value='';q.fire('keydown',{key:'Enter'})");
-  assert.deepEqual(intro.parentElement.children, [guidance, intro, main]);
+  assert.deepEqual(intro.parentElement.children, [guidance, intro, main, nodes.get('#search-resources')]);
 });
 
 test('keyboard example activation transfers focus without focusing on touch clicks', () => {

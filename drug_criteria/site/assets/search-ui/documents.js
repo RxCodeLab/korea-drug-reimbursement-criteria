@@ -2,7 +2,27 @@ const roleRanks=__ROLE_RANKS__;
 const roleRank=role=>roleRanks[role]??Object.keys(roleRanks).length;
 const byRole=(a,b)=>roleRank(a.role)-roleRank(b.role)||a.ordinal-b.ordinal;
 function groupDocuments(records){return groupsBy(records,'sequence').map(items=>items.sort(byRole)).sort((a,b)=>byNewest(a[0],b[0]))}
-function appendDocuments(groups,container){
+function documentMatch(record,terms){
+  const body=record.body.replace(/\s+/g,' ').trim(),folded=body.toLowerCase();
+  const term=terms.find(value=>folded.includes(value));
+  if(term){
+    const hit=folded.indexOf(term),start=Math.max(0,hit-24),end=hit+term.length+48;
+    const match=el('p',undefined,'document-match');
+    match.append(start?'…':'',body.slice(start,hit),el('mark',body.slice(hit,hit+term.length)),
+      body.slice(hit+term.length,end),end<body.length?'…':'');
+    return match;
+  }
+  const date=dateLabel(record.effective_date);
+  const fields=[
+    ['시행일',date,[date,record.effective_date]],
+    ['고시번호',`제${record.notice_number}호`,[`고시 제${record.notice_number}호`.toLowerCase()]],
+    ['파일명','',[record.title.replace(/\s+/g,' ').trim().toLowerCase()]],
+  ];
+  const labels=fields.filter(([, ,values])=>terms.some(value=>values.some(field=>field.includes(value))))
+    .map(([label,value])=>value?`${label} ${value}`:label);
+  return labels.length?el('p',`${labels.join(' · ')} 일치`,'document-match'):null;
+}
+function appendDocuments(groups,container,terms){
   for(const items of groups){
     const section=el('section',undefined,'notice'),head=el('h3',undefined,'revision');
     head.append(versionHeader(items[0],''));
@@ -11,8 +31,12 @@ function appendDocuments(groups,container){
     section.append(head,source);
     for(const record of items){
       const summary=el('summary'),title=el('h4');
-      title.append(record.title,' ',badge(actionLabel(record.role),'role'));
-      summary.append(title);
+      title.append(`제${record.notice_number}호 · ${actionLabel(record.role)}`);
+      const duplicate=items.some(other=>other!==record&&other.title===record.title&&other.role===record.role);
+      if(duplicate)title.append(` · 첨부 ${record.ordinal}번`);
+      summary.append(title,el('span',record.title,'document-filename'));
+      const match=documentMatch(record,terms);
+      if(match)summary.append(match);
       section.append(lazyDetails(summary,details=>{
         details.append(noticeBody(record,false).body);
         if(record.annex_path){
@@ -23,9 +47,9 @@ function appendDocuments(groups,container){
     container.append(section);
   }
 }
-function documentsNode(documents){
+function documentsNode(documents,terms){
   if(!documents.length)return null;
-  const heading=el('summary'),related=lazyDetails(heading,details=>appendDocuments(groupDocuments(documents),details),'block related');
+  const heading=el('summary'),related=lazyDetails(heading,details=>appendDocuments(groupDocuments(documents),details,terms),'block related');
   const title=el('h2',`관련 고시문 및 첨부자료 ${documents.length.toLocaleString()}건`);
   title.append(' ',el('span','펼치기','show-body'),el('span','접기','hide-body'));
   heading.append(title);
@@ -36,7 +60,7 @@ function refreshDocuments(){
   const terms=queryTerms();
   if(!view||view.query!==terms.join(' ')){render();return}
   view.documents=matching(data.documents.rows,terms);
-  view.documentsSection=documentsNode(view.documents);
+  view.documentsSection=documentsNode(view.documents,terms);
   placeSection('sec-docs',view.documentsSection);
 }
 function ensureDocuments(){

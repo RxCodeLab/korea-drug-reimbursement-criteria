@@ -47,3 +47,24 @@ test('related documents stay closed when criteria results are present', async ()
   assert.ok(!docs.open);
   assert.doesNotMatch(docs.className, /documents-only/);
 });
+
+test('document headers identify duplicate files and show the matching text or metadata', () => {
+  const { run } = page();
+  const records = [
+    { ...criterion, title: '일부개정고시.hwpx', body: '시작\n   Beta Gamma 끝', role: 'notice', ordinal: 1 },
+    { ...criterion, title: '일부개정고시.hwpx', role: 'notice', ordinal: 2 },
+    { ...criterion, title: '일부개정고시.hwpx', notice_number: '2026-2', sequence: '2', role: 'notice', ordinal: 1 },
+  ];
+  const container = run(`const container=el('div');
+    appendDocuments(groupDocuments(${JSON.stringify(records)}),container,['beta gamma']);
+    container`);
+  const summaries = container.children.flatMap(notice => notice.children.slice(2).map(details => details.firstElementChild));
+  assert.equal(new Set(summaries.map(summary => summary.firstElementChild.textContent)).size, 3);
+  assert.ok(summaries.every(summary => summary.children[1].textContent === '일부개정고시.hwpx'));
+  assert.ok(summaries.every(summary => summary.children[2].children.some(child => child.tagName === 'MARK'
+    && child.textContent === 'Beta Gamma')));
+  const indexed = JSON.stringify(records[0]);
+  assert.match(run(`documentMatch(${indexed},['20260101']).textContent`), /시행일 2026-01-01 일치/);
+  assert.match(run(`documentMatch(${indexed},['2026-1']).textContent`), /고시번호 제2026-1호 일치/);
+  assert.match(run(`documentMatch(${indexed},['hwpx']).textContent`), /파일명 일치/);
+});

@@ -63,9 +63,11 @@ function criterionNode(items){
 }
 function criteriaNode(groups){
   const section=el('section',undefined,groups.length===1?'block criteria single-criterion':'block criteria');section.id='sec-criteria';
-  section.append(el('h2',`급여기준 ${groups.length.toLocaleString()}개`));
+  section.append(el('h2',groups.length?`급여기준 ${groups.length.toLocaleString()}개`:'일치하는 급여기준 없음'));
   if(!groups.length){
-    section.append(el('p','일치하는 급여기준이 없습니다. 급여 적용 여부는 공식 고시나 심평원에서 확인하세요.','meta'));
+    const note=el('p','급여 적용 여부는 ','meta');
+    note.append(officialDrugNoticeLink(),'에서 확인하세요.');
+    section.append(note);
     return section;
   }
   paged(section,groups.length,CRITERIA_LIMIT,(i,frag)=>frag.append(criterionNode(groups[i])),left=>`남은 급여기준 ${left}개 더 보기`);

@@ -58,8 +58,12 @@ function page(search = '', respond = () => []) {
         if (selector === ':scope>.empty') return this.children.find(child => child.className === 'empty');
         return null;
       },
-      addEventListener(type, listener) { listeners[type] = listener; },
-      fire(type, event = {}) { listeners[type](event); },
+      addEventListener(type, listener, options = {}) { (listeners[type] ??= []).push({ listener, once: options.once }); },
+      fire(type, event = {}) {
+        const entries = listeners[type] || [];
+        listeners[type] = entries.filter(entry => !entry.once);
+        for (const { listener } of entries) listener(event);
+      },
       focus() { document.activeElement = this; },
       select() { this.selected = true; },
       blur() { document.activeElement = null; },
@@ -73,15 +77,17 @@ function page(search = '', respond = () => []) {
   document.createElement = element;
   document.createTextNode = text => text;
   document.createDocumentFragment = () => element('#fragment');
-  for (const key of ['#q', '.bar', '.bar-input', '#search-guidance', '.scope', '#query-help', '#result-counts', '#status', '#results', '#intro',
+  for (const key of ['#q', '.bar', '.bar-input', '#search-guidance', '.scope', '#query-help', '#search-resources', '#result-counts', '#status', '#results', '#intro',
     '#search-recovery', '#section-recovery', '#catalog-stats']) nodes.set(key, element('div'));
   nodes.get('.bar').height = 85.5;
   nodes.get('.bar-input').height = 53.5;
-  nodes.get('.bar-input').append(nodes.get('#q'));
+  nodes.get('.bar-input').append(nodes.get('#q'), nodes.get('#query-help'));
   const guidance = nodes.get('#search-guidance'), main = element('main');
-  guidance.append(nodes.get('.scope'), nodes.get('#query-help'));
+  guidance.append(nodes.get('.scope'));
   main.append(nodes.get('#results'), nodes.get('#section-recovery'));
-  element('body').append(guidance, nodes.get('#intro'), main);
+  const resources = nodes.get('#search-resources');
+  resources.append(nodes.get('#catalog-stats'));
+  element('body').append(guidance, nodes.get('#intro'), main, resources);
   let resize;
   const observed = [];
   const context = vm.createContext({

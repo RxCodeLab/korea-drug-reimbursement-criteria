@@ -8,11 +8,16 @@ const versionHeader=(record,separator=' · ')=>{
   return header;
 };
 const noticeLink=(seq,label='국가법령정보센터 원문')=>{const a=el('a',label);a.href=`https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=${encodeURIComponent(seq)}`;a.target='_blank';a.rel='noopener';return a};
+const officialDrugNoticeLink=()=>{
+  const link=el('a','국가법령정보센터 약제 급여기준 고시');
+  link.href='https://law.go.kr/LSW/admRulLsInfoP.do?admRulId=37382&efYd=0';
+  link.target='_blank';link.rel='noopener';
+  return link;
+};
 const badge=(text,kind)=>{const n=el('span',text,'badge');if(kind)n.dataset.kind=kind;return n};
-function lazyDetails(summary,build,cls,initiallyOpen=false){
+function lazyDetails(summary,build,cls){
   const details=el('details',undefined,cls);details.append(summary);
-  let built=initiallyOpen;
-  if(initiallyOpen){details.open=true;build(details)}
+  let built=false;
   details.addEventListener('toggle',()=>{if(!details.open||built)return;built=true;build(details)});
   return details;
 }

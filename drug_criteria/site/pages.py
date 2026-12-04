@@ -40,16 +40,16 @@ __BASE_CSS__
 __SEARCH_CSS__
 </style></head><body>
 <h1>약제 급여기준 변경 이력 검색</h1>
-<div class="bar"><div class="bar-input" role="search" aria-label="약제 급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"></div><nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
+<div class="bar"><div class="bar-input" role="search" aria-label="약제 급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"><p id="query-help">시행일 형식 <span>YYYY-MM-DD</span></p></div><nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
 <div id="search-guidance">
 <p class="scope">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다.</p>
-<p id="query-help">입력한 문구가 포함된 결과를 바로 표시합니다. 시행일은 <span>YYYY-MM-DD</span>로 입력하세요.</p>
+<p>입력한 문구가 포함된 결과를 바로 표시합니다.</p>
 </div>
 __INTRO__
 <div id="search-recovery" aria-live="polite"></div>
 <main><div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
 <div id="results"></div><div id="section-recovery"></div></main>
-__DRUG_CATALOG__<p id="catalog-stats" class="meta"></p>
+<aside id="search-resources">__DRUG_CATALOG__<p id="catalog-stats" class="meta"></p></aside>
 <footer>__FOOTER_LABEL__<a href="https://github.com/RxCodeLab/korea-drug-reimbursement-criteria">데이터 수집·검증 과정 보기</a></footer>
 <script>
 __SEARCH_JS__
@@ -499,7 +499,7 @@ def static_drug_list(catalog: list[dict]) -> str:
         + "</ul>"
         for class_no in sorted(by_class, key=class_sort_key)
     )
-    return (f'<details class="catalog"><summary><h2>수록된 약제 급여기준 {len(catalog):,}개 목록</h2></summary>'
+    return (f'<details class="catalog"><summary><h2>전체 수록 기준 목록 {len(catalog):,}개</h2></summary>'
             f"{sections}</details>")
 
 

@@ -6,7 +6,12 @@ function jump(label,id){
   const a=el('a',label,'jump-link');a.href=`#${id}`;
   a.addEventListener('click',event=>{
     event.preventDefault();const target=document.getElementById(id);if(!target)return;
-    if(target.tagName==='DETAILS')target.open=true;
+    if(target.tagName==='DETAILS'&&!target.open){
+      target.addEventListener('toggle',()=>{
+        if(target.open&&document.activeElement===target.firstElementChild)target.scrollIntoView({block:'start'});
+      },{once:true});
+      target.open=true;
+    }
     let ancestor=target.tagName==='SUMMARY'?target.parentElement:target;
     while((ancestor=ancestor.parentElement)){
       if(ancestor.tagName==='DETAILS')ancestor.open=true;
@@ -128,7 +133,7 @@ function render(){
   root.replaceChildren();intro.hidden=terms.length>0;view=null;
   const layout=terms.length?'has-results':'';
   if(document.body.className!==layout){
-    if(terms.length)sectionRecovery.parentElement.after(searchGuidance);
+    if(terms.length)document.getElementById('search-resources').prepend(searchGuidance);
     else intro.before(searchGuidance);
     document.body.className=layout;
   }
@@ -142,7 +147,7 @@ function render(){
   view={query:terms.join(' '),criteria:groupCriteria(matching(data.criteria.rows,terms),terms),
         products:{state:productState},documents:matching(data.documents.rows,terms)};
   if(view.criteria.length)root.append(criteriaNode(view.criteria));
-  view.documentsSection=documentsNode(view.documents);
+  view.documentsSection=documentsNode(view.documents,terms);
   if(view.documentsSection)root.append(view.documentsSection);
   if(products.length)showProducts(view,products);
   else renderStatus();
@@ -162,9 +167,10 @@ function renderStatus(){
     return [id,()=>link];
   };
   const productName=view.products.productName;
+  const productLabel=productName&&(productCount===1?`${productName} 허가 정보`:`일치 품목 ${productCount.toLocaleString()}개 허가 정보`);
   const links=[
     count(view.criteria.length,'급여기준','개','sec-criteria'),
-    count(productCount,'식약처 허가 품목','개',productName?'mfds-product':'sec-mfds',productName&&`${productName} 허가 정보`),
+    count(productCount,'식약처 허가 품목','개',productName?'mfds-product':'sec-mfds',productLabel),
     data.criteria.state!=='failed'&&count(view.documents.length,'관련 고시·첨부','건','sec-docs'),
   ].filter(Boolean);
   const empty=complete&&!links.length;
