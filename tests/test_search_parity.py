@@ -12,7 +12,6 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
     normalized.mkdir()
     database = tmp_path / "criteria.db"
     public = tmp_path / "public"
-    public.mkdir()
     monkeypatch.setattr(ingest, "DB_PATH", database)
     monkeypatch.setattr(search, "DB_PATH", database)
     monkeypatch.setattr(search, "DATA", tmp_path)
@@ -67,10 +66,15 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
         "revisions": [{"ee_text": "시험", "content_sha256": "a" * 64}],
     }
     monkeypatch.setattr(build_site, "NORMALIZED", normalized)
-    loaded = build_site.load_normalized()
-    groups = build_site.criteria_groups(loaded)
-    names = build_site.criteria_names(groups, [product])
-    build_site.site_indexes.write_search_indexes(public, build_site.build_index(loaded, names))
+    monkeypatch.setattr(build_site, "DB_PATH", database)
+    monkeypatch.setattr(build_site, "PUBLIC", public)
+
+    def build_mfds_public(products, *, public):
+        products.append(product)
+        return [], ""
+
+    monkeypatch.setattr(build_site, "build_mfds_public", build_mfds_public)
+    build_site.main()
 
     queries = [
         ["\ufeffDAPAGLIFLOZIN", "\t경구제\u00a0"], ["다파글리플로진"], ["포시가정"], ["2025-01-01"],
@@ -111,6 +115,7 @@ console.log(JSON.stringify(results));
         assert [[row["title"], row["sequence"]] for row in documents] == expected["documents"]
 
     monkeypatch.setattr("sys.argv", ["search.py", *queries[0], "--no-open"])
+    capsys.readouterr()
     search.main()
     console = capsys.readouterr().out
     assert console.splitlines()[0] == "검색 출처: 게시 색인"

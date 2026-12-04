@@ -1,14 +1,16 @@
 import argparse
+import hashlib
 import html
 import json
 import re
 import sqlite3
+import sys
 import unicodedata
 import urllib.parse
 import webbrowser
 from contextlib import closing
 
-from common import BASE, DATA, DB_PATH
+from common import BASE, DATA, DB_PATH, file_sha256
 from criteria_constants import ACTION_LABELS, ROLE_ORDER
 
 _SEARCH_WHITESPACE = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
@@ -108,37 +110,25 @@ def matches(record: dict, phrase: str) -> bool:
     return any(phrase in normalize_search_text(field or "") for field in fields)
 
 
-def indexes_match_database(criteria: list[dict], documents: list[dict]) -> bool:
-    sequences = {row["sequence"] for row in criteria
-                 if not (row["sequence"].startswith("hira-") and row.get("hira_url"))}
-    document_ids = {(row["sequence"], row["ordinal"], row["role"], row["title"]) for row in documents}
-    sequences.update(sequence for sequence, _, _, _ in document_ids)
+def indexes_match_database(database_hash: str, index_hashes: dict[str, str]) -> bool:
     try:
-        DB_PATH.stat()
-    except FileNotFoundError:
-        return True
-    with closing(sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True)) as con:
-        con.execute("BEGIN")
-        database_sequences = {sequence for sequence, in con.execute("SELECT 일련번호 FROM versions")}
-        if sequences != database_sequences:
-            return False
-        database_documents = set(con.execute("""
-            SELECT v.일련번호, a.ordinal, a.role, e.title
-            FROM entries e JOIN versions v USING (ver_id) JOIN attachments a USING (attachment_id)
-            WHERE e.class_no = ''
-        """))
-    return document_ids == database_documents
+        build = json.loads(DB_PATH.with_name("site-build.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return build == {"db_sha256": database_hash, "index_sha256": index_hashes}
 
 
-def read_published_indexes() -> list[dict] | None:
+def read_published_indexes() -> tuple[list[dict], dict[str, str]] | None:
     try:
         directory = PUBLIC.stat()
-        indexes = []
+        records = []
+        hashes = {}
         for filename, is_document in (
             ("search-index.json", False),
             ("documents-index.json", True),
         ):
-            rows = json.loads((PUBLIC / filename).read_text(encoding="utf-8"))
+            contents = (PUBLIC / filename).read_bytes()
+            rows = json.loads(contents.decode("utf-8"))
             text_fields = ("role",) if is_document else ("key", "action")
             required = ("title", "body", "effective_date", "notice_number", "sequence", *text_fields)
             if not isinstance(rows, list) or any(
@@ -151,22 +141,19 @@ def read_published_indexes() -> list[dict] | None:
                 for row in rows
             ):
                 return None
-            indexes.append(rows)
+            records.extend(rows)
+            hashes[filename] = hashlib.sha256(contents).hexdigest()
         current_directory = PUBLIC.stat()
         if (directory.st_dev, directory.st_ino) != (current_directory.st_dev, current_directory.st_ino):
             return None
-        criteria, documents = indexes
-        if indexes_match_database(criteria, documents):
-            return criteria + documents
-    except (OSError, ValueError, sqlite3.DatabaseError):
+        return records, hashes
+    except (OSError, ValueError):
         return None
-    return None
 
 
 def read_database() -> list[dict]:
-    if not DB_PATH.is_file():
-        raise RuntimeError(f"검색 DB가 없습니다: {DB_PATH} (`python ingest.py`를 먼저 실행하세요)")
     try:
+        DB_PATH.stat()
         with closing(sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True)) as con:
             con.row_factory = sqlite3.Row
             rows = con.execute("""
@@ -179,15 +166,30 @@ def read_database() -> list[dict]:
                 ORDER BY e.block_identity, v.효력일, v.일련번호, a.sha256, e.id
             """)
             return [record_from_row(row) for row in rows]
-    except sqlite3.DatabaseError as exc:
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"검색 DB가 없습니다: {DB_PATH} (`python ingest.py`를 먼저 실행하세요)") from exc
+    except (OSError, sqlite3.DatabaseError, IndexError) as exc:
         raise RuntimeError("검색 DB를 읽을 수 없습니다. `python ingest.py`로 다시 생성하세요") from exc
 
 
 def search_records() -> tuple[str, list[dict]]:
-    records = read_published_indexes()
-    if records is not None:
+    published = read_published_indexes()
+    if published is None:
+        return "SQLite 검색 DB", read_database()
+    records, index_hashes = published
+    try:
+        try:
+            database_hash = file_sha256(DB_PATH)
+        except FileNotFoundError:
+            return "게시 색인", records
+        if indexes_match_database(database_hash, index_hashes):
+            with closing(sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True)) as con:
+                con.execute("SELECT 1 FROM versions LIMIT 1").fetchone()
+            return "게시 색인", records
+        return "SQLite 검색 DB", read_database()
+    except (OSError, sqlite3.DatabaseError, RuntimeError):
+        print("경고: 검색 DB를 읽을 수 없어 게시 색인을 사용합니다.", file=sys.stderr)
         return "게시 색인", records
-    return "SQLite 검색 DB", read_database()
 
 
 def query(terms: list[str], records: list[dict] | None = None) -> list[dict]:

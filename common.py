@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -85,6 +86,11 @@ def atomic_json(path: Path, value: object) -> None:
         tmp.write("\n")
         temp_name = tmp.name
     os.replace(temp_name, path)
+
+
+def file_sha256(path: Path) -> str:
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 def require_oc() -> str:

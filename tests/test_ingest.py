@@ -1319,12 +1319,12 @@ def test_duplicate_notice_sequence_keeps_serial_writes(tmp_path, monkeypatch):
     assert json.loads((ingest.NORMALIZED / "1.json").read_text(encoding="utf-8")) == second
 
 
-@pytest.mark.parametrize("invalid_sequence", [["2"], 2, None])
-def test_invalid_notice_sequence_fails_before_serial_or_parallel_writes(tmp_path, monkeypatch, invalid_sequence):
+@pytest.mark.parametrize(("invalid_sequence", "earlier_failure"), [
+    (["2"], None), (2, None), (None, None), (["2"], "metadata"), (["2"], "attachment"),
+])
+def test_invalid_notice_sequence_preserves_serial_failure_order(tmp_path, monkeypatch, invalid_sequence, earlier_failure):
     raw = tmp_path / "raw"
-    normalized = tmp_path / "normalized"
     monkeypatch.setattr(ingest, "RAW", raw)
-    monkeypatch.setattr(ingest, "NORMALIZED", normalized)
     for number in range(1, 7):
         notice_dir = raw / f"202512{number:02d}_2025-{number}"
         notice_dir.mkdir(parents=True)
@@ -1336,10 +1336,27 @@ def test_invalid_notice_sequence_fails_before_serial_or_parallel_writes(tmp_path
                         "발령번호": f"2025-{number}", "행정규칙명": "약제"},
             "attachments": [],
         }
-        (notice_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        if number == 1 and earlier_failure == "attachment":
+            meta["attachments"].append({
+                "ordinal": 1, "source_url": "https://www.law.go.kr/file/1",
+                "original_name": "notice.hwpx", "stored_name": "notice.hwpx", "format": "hwpx",
+                "role": "notice", "size": 10, "sha256": "a" * 64, "status": "complete",
+            })
+        contents = "{" if number == 2 and earlier_failure == "metadata" else json.dumps(meta)
+        (notice_dir / "meta.json").write_text(contents, encoding="utf-8")
 
+    expected_message, written = {
+        None: ("고시 일련번호는 문자열이어야 합니다", 5),
+        "metadata": ("메타데이터가 잘못되었습니다", 1),
+        "attachment": ("필수 notice 파일을 파싱하지 못했습니다", 0),
+    }[earlier_failure]
+    artifacts = []
     for workers in (1, 4):
-        with pytest.raises(RuntimeError) as error:
+        normalized = tmp_path / f"normalized-{workers}"
+        monkeypatch.setattr(ingest, "NORMALIZED", normalized)
+        with pytest.raises(RuntimeError, match=expected_message) as error:
             ingest.parse_notices(workers=workers)
-        assert str(error.value) == f"고시 일련번호는 문자열이어야 합니다: {raw / '20251206_2025-6' / 'meta.json'}"
-        assert not normalized.exists()
+        paths = sorted(normalized.glob("*.json"))
+        assert [path.name for path in paths] == [f"{number}.json" for number in range(1, written + 1)]
+        artifacts.append((str(error.value), [path.read_bytes() for path in paths]))
+    assert artifacts[0] == artifacts[1]
