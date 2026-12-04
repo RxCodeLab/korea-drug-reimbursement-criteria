@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import build_site
+import criteria_annex
 import documents
 import ingest
 import verify
@@ -18,6 +19,7 @@ from tables import (
     _comparison_columns, _table_is_criterion, fact_text, llm_view, parse_llm_view, table_grid,
     tables_with_paths, view_ranges,
 )
+from verify_tables import _verify_table_attachment
 
 
 DRUGS = (
@@ -158,24 +160,43 @@ def test_layout_table_rows_keep_their_criterion_and_nested_table(parsed_notice):
     assert any("tenofovir" in cell["text"] for cell in grid["cells"])
     assert "[표]" in hbv["source_body"]
     assert not verify.table_errors(notice)
-    assert not verify.table_support_errors(notice)
     html, _ = build_site.criterion_body_html(antifungal, False, "revision-1")
     assert "tenofovir" not in html
 
-    wrong_owner = {**antifungal, "tables": [hbv_layout]}
-    [error] = verify.table_support_errors({**notice, "entries": [wrong_owner]})
-    assert "2022-131호 첨부 2 항진균제 표 2 → 셀 (1, 1)의 표 0" in error
+
+def test_comparison_tables_share_headers_and_keep_references_with_previous_owner(parsed_notice):
+    notice = parsed_notice("2022-111")
+    parts = {
+        (table["index"], entry["title"].split()[0]): table
+        for entry in notice["entries"] if entry["attachment_ordinal"] == 2
+        for table in entry.get("tables", ()) if table["index"] in {4, 12, 13}
+    }
+    assert {key: table["source_rows"] for key, table in parts.items()} == {
+        (4, "Guselkumab"): [3], (4, "Ixekizumab"): [4], (4, "Secukinumab"): [5, 6],
+        (12, "난포자극호르몬"): [3], (12, "Menotrophin"): [4, 5],
+        (13, "Aflibercept"): [3], (13, "Ranibizumab"): [4, 5],
+    }
+    assert all(table["header_rows"] == [0, 1, 2] for table in parts.values())
+    for table in parts.values():
+        if len(table["source_rows"]) > 1:
+            assert table["cells"][-1]["text"].startswith("※ 관련근거")
 
 
-def test_table_support_accepts_words_across_wrapping_and_uses_source_body():
-    table = {"index": 3, "cells": [{"row": 0, "col": 0, "text": "MÉDICAMENT 자료"}]}
-    notice = {"version": {"발령번호": "2026-1"}, "entries": [
-        {"title": "시험약", "attachment_ordinal": 1, "body": "다른 본문", "tables": [table],
-         "source_body": "me\u0301di-\ncament"},
-    ]}
-    assert not verify.table_support_errors(notice)
-    notice["entries"][0]["source_body"] = "자료와 무관한 조건"
-    assert verify.table_support_errors(notice)
+def test_comparison_table_with_symbol_only_revision_passes_table_gate():
+    manifest = next(ingest.RAW.glob("*_2022-111/meta.json"))
+    attachment = next(item for item in ingest._validate_meta(manifest)["attachments"] if item["ordinal"] == 2)
+    source = documents._rhwp_json(manifest.parent / attachment["stored_name"], "export-tables")
+    table = next(item for item in source["tables"] if item["index"] == 5)
+    cell = next(cell for cell in table["cells"] if (cell["row"], cell["col"]) == (3, 2))
+    cell["text"] = "○"
+    text = documents._reconstruct_tables([table], [(documents._table_position(table), "")])
+    record = {"ordinal": 2}
+    entries = criteria_annex.parse_annex_entries(text, attachment, record)
+    [entry] = entries
+    assert entry["title"].startswith("Sirolimus")
+    assert entry["body"] == "○"
+    _verify_table_attachment(manifest.parent, attachment, record, entries, extract=lambda *_args, **_kwargs: text)
+    assert not verify.table_errors({"version": {"발령번호": "2022-111"}, "attachments": [record], "entries": entries})
 
 
 def test_table_gate_reports_grid_missing_labels_and_directed_marks(parsed_notice):
@@ -319,6 +340,21 @@ def annex_publication(tmp_path, monkeypatch):
         return verify.validate()
 
     return raw, publish_errors
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_publication_checks_complete_source_row_coverage(parsed_notice, annex_publication, duplicate):
+    raw, publish_errors = annex_publication
+    notice = deepcopy(parsed_notice("2022-184"))
+    source = next(ingest.RAW.glob("*_2022-184/meta.json")).parent
+    (raw / source.name).symlink_to(source, target_is_directory=True)
+    entry = next(item for item in notice["entries"] if item["title"].startswith("Teriparatide 주사제"))
+    [table] = entry["tables"]
+    assert table["source_rows"] == [1]
+    entry["tables"] = [table, deepcopy(table)] if duplicate else []
+    expected = "중복=[1]" if duplicate else "누락=[1]"
+    assert any("첨부 2 원본 표 행 귀속 오류: 표 3" in error and expected in error
+               for error in publish_errors(notice))
 
 
 @pytest.mark.parametrize("edit", ["both_bodies", "inside_source_range", "all_table_fields"])

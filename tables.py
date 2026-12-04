@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import unicodedata
+from collections import defaultdict
 from copy import deepcopy
 
 from text_normalization import normalize_punctuation
@@ -116,7 +118,7 @@ def _explicit_record_headers(grid, cells):
     return 0
 
 
-def structure_table(table: dict) -> dict:
+def structure_table(table: dict, *, shared_header_rows: int | None = None) -> dict:
     cells = table.get("cells")
     if not isinstance(cells, list) or table.get("cellCount") != len(cells) or any(
         not isinstance(cell, dict) or not isinstance(cell.get("text"), str)
@@ -133,9 +135,11 @@ def structure_table(table: dict) -> dict:
     grid, errors = table_grid(structured)
     if not errors and (_table_is_criterion(structured) or _comparison_columns(structured) is not None):
         structured["layout"] = True
-    header_rows = _marked_header_rows(grid, cells)
-    if not header_rows and not errors:
-        header_rows = _explicit_record_headers(grid, cells)
+    header_rows = shared_header_rows
+    if header_rows is None:
+        header_rows = _marked_header_rows(grid, cells)
+        if not header_rows and not errors:
+            header_rows = _explicit_record_headers(grid, cells)
     corner = grid[0][0] if grid else None
     label_cols = cells[corner]["colSpan"] if corner is not None else 0
     values = [
@@ -245,7 +249,6 @@ def _nested_cell_lines(text: str, nested: list[dict], *, legacy_labels: bool = F
 
 def _table_lines(
     table: object, *, legacy_labels: bool = False, criterion_rows: list[tuple[int, int, int]] | None = None,
-    row_ranges: list[tuple[int, int, int]] | None = None,
 ) -> list[str]:
     if not isinstance(table, dict):
         raise TableStructureError("rhwp JSON 표 항목이 잘못되었습니다")
@@ -297,8 +300,6 @@ def _table_lines(
                 position += sum(segment.count("\n") + 1 for segment in segments)
         if criterion_rows is not None and body_start is not None and start < body_start < position:
             criterion_rows.append((start, body_start, position))
-        if row_ranges is not None and start < position:
-            row_ranges.append((row, start, position))
     return lines
 
 
@@ -321,15 +322,90 @@ def _comparison_columns(table: dict) -> set[int] | None:
     return selected
 
 
+def _criterion_headings(table: dict) -> list[tuple[dict, dict]]:
+    headings = [(cell, re.sub(r"\s+", "", cell["text"])) for cell in table["cells"]]
+    divisions = [cell for cell, text in headings if text == "구분"]
+    details = [cell for cell, text in headings if text.startswith("세부인정기준")]
+    return [(division, detail) for division in divisions for detail in details
+            if division["row"] < detail["row"] + detail["rowSpan"]
+            and detail["row"] < division["row"] + division["rowSpan"]]
+
+
 def _table_is_criterion(table: dict) -> bool:
-    headings = {re.sub(r"\s+", "", cell["text"]) for cell in table["cells"] if cell["row"] == 0}
-    return "구분" in headings and any(heading.startswith("세부인정기준") for heading in headings)
+    return bool(_criterion_headings(table))
 
 
 def criterion_body_column(table: dict) -> bool:
-    return any(cell["row"] == 0 and cell["col"] == 1
-               and re.sub(r"\s+", "", cell["text"]).startswith("세부인정기준")
-               for cell in table["cells"])
+    return any(detail["col"] == 1 for _, detail in _criterion_headings(table))
+
+
+_ROW_CLASS = re.compile(r"^\s*\[\s*(\d{3}|일반\s*원칙)\s*\]")
+
+
+def _row_title_key(text: str) -> str:
+    return "".join(char for char in unicodedata.normalize("NFKC", text).casefold() if char.isalnum())
+
+
+def criterion_row_owners(table: dict, entries: list[dict | None]) -> dict[int, int | None]:
+    if not table.get("layout") or table.get("fallback") or table.get("grid_errors"):
+        return {}
+    divisions = {division["col"] for division, _ in _criterion_headings(table)}
+    revised = set()
+    if _comparison_columns(table) is not None:
+        for cell in table["cells"]:
+            if not cell["isHeader"]:
+                continue
+            heading = re.sub(r"\s+", "", cell["text"])
+            if heading == "구분":
+                divisions.add(cell["col"])
+            elif heading.startswith("개정"):
+                revised.update(range(cell["col"], cell["col"] + cell["colSpan"]))
+    titles = defaultdict(set)
+    for index, entry in enumerate(entries):
+        if not entry or not entry.get("class_no"):
+            continue
+        for title in (entry["title"], entry.get("matching_title", "")):
+            key = _row_title_key(title)
+            if len(key) >= 3:
+                titles[key].add(index)
+
+    title_columns = divisions | revised
+    division_matches = defaultdict(set)
+    revision_matches = defaultdict(set)
+    for cell in table["cells"]:
+        column = cell["col"]
+        if cell["isHeader"] or column not in title_columns:
+            continue
+        candidate = normalize_punctuation(cell["text"])
+        class_no = _ROW_CLASS.match(candidate)
+        if class_no:
+            candidate = candidate[class_no.end():]
+        in_division = column in divisions
+        if not in_division:
+            candidate = candidate.lstrip().partition("\n")[0]
+        key = _row_title_key(candidate)
+        owners = titles.get(key, set())
+        if not owners:
+            name, product, _ = key.partition("품명")
+            if product and len(name) >= 6:
+                owners = titles.get(name, set())
+        if not owners and not (in_division and class_no and key):
+            continue
+        if class_no:
+            number = _row_title_key(class_no[1])
+            owners = {index for index in owners if entries[index]["class_no"] == number}
+        matches = division_matches if in_division else revision_matches
+        matches[cell["row"]].update(owners)
+
+    matches = revision_matches | division_matches
+    rows = {}
+    owner = None
+    for row in range(min(matches, default=table["rows"]), table["rows"]):
+        if row in matches:
+            candidates = matches[row]
+            owner = next(iter(candidates)) if len(candidates) == 1 else None
+        rows[row] = owner
+    return rows
 
 
 _BLANK = "(빈칸)"

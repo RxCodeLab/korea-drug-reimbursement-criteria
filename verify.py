@@ -16,7 +16,7 @@ from verify_law import (
     validate_class_names,
 )
 from verify_mfds import MFDS_PRODUCT_COLUMNS, read_mfds_cautions, read_mfds_item, validate_mfds_items
-from verify_tables import _walk_tables, revision_matrix_errors, table_errors, table_support_errors
+from verify_tables import _walk_tables, revision_matrix_errors, table_errors
 
 
 def _normalized_provenance(document: dict, meta: dict, version_dir: Path) -> None:
@@ -51,8 +51,6 @@ def validate(*, outline_warnings: list[str] | None = None, outline_infos: list[s
 
     errors.extend(validate_database(normalized))
     notices = list(normalized.values())
-    for document in notices:
-        errors.extend(table_support_errors(document))
     hira_rows, hira_errors = _published_hira_rows(notices, DATA)
     errors.extend(hira_errors)
     errors.extend(validate_class_names(notices, hira_rows, DATA / "drug_class_names.json"))

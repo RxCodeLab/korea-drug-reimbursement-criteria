@@ -8,7 +8,7 @@ from typing import Iterator
 from criteria_constants import RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from documents import ExtractedText, ExtractionError
 from outline import heading_path
-from tables import _table_is_criterion, _table_lines, entry_views, matrix_tables, replace_flat_matrix, structure_table
+from tables import criterion_row_owners, entry_views, matrix_tables, replace_flat_matrix, structure_table
 from text_normalization import normalize_punctuation
 
 
@@ -392,43 +392,31 @@ def split_annex(
 
 def _attach_tables(text: str, owners: list[tuple[int, dict | None]]) -> None:
     starts = [start for start, _ in owners]
+    entries = [entry for _, entry in owners]
     for item in getattr(text, "tables", ()):
         owner = bisect_right(starts, item.end - 1) - 1
         table = item.table
-        if owner < 0 or owners[owner][1] is None:
-            continue
-        projections = {}
-        if table.get("layout") and _table_is_criterion(table):
-            projections = _criterion_table_projections(
-                table, item.end, starts, legacy_labels=not getattr(text, "page_text", ""),
-            )
-            if any(owners[index][1] is None for index in projections):
-                projections = {}
-        for index, projection in (projections or {owner: table}).items():
-            owners[index][1].setdefault("tables", []).append(projection)
+        row_owners = criterion_row_owners(table, entries)
+        distinct_owners = set(row_owners.values())
+        if len(distinct_owners) == 1 and None not in distinct_owners:
+            owner = next(iter(distinct_owners))
+        projections = _criterion_table_projections(table, row_owners) if len(distinct_owners) > 1 else {}
+        if not projections and owner >= 0 and entries[owner] is not None:
+            projections[owner] = table
+        for index, projection in projections.items():
+            entries[index].setdefault("tables", []).append(projection)
 
 
-def _criterion_table_projections(
-    table: dict, end: int, starts: list[int], *, legacy_labels: bool,
-) -> dict[int, dict]:
-    ranges: list[tuple[int, int, int]] = []
-    _table_lines(table, legacy_labels=legacy_labels, row_ranges=ranges)
-    if not ranges:
-        return {}
-    start = end - ranges[-1][2]
-    ranges = [item for item in ranges if item[0] not in table["header_rows"]]
+def _criterion_table_projections(table: dict, row_owners: dict[int, int | None]) -> dict[int, dict]:
     by_owner: dict[int, list[int]] = defaultdict(list)
-    for row, first, last in ranges:
-        owner = bisect_right(starts, start + last - 1) - 1
-        if owner < 0 or (owner and starts[owner - 1] >= start + first):
+    for row, owner in row_owners.items():
+        if owner is None:
             return {}
         by_owner[owner].append(row)
-    if len(by_owner) <= 1:
-        return {}
-    shared_rows = sorted(set(range(table["rows"])) - {row for row, _, _ in ranges})
+    shared_rows = range(min(row_owners))
     projections = {}
     for owner, rows in by_owner.items():
-        source_rows = sorted([*shared_rows, *rows])
+        source_rows = [*shared_rows, *rows]
         row_indices = {row: index for index, row in enumerate(source_rows)}
         cells = []
         for cell in table["cells"]:
@@ -439,7 +427,10 @@ def _criterion_table_projections(
             if not all(position in row_indices for position in covered):
                 return {}
             cells.append({**cell, "row": row_indices[row], "source_row": row})
-        projection = structure_table({**table, "rows": len(source_rows), "cellCount": len(cells), "cells": cells})
+        projection = structure_table(
+            {**table, "rows": len(source_rows), "cellCount": len(cells), "cells": cells},
+            shared_header_rows=len(shared_rows),
+        )
         if projection.get("grid_errors"):
             return {}
         projections[owner] = {**projection, "source_rows": rows}

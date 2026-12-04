@@ -1,54 +1,15 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Iterable
 
 from criteria_annex import parse_annex_entries
 from criteria_constants import RE_PUMMYEONG
-from documents import ExtractionError, RhwpVersionError, extract_document
-from tables import llm_view, round_trip_error, table_grid, tables_with_paths, view_ranges, walk_tables as _walk_tables
-
-
-_GENERIC_TABLE_TOKENS = {"구분", "세부인정기준", "세부인정기준및방법", "인정", "불인정", "치료약제"}
-
-
-def _support_words(text: str) -> list[str]:
-    return re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold())
-
-
-def table_support_tokens(table: dict) -> set[str]:
-    tokens = set()
-    for cell in table["cells"]:
-        words = _support_words(cell["text"])
-        compact = "".join(words)
-        if len(compact) >= 2 and not compact.isdecimal():
-            tokens.add(compact)
-            tokens.update(word for word in words if len(word) >= 4 and not word.isdecimal())
-    return tokens - _GENERIC_TABLE_TOKENS
-
-
-def table_support_errors(document: dict) -> list[str]:
-    errors = []
-    notice = document["version"]["발령번호"]
-    for entry in document["entries"]:
-        if not entry.get("tables"):
-            continue
-        bodies = ["".join(_support_words(entry[key])) for key in ("body", "source_body") if key in entry]
-        for table, path in tables_with_paths(entry["tables"]):
-            if table.get("fallback") or table.get("grid_errors"):
-                continue
-            tokens = table_support_tokens(table)
-            if tokens and not any(token in body for token in tokens for body in bodies):
-                location = " → ".join(
-                    f"셀 ({part['row']}, {part['column']})의 표 {part['table_index']}"
-                    if "row" in part else f"표 {part['table_index']}" for part in path
-                )
-                errors.append(f"{notice}호 첨부 {entry['attachment_ordinal']} {entry['title']} "
-                              f"{location}: 표의 셀 텍스트가 항목 본문과 원문 본문에 없습니다")
-    return errors
+from documents import ExtractionError, PositionedTable, RhwpVersionError, extract_document
+from tables import criterion_row_owners, llm_view, round_trip_error, table_grid, view_ranges
+from tables import walk_tables as _walk_tables
 
 
 def table_errors(document: dict) -> list[str]:
@@ -195,6 +156,56 @@ def revision_matrix_errors(documents: Iterable[dict]) -> list[str]:
     return errors
 
 
+def _row_ownership_errors(source_tables: Iterable[PositionedTable], entries: list[dict]) -> list[str]:
+    by_index = defaultdict(list)
+    for owner, entry in enumerate(entries):
+        for table in entry.get("tables", ()):
+            by_index[table["index"]].append((owner, table))
+    errors = []
+    for item in source_tables:
+        source = item.table
+        parts = by_index[source["index"]]
+        expected = criterion_row_owners(source, entries)
+        if (len(set(expected.values())) <= 1 and len(parts) <= 1
+                and not any("source_rows" in table for _, table in parts)):
+            continue
+        where = f"표 {source['index']}"
+        header = list(range(min(expected, default=0)))
+        coverage = Counter()
+        for owner, table in parts:
+            if "source_rows" not in table:
+                rows = list(expected)
+            else:
+                rows = table["source_rows"]
+                if not isinstance(rows, list) or not rows or any(type(row) is not int for row in rows):
+                    errors.append(f"{where}: 분할본의 원본 행 목록이 잘못되었습니다")
+                    continue
+                source_rows = header + rows
+                coordinates = sorted((cell["row"], cell["col"], cell.get("source_row", -1),
+                                      cell["rowSpan"], cell["colSpan"], cell["text"]) for cell in table["cells"])
+                positions = {row: index for index, row in enumerate(source_rows)}
+                source_coordinates = sorted((positions[cell["row"]], cell["col"], cell["row"],
+                                             cell["rowSpan"], cell["colSpan"], cell["text"])
+                                            for cell in source["cells"] if cell["row"] in positions)
+                if (rows != sorted(set(rows)) or table["rows"] != len(source_rows)
+                        or table["header_rows"] != list(range(len(header))) or coordinates != source_coordinates):
+                    errors.append(f"{where}: 분할본의 셀 또는 헤더가 원본 행과 다릅니다")
+            coverage.update(rows)
+            wrong = [row for row in rows if row in expected and expected[row] is not None and expected[row] != owner]
+            if wrong:
+                errors.append(f"{where}: {entries[owner]['title']}에 다른 기준의 원본 행이 있습니다 {wrong}")
+        unresolved = [row for row, owner in expected.items() if owner is None]
+        if unresolved:
+            errors.append(f"{where}: 원본 행의 기준 제목을 확인할 수 없습니다 {unresolved}")
+        missing = sorted(expected.keys() - coverage.keys())
+        extra = sorted(coverage.keys() - expected.keys())
+        duplicates = sorted(row for row, copies in coverage.items() if copies > 1)
+        if missing or extra or duplicates:
+            errors.append(f"{where}: 원본 본문 행의 분할 범위가 다릅니다 "
+                          f"(누락={missing}, 추가={extra}, 중복={duplicates})")
+    return errors
+
+
 def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, entries: list[dict], *, extract=extract_document) -> None:
     ordinal = attachment["ordinal"]
     expected = {}
@@ -205,6 +216,9 @@ def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, 
         stored_count = record.get("table_count", 0)
         if type(stored_count) is not int or stored_count != source_count:
             raise ValueError(f"{mismatch} (원본 표 {source_count}개, 정규화 표 {stored_count}개)")
+        ownership_errors = _row_ownership_errors(getattr(text, "tables", ()), entries)
+        if ownership_errors:
+            raise ValueError(f"첨부 {ordinal} 원본 표 행 귀속 오류: " + " / ".join(ownership_errors))
         expected_entries = parse_annex_entries(text, attachment, expected)
     except RhwpVersionError:
         raise
