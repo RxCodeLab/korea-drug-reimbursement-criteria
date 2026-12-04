@@ -1,0 +1,91 @@
+import argparse
+from pathlib import Path
+
+from drug_criteria.contracts.research_paths import HIRA_RAW
+from drug_criteria.infra.checked_files import write_manifest
+from drug_criteria.parsing.hira_onc_history import COMPILATION, COMPILATION_URL, compilation_history
+from drug_criteria.sources.hira.boards import (
+    ONC,
+    ONC_MENU,
+    blocked,
+    checked_board,
+    enrich,
+    save_attachment,
+    url,
+)
+from drug_criteria.sources.hira.cache import Cache
+from drug_criteria.sources.hira.guideline import collect_guideline_list, guideline_address
+from drug_criteria.sources.hira.onc import apply_history, attachment_dates
+
+
+def collect(cache):
+    cache.get(COMPILATION_URL, COMPILATION)
+    history = compilation_history(cache.root / COMPILATION)
+    total, onc_rows = checked_board(cache, "onc", lambda page: url(
+        ONC, pgmid=ONC_MENU, pageUnit=30, pageIndex=page, pageIndex2=page
+    ))
+    if len(onc_rows) != total:
+        raise ValueError(f"항암 게시판 표시 건수와 고유 번호 수 불일치 ({total}, {len(onc_rows)})")
+    guide_rows = collect_guideline_list(cache)
+    amendment_total, amendment_rows = checked_board(cache, "guideline_amendment", lambda page: guideline_address(
+        tabGbn="99", pageUnit=30, pageIndex=page, pageIndex2=page,
+        searchCondition="TXT12", searchKeyword="심사지침", searchWord="심사지침"
+    ), guideline=True)
+    if len(amendment_rows) != amendment_total:
+        raise ValueError("심사지침 검색 표시 건수와 고유 게시물 수 불일치")
+    write_manifest(cache.root / "listings.json", {"onc": onc_rows, "guideline": guide_rows,
+                   "guideline_search": amendment_rows, "onc_compilation_history": history})
+    manifests = {"onc": [], "guideline": [], "guideline_amendment": []}
+    baseline_candidates = [row for row in onc_rows[1:] if row["notice_no"] == "2025-210"
+                           or "전부개정" in row["title"]]
+    candidate_ids = {row["id"] for row in baseline_candidates}
+    recent = [row for row in onc_rows[1:] if row["posted"] and row["posted"] >= "20250925"
+              and row["id"] not in candidate_ids]
+    priority_ids = candidate_ids | {row["id"] for row in recent}
+    rest = [row for row in onc_rows[1:] if row["id"] not in priority_ids]
+    for folder, rows in (("onc", onc_rows[:1] + baseline_candidates + recent),
+                         ("guideline", guide_rows), ("onc", rest), ("guideline_amendment", amendment_rows)):
+        for row in rows:
+            try:
+                if folder == "guideline":
+                    path = f"{folder}/{row['id']}.html"
+                    cache.get(row["url"], path)
+                    entry = {**row, "html": path}
+                else:
+                    entry = enrich(cache, row, folder)
+            except RuntimeError as exc:
+                if blocked(exc):
+                    raise
+                entry = {**row, "error": str(exc)}
+            if "attachments" in entry:
+                download_full = (folder != "onc" or row["id"] == onc_rows[0]["id"]
+                                 or row["id"] in priority_ids or (
+                                     not entry["effective_dates"] and entry["notice_no"] not in history
+                                 ))
+                entry["attachments"] = [
+                    save_attachment(cache, folder, row["id"], attachment)
+                    if download_full or attachment["role"] == "amendment" else attachment
+                    for attachment in entry["attachments"]
+                ]
+            if folder == "onc":
+                entry = apply_history(entry, history)
+                if entry.get("attachments") and not entry.get("effective_dates"):
+                    entry = attachment_dates(entry, cache.root)
+            manifests[folder].append(entry)
+            write_manifest(cache.root / f"{folder}.json", manifests[folder])
+            print(folder, entry["id"], flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="python -m drug_criteria.cli.fetch_hira", description="HIRA 항암 공고 및 심사지침 수집")
+    parser.add_argument("--raw-dir", type=Path, default=HIRA_RAW, help="HIRA 원본 캐시 경로")
+    parser.add_argument("--offline", action="store_true", help="캐시에서만 읽습니다")
+    args = parser.parse_args()
+    try:
+        collect(Cache(args.raw_dir, offline=args.offline))
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+if __name__ == "__main__":
+    main()

@@ -1,10 +1,17 @@
+import codecs
 import hashlib
 import json
 import re
+import time
 from collections import defaultdict
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 from drug_criteria.contracts.criteria_constants import norm_title
+from drug_criteria.contracts.research_paths import HIRA_RAW
 from drug_criteria.contracts.text_normalization import normalize_punctuation
+from drug_criteria.infra.checked_files import safe_url, write_bytes, write_checked_json
+from drug_criteria.infra.common import HTTP_TIMEOUT_SECONDS, UA, validate_credential_urls
 from drug_criteria.parsing.hira_drug import (
     LIST_NOTICE,
     date_ok,
@@ -111,3 +118,90 @@ def candidate_ledger(data):
             source = ledger["source"]
             if source["publisher"] in PUBLISHERS:
                 yield source["locator"].removesuffix("#.view"), ledger
+
+
+META_CHARSET = re.compile(rb"<meta\b[^>]*?\bcharset\s*=\s*['\"]?([a-zA-Z0-9_.:-]+)", re.I)
+
+
+def http_get(address):
+
+    try:
+        with urlopen(Request(address, headers={"User-Agent": UA}), timeout=HTTP_TIMEOUT_SECONDS) as response:
+            return response.read(), response.headers.get_content_charset()
+    except OSError as exc:
+        raise RuntimeError("HIRA 응답 요청 실패") from exc
+
+
+def decode_cache_text(body, charset=None):
+    for bom, encoding in ((codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+                          (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"),
+                          (codecs.BOM_UTF8, "utf-8-sig")):
+        if body.startswith(bom):
+            charset = encoding
+            break
+    if not charset and (meta := META_CHARSET.search(body[:1024])):
+        charset = meta[1].decode("ascii")
+    try:
+        text = body.decode(charset or "utf-8")
+    except (UnicodeError, LookupError) as exc:
+        raise ValueError("HIRA 텍스트 응답의 문자 인코딩을 해석할 수 없습니다") from exc
+    if "\0" in text:
+        raise ValueError("HIRA 텍스트 응답의 문자 인코딩을 해석할 수 없습니다")
+    return text
+
+
+class Cache:
+    def __init__(self, root=HIRA_RAW, *, offline=False):
+        self.root = root
+        self.offline = offline
+        self.next_request = 0
+
+    def get(self, address, name):
+        if not safe_url(address) or urlsplit(address).netloc != "www.hira.or.kr":
+            raise ValueError("허용되지 않는 HIRA 주소")
+        path = self.root / name
+        if not path.exists():
+            if self.offline:
+                raise FileNotFoundError(f"HIRA 원본 캐시가 없습니다 ({name})")
+            is_text = path.suffix.lower() in {".html", ".htm", ".txt"}
+            time.sleep(max(0, self.next_request - time.monotonic()))
+            self.next_request = time.monotonic() + 1
+            response = http_get(address)
+            body, charset = response if isinstance(response, tuple) else (response, None)
+            if is_text or not format_of(body):
+                if charset:
+                    try:
+                        charset = codecs.lookup(charset).name
+                    except LookupError as exc:
+                        raise ValueError("HIRA 텍스트 응답의 문자 인코딩을 해석할 수 없습니다") from exc
+                text = decode_cache_text(body, charset)
+                validate_credential_urls(text)
+            write_bytes(path, body)
+            if is_text and charset:
+                write_checked_json(path.with_suffix(path.suffix + ".charset.json"), charset)
+        return path.read_bytes()
+
+    def html(self, address, name):
+        body = self.get(address, name)
+        path = self.root / name
+        metadata = path.with_suffix(path.suffix + ".charset.json")
+        charset = json.loads(metadata.read_text(encoding="utf-8")) if metadata.exists() else None
+        return decode_cache_text(body, charset)
+
+
+def format_of(body):
+    if body.startswith(b"%PDF-"):
+        return "pdf"
+    if body.startswith((bytes.fromhex("d0cf11e0a1b11ae1"), b"HWP Document File V3.00 ")):
+        return "hwp"
+    if body.startswith(b"PK\x03\x04"):
+        from io import BytesIO
+        from zipfile import BadZipFile, ZipFile
+
+        try:
+            with ZipFile(BytesIO(body)) as archive:
+                names = archive.namelist()
+        except BadZipFile:
+            return None
+        return "hwpx" if "Contents/content.hpf" in names else "zip"
+    return None
