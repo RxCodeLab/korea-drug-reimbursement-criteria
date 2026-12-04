@@ -21,7 +21,7 @@ from tables import (
 )
 from text_normalization import normalize_punctuation
 
-PARSER_VERSION = "documents-28-table-placement-rhwp-0.8.4"
+PARSER_VERSION = "documents-29-table-placement-rhwp-0.8.4"
 RHWP_VERSION = "0.8.4"
 _MAX_RHWP_OUTPUT = 128 * 1024 * 1024
 _MAX_STDERR = 8 * 1024
@@ -138,7 +138,6 @@ class PositionedTable:
     table: dict
     start: int = -1
     cell_lines: dict[tuple[int, int], tuple[int, int]] = field(default_factory=dict)
-    caption: str = ""
 
 
 class ExtractedText(str):
@@ -269,7 +268,7 @@ def _reconstruct_tables(
                               for start, body, end in table_rows)
         for segment in rendered:
             lines.extend(segment.split("\n"))
-        placements.append(PositionedTable(len(lines), table, table_start, cell_lines, text))
+        placements.append(PositionedTable(len(lines), table, table_start, cell_lines))
     deferred.extend({**table, "fallback": "표의 본문 위치를 찾지 못했습니다"} for table in by_position.values())
     placements.extend(PositionedTable(-1, table) for table in deferred)
     return ExtractedText("\n".join(lines), placements, criterion_rows=tuple(criterion_rows))

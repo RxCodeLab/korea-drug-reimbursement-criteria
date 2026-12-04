@@ -381,6 +381,8 @@ def criterion_row_owners(
     title_columns = divisions | revised
     division_matches = defaultdict(set)
     revision_matches = defaultdict(set)
+    trailing_candidates = {}
+    trailing = set(criterion_footer_rows(table, {}))
     for cell in table["cells"]:
         column = cell["col"]
         full_width = cell["colSpan"] == table["cols"]
@@ -395,9 +397,7 @@ def criterion_row_owners(
         if class_no:
             candidate = candidate[class_no.end():]
         lines = [line.strip() for line in candidate.splitlines() if line.strip()]
-        if not lines:
-            continue
-        prefixes = [candidate] if in_division and not full_width else []
+        prefixes = [candidate] if lines and in_division and not full_width else []
         if not prefixes:
             for line in lines[:8]:
                 if _ROW_BODY_START.match(line) or _ROW_CLASS.match(line):
@@ -419,11 +419,24 @@ def criterion_row_owners(
                     matched.intersection(local) or matched
                 )
                 break
-        if not owners and not ((class_no or cell_title) and prefixes
-                               or any(_ROW_DOSAGE_TITLE.match(prefix) for prefix in prefixes)):
-            continue
         matches = division_matches if in_division else revision_matches
-        matches[cell["row"]].update(owners)
+        row = cell["row"]
+        resembles_title = bool((class_no or cell_title) and prefixes) or any(
+            _ROW_DOSAGE_TITLE.match(prefix) for prefix in prefixes
+        )
+        if not owners and row in trailing:
+            number = _row_title_key(class_no[1]) if class_no else ""
+            trailing_candidates[row] = number, resembles_title, matches
+        elif owners or resembles_title:
+            matches[row].update(owners)
+
+    criterion_classes = {entries[owner]["class_no"]
+                         for matches in (division_matches, revision_matches)
+                         for owners in matches.values() for owner in owners}
+    last_criterion = max((*division_matches, *revision_matches), default=-1)
+    for row, (class_no, resembles_title, matches) in trailing_candidates.items():
+        if class_no in criterion_classes or (row < last_criterion and resembles_title):
+            matches.setdefault(row, set())
 
     matches = {**revision_matches, **division_matches}
     footer = criterion_footer_rows(table, matches)
@@ -438,12 +451,11 @@ def criterion_row_owners(
 
 
 def criterion_footer_rows(table: dict, row_owners: dict) -> list[int]:
-    if not row_owners:
-        return []
     full_width = {cell["row"] for cell in table["cells"]
                   if cell["colSpan"] == table["cols"] and cell["rowSpan"] == 1}
     start = table["rows"]
-    while start - 1 > max(row_owners) and start - 1 in full_width:
+    last_criterion = max(row_owners, default=-1)
+    while start - 1 > last_criterion and start - 1 in full_width:
         start -= 1
     return list(range(start, table["rows"]))
 

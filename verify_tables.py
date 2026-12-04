@@ -8,7 +8,7 @@ from typing import Iterable
 from criteria_annex import parse_annex_entries
 from criteria_constants import RE_PUMMYEONG
 from documents import ExtractionError, PositionedTable, RhwpVersionError, extract_document
-from tables import criterion_footer_rows, llm_view, round_trip_error, table_grid, view_ranges
+from tables import llm_view, round_trip_error, table_grid, view_ranges
 from tables import walk_tables as _walk_tables
 
 
@@ -107,11 +107,6 @@ def table_errors(document: dict) -> list[str]:
 
 
 def _distinct_source_rows(tables: list[dict]) -> bool:
-    if all(table.get("shared_criterion") is True and not table.get("layout") and "source_rows" not in table
-           for table in tables):
-        first = tables[0]
-        return all(all(table.get(key) == first.get(key) for key in ("section", "paragraph", "control", "rows", "cols"))
-                   for table in tables[1:])
     rows = set()
     for table in tables:
         source_rows = table.get("source_rows")
@@ -172,17 +167,17 @@ def _row_ownership_errors(
     for item in source_tables:
         source = item.table
         parts = by_index[source["index"]]
-        expected, shared = ownership[source["index"]]
+        expected, footer, position_owner = ownership[source["index"]]
         where = f"표 {source['index']}"
-        if shared or any("shared_criterion" in table for _, table in parts):
-            if (None in shared or Counter(owner for owner, _ in parts) != Counter(shared)
-                    or any(table.get("shared_criterion") is not True for _, table in parts)):
-                errors.append(f"{where}: 표 제목에 명시된 공통 기준과 정규화 자료의 기준이 다릅니다")
-            continue
-        if not expected and len(parts) <= 1 and not any("source_rows" in table for _, table in parts):
+        if not expected:
+            for owner, _ in parts:
+                if item.start >= 0 and owner != position_owner:
+                    errors.append(f"{where}: 원본 문단 위치가 {entries[owner]['title']}의 원본 줄 범위에 없습니다")
+            if len(parts) > 1 or any("source_rows" in table for _, table in parts):
+                errors.append(f"{where}: 기준 행이 없는 원본 표가 중복되거나 분할되었습니다")
             continue
         header = list(range(min(expected, default=0)))
-        footer = criterion_footer_rows(source, expected)
+        owners = set(expected.values())
         coverage = Counter()
         for owner, table in parts:
             if "source_rows" not in table:
@@ -192,7 +187,9 @@ def _row_ownership_errors(
                 if not isinstance(rows, list) or not rows or any(type(row) is not int for row in rows):
                     errors.append(f"{where}: 분할본의 원본 행 목록이 잘못되었습니다")
                     continue
-                source_rows = header + rows + footer
+                shared_footer = sorted(row for row, indices in footer.items() if indices == owners)
+                criterion_footer = sorted(row for row, indices in footer.items() if owner in indices and row not in shared_footer)
+                source_rows = header + rows + sorted(shared_footer + criterion_footer)
                 coordinates = sorted((cell["row"], cell["col"], cell.get("source_row", -1),
                                       cell["rowSpan"], cell["colSpan"], cell["text"]) for cell in table["cells"])
                 positions = {row: index for index, row in enumerate(source_rows)}
@@ -200,7 +197,8 @@ def _row_ownership_errors(
                                              cell["rowSpan"], cell["colSpan"], cell["text"])
                                             for cell in source["cells"] if cell["row"] in positions)
                 if (rows != sorted(set(rows)) or table["rows"] != len(source_rows)
-                        or table["header_rows"] != header or table.get("shared_footer_rows", []) != footer
+                        or table["header_rows"] != header or table.get("shared_footer_rows", []) != shared_footer
+                        or table.get("criterion_footer_rows", []) != criterion_footer
                         or coordinates != source_coordinates):
                     errors.append(f"{where}: 분할본의 셀 또는 헤더가 원본 행과 다릅니다")
             coverage.update(rows)

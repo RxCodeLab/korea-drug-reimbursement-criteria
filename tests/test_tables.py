@@ -182,16 +182,62 @@ def test_comparison_tables_share_headers_and_references(parsed_notice):
         assert table["cells"][-1]["text"].startswith("※ 관련근거")
 
 
-def test_named_qa_tables_belong_to_each_criterion(parsed_notice):
+@pytest.mark.parametrize(("footer", "owners"), [
+    ("※ Secukinumab에만 적용하는 추가 세부인정기준", {"Secukinumab"}),
+    ("※ Guselkumab 및 Ixekizumab에 적용하는 추가 세부인정기준", {"Guselkumab", "Ixekizumab"}),
+    ("Methotrexate 제제\n※ 상기 기준의 공통 병용약제 참고사항", {"Guselkumab", "Ixekizumab", "Secukinumab"}),
+])
+def test_comparison_footer_retains_only_applicable_owners(footer, owners):
+    manifest = next(ingest.RAW.glob("*_2022-111/meta.json"))
+    attachment = next(item for item in ingest._validate_meta(manifest)["attachments"] if item["ordinal"] == 2)
+    source = documents._rhwp_json(manifest.parent / attachment["stored_name"], "export-tables")
+    table = next(item for item in source["tables"] if item["index"] == 4)
+    cell = next(cell for cell in table["cells"] if (cell["row"], cell["col"]) == (6, 0))
+    cell["text"] = footer
+    text = documents._reconstruct_tables([table], [(documents._table_position(table), "")])
+    record = {"ordinal": 2}
+    entries = criteria_annex.parse_annex_entries(text, attachment, record)
+    assert [entry["title"].split()[0] for entry in entries] == ["Guselkumab", "Ixekizumab", "Secukinumab"]
+    assert {entry["title"].split()[0] for entry in entries
+            if any(cell["text"] == footer for cell in entry["tables"][0]["cells"])} == owners
+    _verify_table_attachment(manifest.parent, attachment, record, entries, extract=lambda *_args, **_kwargs: text)
+
+
+def test_untitled_table_position_is_checked_independently_of_attachment(monkeypatch):
+    manifest = next(ingest.RAW.glob("*_2024-211/meta.json"))
+    attachment = next(item for item in ingest._validate_meta(manifest)["attachments"] if item["ordinal"] == 1)
+    text = documents.extract_document(manifest.parent / attachment["stored_name"], attachment["format"], annex=True)
+    attach = criteria_annex._attach_tables
+
+    def move_table(text, owners):
+        attach(text, owners)
+        if not isinstance(text, documents.ExtractedText):
+            return
+        original = next(entry for _, entry in owners if entry and entry["title"].startswith("Nirmatrelvir"))
+        neighbor = next(entry for _, entry in owners if entry and entry["title"].startswith("Remdesivir"))
+        table = next(table for table in original["tables"] if table["index"] == 3)
+        original["tables"].remove(table)
+        neighbor.setdefault("tables", []).append(table)
+
+    monkeypatch.setattr(criteria_annex, "_attach_tables", move_table)
+    record = {"ordinal": 1}
+    entries = criteria_annex.parse_annex_entries(text, attachment, record)
+    with pytest.raises(ValueError, match=r"표 3: 원본 문단 위치가 Remdesivir"):
+        _verify_table_attachment(manifest.parent, attachment, record, entries, extract=lambda *_args, **_kwargs: text)
+
+
+def test_qa_tables_stay_with_the_source_answers(parsed_notice):
     notice = parsed_notice("2022-312")
     owners = {}
     for entry in notice["entries"]:
         if entry["attachment_ordinal"] != 2:
             continue
-        shared = [table["index"] for table in entry.get("tables", ()) if table.get("shared_criterion")]
-        if shared:
-            owners[entry["title"].split()[0]] = shared
-    assert owners == {"Alirocumab": [5, 6, 7], "Evolocumab": [5, 6, 7]}
+        qa_tables = [table["index"] for table in entry.get("tables", ()) if table["index"] in {5, 6, 7}]
+        if qa_tables:
+            owners[entry["title"].split()[0]] = qa_tables
+            assert "2종류 이상의 스타틴" in entry["body"]
+            assert "최소 연속 4주 이상의 최대내약용량" in entry["body"]
+    assert owners == {"Evolocumab": [5, 6, 7]}
     assert not verify.table_errors(notice)
 
 
@@ -524,13 +570,10 @@ def test_outline_accounts_for_every_source_table(tmp_path):
         assert len(actual) == len(records)
         source_paths = set()
         for entry, tree in zip(notice["entries"], exported["entries"], strict=True):
-            shared_roots = {table["index"] for table in entry.get("tables", ()) if table.get("shared_criterion")}
             inline = Counter((tuple(node["source_lines"]), node["text"])
                              for node in walk_nodes(tree) if node["kind"] == "table" and node["text"].startswith("[표] "))
             for table, table_path in tables_with_paths(entry.get("tables", ())):
                 source_path = entry["attachment_ordinal"], entry["attachment_sha256"], json.dumps(table_path, sort_keys=True)
-                if table_path[0]["table_index"] in shared_roots:
-                    source_path += (entry["block_identity"], entry.get("row_ordinal", 1))
                 for row in table.get("source_rows", [None]):
                     assert (*source_path, row) not in source_paths
                     source_paths.add((*source_path, row))
