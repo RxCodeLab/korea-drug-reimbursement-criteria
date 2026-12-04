@@ -19,9 +19,11 @@ def outline_checks(
             if diagnostics is None:
                 continue
             for diagnostic in tree.get(key, ()):
+                reason = ("항목 번호 명시 생략" if diagnostic["type"] == "marker_omission"
+                          else "항목 번호 건너뜀")
                 diagnostics.append(
                     f"{label} {diagnostic['previous_line']}→{diagnostic['line']}행 "
-                    f"항목 번호 건너뜀 ({diagnostic['type']}): "
+                    f"{reason} ({diagnostic['type']}): "
                     f"{diagnostic['previous_marker']} → {diagnostic['marker']}"
                 )
     return errors, warnings

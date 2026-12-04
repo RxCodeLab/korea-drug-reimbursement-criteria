@@ -7,7 +7,7 @@ from tables import llm_view, view_ranges
 KOREAN_MARKERS = "가나다라마바사아자차카타파하"
 SPECIAL_MARKERS = "□○-ㆍ·※"
 FORM_FIELD_RANK = 8
-_UNCHANGED_RANGE_LABEL = re.compile(r"^[(（]?\s*(?:현\s*행|생\s*략)")
+_RANGE_SEPARATOR = re.compile(r"\s*[.．]?\s*[~～∼–-]\s*")
 
 
 def _is_separator(line):
@@ -83,35 +83,43 @@ def _node_id(parent_id, segment):
 
 
 def _range_end(line, marker, rank, number):
-    suffix = line[len(marker):].lstrip()
-    if suffix.startswith(("~", "～", "∼", "-", "–")):
-        rest = suffix[1:].lstrip()
-        end = _marker(rest)
-        if (end and end[1] == rank and end[2] >= number
-                and _UNCHANGED_RANGE_LABEL.match(rest[len(end[0]):].lstrip())):
-            return end[2], end[0]
-    return number, marker
+    separator = _RANGE_SEPARATOR.match(line, len(marker))
+    if separator is None:
+        return None
+    rest = line[separator.end():]
+    end = _marker(rest)
+    if end is None or end[1] != rank or end[2] <= number:
+        return None
+    label = "".join(rest[len(end[0]):].split()).strip(".．。")
+    if label.startswith(("(", "（")) and label.endswith((")", "）")):
+        label = label[1:-1].rstrip(".．。")
+    if label in {"현행과같음", "현행", "생략"}:
+        return end[2], end[0], label == "생략"
+    return None
 
 
-def _form_fields(markers, indents):
+def _form_fields(markers, indents, table_boundaries):
     fields = {}
     group = None
     heading = heading_indent = previous_field = 0
     for index, (marker, following) in enumerate(zip(markers, markers[1:] + [None])):
+        if index in table_boundaries:
+            group = None
         if marker is None or marker[1] is None:
             continue
         if marker[1] != 6:
             group = None
             continue
         number = marker[2]
-        next_field = (following and following[1] == 6 and indents[index + 1] > indents[index])
+        next_field = (following and following[1] == 6 and indents[index + 1] > indents[index]
+                      and index + 1 not in table_boundaries)
         if number == 1 and next_field and following[2] == 1:
             group, heading, heading_indent, previous_field = index, number, indents[index], 0
         elif group is not None:
             if (number == heading + 1 and indents[index] == heading_indent and next_field
                     and following[2] >= number and (number <= previous_field or following[2] == number)):
                 heading = number
-            elif number > previous_field or indents[index] > heading_indent:
+            elif indents[index] > heading_indent:
                 fields[index] = group
                 previous_field = number
             else:
@@ -119,18 +127,21 @@ def _form_fields(markers, indents):
     return fields
 
 
-def _starts_nested_numbering(lines, markers, indents, index, stack):
+def _starts_nested_numbering(lines, markers, indents, index, stack, table_boundaries, after_table):
     if (index == 0 or not _is_separator(lines[index - 1])
-            or not stack or stack[-1][0] <= 2 or indents[index] <= stack[-1][1]):
+            or not stack or stack[-1][0] <= 2 or indents[index] <= stack[-1][1]
+            or stack[-1][2]["source_lines"][0] <= after_table):
         return False
     for following in range(index + 1, len(markers)):
+        if following in table_boundaries:
+            return False
         marker = markers[following]
         if marker is not None:
             return marker[1:] == (2, 2) and indents[following] == indents[index]
     return False
 
 
-def parse(body, tables=None, *, front_matter=None, entry_id=None):
+def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_role=None):
     metadata = {} if front_matter is None else dict(front_matter)
     identity = metadata.get("block_identity", "") if entry_id is None else entry_id
     tree = {"id": identity, "front_matter": metadata, "children": [], "warnings": []}
@@ -138,7 +149,6 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None):
     stripped = [line.strip() for line in lines]
     markers = [_marker(line) for line in stripped]
     indents = [len(line) - len(line.lstrip()) for line in lines]
-    form_fields = _form_fields(markers, indents)
     offset = 0
     line_numbers = {}
     for index, line in enumerate(lines):
@@ -148,10 +158,15 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None):
     structured = {line_numbers[view["start"]]: (line_numbers[view["end"]], table)
                   for table in view_ranges(tables or ())
                   if (view := table["view"])["start"] in line_numbers and view["end"] in line_numbers}
+    table_boundaries = {*structured, *(end for end, _ in structured.values()),
+                        *(index for index, line in enumerate(stripped) if line == "[표]")}
+    allow_nesting = attachment_role == "annex"
+    form_fields = _form_fields(markers, indents, table_boundaries) if allow_nesting else {}
     stack = []
     sibling_counts = {}
     last_numbers = {}
     special = None
+    after_table = 0
     position = 0
 
     while position < len(lines):
@@ -165,8 +180,8 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None):
         if rank is not None:
             matching = [depth for depth, (active_rank, _, _) in enumerate(stack) if active_rank == rank]
             if matching and not (
-                rank == 2 and number == 1
-                and _starts_nested_numbering(stripped, markers, indents, start, stack)
+                allow_nesting and rank == 2 and number == 1
+                and _starts_nested_numbering(stripped, markers, indents, start, stack, table_boundaries, after_table)
             ):
                 depth = next((depth for depth in reversed(matching) if stack[depth][1] <= indent), matching[0])
                 del stack[depth:]
@@ -187,6 +202,7 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None):
                 while position < len(lines) and stripped[position] and markers[position] is None and position not in structured:
                     position += 1
                 node = table_block(lines[start:position])
+            after_table = position
             segment = f"@table-{start + 1}"
         else:
             if not line or _is_separator(line):
@@ -214,18 +230,20 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None):
 
         if rank is not None:
             key = form_fields.get(start, parent_id), rank
-            previous = last_numbers.get(key)
-            if previous is not None and number > previous[0] + 1:
-                tree["warnings"].append({
-                    "type": "marker_skip",
-                    "previous_marker": previous[1],
-                    "previous_line": previous[2],
-                    "marker": marker,
-                    "line": start + 1,
-                    "id": node["id"],
-                })
-            end_number, end_marker = _range_end(line, marker, rank, number)
-            last_numbers[key] = end_number, end_marker, start + 1
+            if key in last_numbers:
+                previous_number, previous_marker, previous_line, previous_range = last_numbers[key]
+                if number > previous_number + 1:
+                    end_number, end_marker, omitted = previous_range or (previous_number, previous_marker, False)
+                    diagnostic = {
+                        "type": "marker_skip", "previous_marker": end_marker, "previous_line": previous_line,
+                        "marker": marker, "line": start + 1, "id": node["id"],
+                    }
+                    if number > end_number + 1:
+                        tree["warnings"].append(diagnostic)
+                    elif omitted and number == end_number + 1:
+                        diagnostic.update(type="marker_omission", previous_marker=previous_marker)
+                        tree.setdefault("infos", []).append(diagnostic)
+            last_numbers[key] = number, marker, start + 1, _range_end(line, marker, rank, number)
             stack.append((rank, indent, node))
         elif marker:
             special = node
@@ -288,7 +306,5 @@ def entry_trees(document):
             "attachment_ordinal": ordinal,
             "attachment_sha256": entry["attachment_sha256"],
         }
-        tree = parse(entry["body"], entry.get("tables"), front_matter=metadata, entry_id=entry_id)
-        if roles.get(ordinal) in {"notice", "comparison"} and tree["warnings"]:
-            tree["infos"], tree["warnings"] = tree["warnings"], []
-        yield entry, tree
+        yield entry, parse(entry["body"], entry.get("tables"), front_matter=metadata,
+                           entry_id=entry_id, attachment_role=roles.get(ordinal))

@@ -14,6 +14,17 @@ def _document(sequence):
     return json.loads((NORMALIZED / f"{sequence}.json").read_text(encoding="utf-8"))
 
 
+def _synthetic_document(body, role="annex"):
+    return {
+        "version": {"발령번호": "1", "시행일자": "20260101"},
+        "attachments": [{"ordinal": 1, "role": role}],
+        "entries": [{
+            "title": "급여기준 예시", "body": body, "class_no": "",
+            "attachment_ordinal": 1, "attachment_sha256": "a" * 64, "block_identity": "example",
+        }],
+    }
+
+
 @pytest.mark.parametrize(("sequence", "notice"), [
     ("2100000279912", "2026-117"),
     ("2100000288752", "2026-242"),
@@ -51,12 +62,8 @@ def test_circled_item_and_open_circle_in_an_annex():
 
 
 def test_skip_is_a_warning_and_repeated_markers_keep_unique_ids():
-    document = _document("2100000279912")
-    entry = next(entry for entry in document["entries"] if entry["class_no"])
-    entry["body"] = "가. 처음\n다. 건너뜀\n다. 중복\n"
-    document["entries"] = [entry]
-
-    _, tree = next(entry_trees(document))
+    document = _synthetic_document("가. 처음\n다. 건너뜀\n다. 중복\n")
+    entry, tree = next(entry_trees(document))
     first, skipped, repeated = tree["children"]
     assert first["marker"] == "가."
     assert repeated["id"] == f"{skipped['id']}~2"
@@ -138,7 +145,7 @@ def test_nested_numbering_restores_outer_siblings(outer, inner):
         f"{inner}2) 둘째 조건", "      (나) 다른 경우", "    라) 중단",
         f"{outer}4) 실시기관",
     ])
-    tree = parse(body)
+    tree = parse(body, attachment_role="annex")
     nodes = {node["id"]: node for node in walk_nodes(tree)}
     assert "나./3)/다)/(2)/(가)/2)" in nodes
     assert "나./3)/다)/(2)/(나)" in nodes
@@ -147,18 +154,53 @@ def test_nested_numbering_restores_outer_siblings(outer, inner):
     assert render_text(tree) == body
 
 
+@pytest.mark.parametrize(("body", "expected_paths"), [
+    (
+        "1. 투여 기준\n 1) 급여 기준\n  가) 의견 등을 참조\n현 행\n개 정(안)\n사유\n"
+        "- 다 음 -\n  1) 환아의 호흡곤란 증상\n  2) 흉부방사선 소견\n줄바꿈\n  3) 기계적 환기 요구도",
+        ["example/1./1)", "example/1./1)~2", "example/1./2)", "example/1./3)"],
+    ),
+    (
+        "나. 투여 기준\n  3) 평가\n   다) 유지\n    (2) 투여기간\n     (가) 지속 투여\n"
+        "- 다 음 -\n      1) 유전자 변이가 있는 경우\n줄바꿈\n      2) 재발 가능성\n"
+        "\n- 다 음 -\n      1) (현행과 같음)\n\n      2) (현행과 같음)",
+        ["example/나./3)", "example/나./1)", "example/나./2)", "example/나./1)~2", "example/나./2)~2"],
+    ),
+], ids=["2024-186", "2025-224"])
+@pytest.mark.parametrize("role", ["notice", "comparison"])
+def test_flattened_comparison_cells_keep_original_numbering_lanes(body, expected_paths, role):
+    _, tree = next(entry_trees(_synthetic_document(body, role)))
+    nodes = [node["id"] for node in walk_nodes(tree) if node["marker"] in {"1)", "2)", "3)"}]
+    assert nodes == expected_paths
+    assert render_text(tree) == body
+
+
+def test_annex_numbering_does_not_nest_across_a_table_block():
+    body = "3) 평가\n (가) 지속 투여\n[표]\n표 내용\n\n- 다 음 -\n  1) 첫 조건\n  2) 둘째 조건"
+    tree = parse(body, attachment_role="annex")
+    assert [node["id"] for node in tree["children"]] == ["3)", "1)", "2)"]
+    assert render_text(tree) == body
+
+
 def test_circled_form_headings_and_fields_have_independent_sequences():
     body = "\n".join([
         "① 대상자 정보", " ① 처방내역", "② 치료 정보", " ② 시작일",
-        *(f"{number} 항목" for number in "③④⑤⑥⑦⑧⑨⑩⑪"),
+        *(f" {number} 항목" for number in "③④⑤⑥⑦⑧⑨⑩⑪"),
         "③ 부작용 정보", " ⑫ 발생 여부", " ⑬ 경과", " ⑭ 검사",
         "④ 검사결과", " ⑮ 배양 현황", " ⑯ 배양 음전일",
     ])
-    tree = parse(body)
+    tree = parse(body, attachment_role="annex")
     assert [node["marker"] for node in tree["children"]] == list("①②③④")
     assert [node["id"] for node in tree["children"][2]["children"]] == ["③/⑫", "③/⑬", "③/⑭"]
     assert [node["id"] for node in tree["children"][3]["children"]] == ["④/⑮", "④/⑯"]
     assert tree["warnings"] == []
+    assert render_text(tree) == body
+
+
+def test_circled_form_fields_stop_at_the_heading_indent():
+    body = "① 큰 항목\n  ① 첫 필드\n  ② 둘째 필드\n  ③ 셋째 필드\n④ 독립 항목\n⑤ 독립 항목"
+    tree = parse(body, attachment_role="annex")
+    assert [node["id"] for node in walk_nodes(tree)] == ["①", "①/①", "①/②", "①/③", "④", "⑤"]
     assert render_text(tree) == body
 
 
@@ -167,6 +209,8 @@ def test_circled_form_headings_and_fields_have_independent_sequences():
     ("가.~나. (현행과 같음)", "다.", "나."),
     ("가. - 나. (현행과 같음)", "다.", "나."),
     ("(1)~(2) (생 략)", "(3)", "(2)"),
+    ("가. ～ 나. （ 현 행 과 같 음 ）．", "다.", "나."),
+    ("가.∼나. 생략.", "다.", "나."),
 ])
 def test_amendment_range_counts_its_final_marker(line, next_marker, end_marker):
     assert parse(f"{line}\n{next_marker} 변경")["warnings"] == []
@@ -176,24 +220,31 @@ def test_amendment_range_counts_its_final_marker(line, next_marker, end_marker):
     assert warning["previous_line"] == 1
 
 
-@pytest.mark.parametrize(("role", "informational"), [
-    ("notice", True), ("comparison", True), ("annex", False), ("other", False), ("qa", False),
+@pytest.mark.parametrize(("body", "next_marker"), [
+    ("가.~나. 현행 기준을 폐지\n다. 다음", "다."),
+    ("가.~다. 생략할 수 없음\n라. 다음", "라."),
 ])
-def test_numbering_gap_severity_uses_attachment_role(role, informational):
-    document = {
-        "version": {"발령번호": "1", "시행일자": "20260101"},
-        "attachments": [{"ordinal": 1, "role": role}],
-        "entries": [{
-            "title": "급여기준 예시", "body": "아) 기존 항목\n차) 다음 항목", "class_no": "",
-            "attachment_ordinal": 1, "attachment_sha256": "a" * 64, "block_identity": "example",
-        }],
-    }
+def test_amendment_range_requires_a_complete_unchanged_or_omission_statement(body, next_marker):
+    tree = parse(body)
+    warning, = tree["warnings"]
+    assert (warning["previous_marker"], warning["marker"]) == ("가.", next_marker)
+    assert not tree.get("infos")
+
+
+@pytest.mark.parametrize("role", ["notice", "comparison", "annex", "other", "qa"])
+def test_numbering_gap_severity_requires_an_explicit_omission_in_every_role(role):
+    document = _synthetic_document("아) 기존 항목\n차) 다음 항목\n1).～2). ( 생 략 )\n3). 다음 항목", role)
     infos = []
     errors, warnings = verify.outline_checks(document, infos=infos)
-    diagnostic, = infos if informational else warnings
-    assert "아) → 차)" in diagnostic
+    warning, = warnings
+    info, = infos
+    assert "아) → 차)" in warning
+    assert "항목 번호 명시 생략 (marker_omission): 1) → 3)" in info
     assert errors == []
-    assert (warnings if informational else infos) == []
-    _, tree = next(entry_trees(document))
-    assert bool(tree.get("infos")) == informational
-    assert bool(tree["warnings"]) != informational
+
+
+def test_omission_range_does_not_explain_a_gap_beyond_its_end():
+    tree = parse("1).～2). ( 생 략 )\n4). 다음 항목")
+    warning, = tree["warnings"]
+    assert (warning["previous_marker"], warning["marker"]) == ("2)", "4)")
+    assert not tree.get("infos")
