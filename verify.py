@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
-from common import DATA, DATE_YYYYMMDD, DB_PATH, RAW, has_credential_query, validate_credential_fields
+from common import DATA, DATE_YYYYMMDD, DB_PATH, RAW, has_credential_query, validate_credential_fields, validate_mfds_source
 from fetch_mfds import CAUTIONS_PATH, EE, SCHEMA_VERSION, UD, DocSpec
 from documents import normalize_punctuation
 from ingest import RE_PUMMYEONG, norm_title
@@ -127,13 +127,6 @@ def _validate_mfds_timestamp(value: object) -> None:
     datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
 
 
-def _validate_mfds_source(record: dict) -> None:
-    if "source_url" in record:
-        source = record["source_url"]
-        if not isinstance(source, str) or not source.startswith("https://") or has_credential_query(source):
-            raise ValueError("출처 URL 형식이 잘못되었거나 인증정보가 들어 있습니다")
-
-
 def _validate_mfds_revisions(item: dict, spec: DocSpec, label: str) -> None:
     revisions = item.get(spec.revisions, [])
     if not isinstance(revisions, list) or (spec is EE and not revisions):
@@ -159,7 +152,7 @@ def _validate_mfds_revisions(item: dict, spec: DocSpec, label: str) -> None:
             _validate_mfds_timestamp(revision[field])
         if "official_revision_date" in revision:
             _validate_mfds_date(revision["official_revision_date"], legacy=spec is EE)
-        _validate_mfds_source(revision)
+        validate_mfds_source(revision)
 
 
 def read_mfds_item(path: Path) -> dict:
@@ -171,7 +164,7 @@ def read_mfds_item(path: Path) -> dict:
         raise ValueError("식약처 품목 필드가 없거나 형식이 잘못되었습니다")
     if item["item_seq"] != path.stem:
         raise ValueError("파일명과 품목기준코드가 다릅니다")
-    _validate_mfds_source(item)
+    validate_mfds_source(item)
     for field in ("permit_date", "cancel_date"):
         if item[field]:
             _validate_mfds_date(item[field])
@@ -204,7 +197,7 @@ def read_mfds_cautions(path: Path) -> Iterable[dict]:
                 if not re.fullmatch(r"[0-9]+", sequence) or sequence in seen:
                     raise ValueError("주의사항 품목기준코드가 잘못되었거나 중복되었습니다")
                 _validate_mfds_timestamp(caution["observed_at"])
-                _validate_mfds_source(caution)
+                validate_mfds_source(caution)
                 seen.add(sequence)
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{path}:{number}: {exc}") from None

@@ -1304,6 +1304,43 @@ def test_conflicting_universe_overlap_keeps_items_cautions_and_sync(monkeypatch,
     assert [path.read_bytes() for path in saved_paths] == before
 
 
+@pytest.mark.parametrize("pages", [
+    [("3", [api_item(1), api_item(2)]), ("4", [api_item(3)])],
+    [("invalid", [])],
+    [("0", [])],
+    [("3", [api_item(1), api_item(2)]), ("3", [])],
+], ids=["changed-count", "invalid-count", "zero-count", "incomplete"])
+def test_full_sweep_with_invalid_or_empty_results_preserves_state(monkeypatch, tmp_path, pages):
+    items = tmp_path / "items"
+    observed = "2026-12-03T00:00:00Z"
+    fetch_mfds.merge_item(api_item(1), items, observed)
+    fetch_mfds.save_sync("20261203", observed)
+    cautions = fetch_mfds.CAUTIONS_PATH
+    cautions.parent.mkdir()
+    cautions.write_text('{"item_seq":"1","text":"A","doc_id":"A","observed_at":"2026-12-03T00:00:00Z"}\n')
+    saved_paths = [items / "1.json", cautions, fetch_mfds.SYNC_PATH]
+    before = [path.read_bytes() for path in saved_paths]
+
+    def respond(params):
+        count, rows = pages[int(params["pageNo"]) - 1]
+        return envelope({"totalCount": count, "items": rows})
+
+    fake = FakeApi(respond)
+    collect_universe = fetch_mfds.collect_universe
+    monkeypatch.setattr(fetch_mfds, "collect_universe", lambda key: collect_universe(key, page_size=2))
+    monkeypatch.setattr(fetch_mfds, "http_get", fake)
+    monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", items)
+    monkeypatch.setattr(fetch_mfds, "today_kst", lambda: "20261204")
+    monkeypatch.setenv("DATA_GO_KEY", SERVICE_KEY)
+
+    result = fetch_mfds.main(["--full", "--skip-history"])
+    assert (result, cautions.read_bytes() == before[1], fetch_mfds.SYNC_PATH.read_bytes() == before[2]) == (
+        1, True, True,
+    )
+    assert sorted(path.name for path in items.glob("*.json")) == ["1.json"]
+    assert [path.read_bytes() for path in saved_paths] == before
+
+
 @pytest.mark.parametrize("spec", [fetch_mfds.EE, fetch_mfds.UD], ids=["efficacy", "usage"])
 def test_same_content_new_document_id_invalidates_history(tmp_path, spec):
     earlier, later = "2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z"
@@ -1347,8 +1384,11 @@ def test_reactivated_revision_retries_history_completed_for_other_revision(tmp_p
 
 
 @pytest.mark.parametrize("spec", [fetch_mfds.EE, fetch_mfds.UD], ids=["efficacy", "usage"])
-def test_legacy_reactivation_retries_history_when_first_observations_tie(tmp_path, spec):
-    first, completed, reactivated = (f"2026-12-04T00:00:0{i}Z" for i in range(3))
+@pytest.mark.parametrize("same_second", [False, True], ids=["later-completion", "all-same-second"])
+def test_legacy_reactivation_retries_history_when_first_observations_tie(tmp_path, spec, same_second):
+    first = "2026-12-04T00:00:00Z"
+    completed = first if same_second else "2026-12-04T00:00:01Z"
+    reactivated = first if same_second else "2026-12-04T00:00:02Z"
     doc_id_field = f"{spec.doc_type}_DOC_ID"
     doc_data_field = f"{spec.doc_type}_DOC_DATA"
     original = api_item(1, **{doc_id_field: "A", doc_data_field: "A"})
@@ -1360,6 +1400,7 @@ def test_legacy_reactivation_retries_history_when_first_observations_tie(tmp_pat
     path = tmp_path / "1.json"
     legacy = json.loads(path.read_bytes())
     assert [revision["first_observed_at"] for revision in legacy[spec.revisions]] == [first, first]
+    assert legacy[spec.revisions][0]["last_observed_at"] == reactivated
     assert spec.history_revision not in legacy
     legacy[spec.fetched_at] = completed
     path.write_text(json.dumps(legacy), encoding="utf-8")
@@ -1462,11 +1503,17 @@ def test_verify_rejects_credentials_in_additional_url_fields(tmp_path, scope):
 
 
 @pytest.mark.parametrize("scope", ["item", "revision"])
-def test_verify_rejects_userinfo_in_source_url(tmp_path, scope):
+@pytest.mark.parametrize("url", [
+    "https://user:pass@example.test/1",
+    "https://user&#58;pass&#64;example.test/1",
+    "https:///user:pass@example.test/1",
+    "https:///missing-host",
+    "https://bad host.example.test/1",
+], ids=["userinfo", "encoded-userinfo", "extra-slash", "missing-host", "invalid-host"])
+def test_verify_rejects_invalid_or_credentialed_source_url(tmp_path, scope, url):
     fetch_mfds.merge_item(api_item(61), tmp_path, "2026-12-04T00:00:00Z")
     path = tmp_path / "61.json"
     item = json.loads(path.read_bytes())
-    url = "https://fixture-user:fixture-password@example.test/61"
     record = item if scope == "item" else item["revisions"][0]
     record["source_url"] = url
     path.write_text(json.dumps(item), encoding="utf-8")
@@ -1474,24 +1521,29 @@ def test_verify_rejects_userinfo_in_source_url(tmp_path, scope):
     errors = verify.validate_mfds_items(tmp_path)
     assert len(errors) == 1
     assert "인증정보" in errors[0]
-    assert "fixture-user" not in errors[0]
-    assert "fixture-password" not in errors[0]
+    assert url not in errors[0]
 
 
-def test_public_item_rejects_userinfo_in_source_url(monkeypatch, tmp_path):
+@pytest.mark.parametrize("url", [
+    "https://user:pass@example.test/1",
+    "https://user&#58;pass&#64;example.test/1",
+    "https:///user:pass@example.test/1",
+    "https:///missing-host",
+    "https://bad host.example.test/1",
+], ids=["userinfo", "encoded-userinfo", "extra-slash", "missing-host", "invalid-host"])
+def test_public_item_rejects_invalid_or_credentialed_source_url(monkeypatch, tmp_path, url):
     items, public = tmp_path / "items", tmp_path / "public"
     monkeypatch.setattr(build_site, "MFDS_ITEMS", items)
     monkeypatch.setattr(build_site, "PUBLIC", public)
     fetch_mfds.merge_item(api_item(61), items, "2026-12-04T00:00:00Z")
     path = items / "61.json"
     item = json.loads(path.read_bytes())
-    item["source_url"] = "https://fixture-user:fixture-password@example.test/61"
+    item["source_url"] = url
     path.write_text(json.dumps(item), encoding="utf-8")
 
     with pytest.raises(ValueError, match="인증정보") as error:
         build_site.build_mfds_public()
-    assert "fixture-user" not in str(error.value)
-    assert "fixture-password" not in str(error.value)
+    assert url not in str(error.value)
     assert not (public / "mfds" / "items" / path.name).exists()
 
 

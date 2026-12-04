@@ -414,6 +414,19 @@ def _conflicting_rows(row: dict, previous: dict, seq: str, doc_types: tuple[str,
     )
 
 
+def _page_total(body: dict, previous: int | None) -> int:
+    count = str(body.get("totalCount", ""))
+    if not re.fullmatch(r"[0-9]+", count):
+        raise RuntimeError("MFDS API 응답에 유효한 전체 건수가 없습니다")
+    try:
+        total = int(count)
+    except ValueError:
+        raise RuntimeError("MFDS API 응답에 유효한 전체 건수가 없습니다") from None
+    if previous is not None and total != previous:
+        raise RuntimeError("MFDS API 응답의 전체 건수가 페이지 사이에 바뀌었습니다")
+    return total
+
+
 def collect_query(
     service_key: str, query: dict[str, str], page_size: int, max_items: int | None,
 ) -> list[dict]:
@@ -427,13 +440,7 @@ def collect_query(
         body = fetch_page(service_key, query, page_no, page_size)
         time.sleep(REQUEST_SLEEP)
         rows = body_items(body)
-        count = str(body.get("totalCount", ""))
-        if not re.fullmatch(r"[0-9]+", count):
-            raise RuntimeError("MFDS API 응답에 유효한 전체 건수가 없습니다")
-        if total is None:
-            total = int(count)
-        elif int(count) != total:
-            raise RuntimeError("MFDS API 응답의 전체 건수가 페이지 사이에 바뀌었습니다")
+        total = _page_total(body, total)
         before = len(collected)
         for row in rows:
             seq = str(row.get("ITEM_SEQ") or "").strip()
@@ -481,8 +488,8 @@ def collect_changed(
 def collect_universe(service_key: str, page_size: int = UNIVERSE_PAGE_SIZE) -> list[dict]:
     """조건 없는 질의(`{}`)로 전 품목을 열거한다.
 
-    첫 응답의 totalCount를 진실로 삼고, 수집한 고유 ITEM_SEQ 수가 그것과 다르면
-    RuntimeError로 실패한다(조용한 누락 금지). numOfRows 상한은 500(실측: 1000 이상은
+    페이지마다 totalCount가 같고 수집한 고유 ITEM_SEQ 수가 그 값과 일치해야 한다.
+    numOfRows 상한은 500(실측: 1000 이상은
     코드=11 오류). 42,985건 기준 86회 호출로 끝난다.
 
     종료 조건은 "빈 페이지 또는 부족한 페이지" 하나만 믿지 않는다. 범위 밖 페이지에서
@@ -491,9 +498,7 @@ def collect_universe(service_key: str, page_size: int = UNIVERSE_PAGE_SIZE) -> l
     그래서 두 가지 강제 종료 장치를 둔다:
     1) 페이지 상한 — totalCount/page_size로 기대 페이지 수를 구하고 여유를 더한다. 여유의
        최소값 2는 totalCount가 page_size의 정확한 배수일 때 정상 경로에서도 빈 페이지를
-       확인하려 한 번 더 호출하는 것을 흡수하기 위함이고, 나머지(기대 페이지의 10%)는
-       ~8분짜리 수집 도중 신규 품목이 등록돼 totalCount가 소폭 늘어나는 경우의 페이지
-       증가분을 흡수하기 위함이다.
+       확인하려 한 번 더 호출하는 것을 흡수하기 위함이다.
     2) 진전 없음 감지 — 한 페이지를 다 처리했는데 고유 ITEM_SEQ 수가 하나도 안 늘면
        같은 페이지 반복이나 순환으로 보고 즉시 실패한다.
     """
@@ -507,11 +512,8 @@ def collect_universe(service_key: str, page_size: int = UNIVERSE_PAGE_SIZE) -> l
         body = fetch_page(service_key, {}, page_no, page_size)
         time.sleep(REQUEST_SLEEP)
         rows = body_items(body)
-        if total is None:
-            try:
-                total = int(body.get("totalCount") or 0)
-            except (TypeError, ValueError):
-                total = 0
+        total = _page_total(body, total)
+        if max_pages is None:
             expected_pages = max(1, -(-total // page_size))
             max_pages = expected_pages + max(2, expected_pages // 10)
         before = len(seen)
@@ -747,7 +749,7 @@ def history_pending(item_seq: str, items_dir: Path, spec: DocSpec = EE) -> bool:
         return item[spec.history_revision] != _history_revision(current, spec)
     first_observed_at = current["first_observed_at"]
     return first_observed_at > fetched_at or (
-        current["last_observed_at"] > fetched_at
+        current["last_observed_at"] >= fetched_at
         and any(first_observed_at <= revision["first_observed_at"] <= fetched_at for revision in revisions[1:])
     )
 
@@ -964,6 +966,8 @@ def main(argv: list[str] | None = None) -> int:
         enumeration_start = perf_counter()
         try:
             universe = collect_universe(service_key)
+            if not universe:
+                raise RuntimeError("MFDS 전량 열거 결과가 비어 있습니다")
         except RuntimeError as exc:
             print(f"전량 열거 실패: {exc}")
             return 1
