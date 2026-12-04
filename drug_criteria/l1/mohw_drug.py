@@ -1,7 +1,7 @@
 import hashlib
 import re
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from drug_criteria.contracts.criteria_constants import norm_title
 from drug_criteria.contracts.drug_l1 import SPACE, item_key
@@ -376,6 +376,11 @@ def same_portal_path(item, copy):
             and path[1].split("]", 1)[0] + "]" == class_prefix and class_prefix != "[미상]")
 
 
+def incomplete_copy(text):
+    compact = SPACE.sub("", unicodedata.normalize("NFKC", text))
+    return omissions(text) or re.search(r"[([{<〈《〔【「『〖〘〚]중략[)\]}>〉》〕】」』〗〙〛]", compact)
+
+
 def add_portal_baselines(by_id, unplaced, portal_items, as_of, *, source_bodies=None):
     if source_bodies is None:
         source_bodies = {}
@@ -393,6 +398,7 @@ def add_portal_baselines(by_id, unplaced, portal_items, as_of, *, source_bodies=
             groups[item["item_id"]].append(item)
     for item_id, rows in sorted(groups.items()):
         candidates = [item for item in rows if (item["effective"] or item["mtgHmeDd"]) <= as_of]
+        candidate_counts = Counter(item["effective"] or item["mtgHmeDd"] for item in candidates)
         latest = max(candidates, key=lambda row: row["effective"] or row["mtgHmeDd"], default=None)
         earlier_notices = {reference["notice_no"] for reference in latest["history"]} if latest else set()
         for item in rows:
@@ -411,8 +417,13 @@ def add_portal_baselines(by_id, unplaced, portal_items, as_of, *, source_bodies=
             elif item is not latest:
                 reason = "HIRA 목록에 연결된 이전 게시물"
             elif (item_id.startswith("[미상]") and verified_source and item["match"] != "ambiguous"
+                  and candidate_counts[item["effective"] or item["mtgHmeDd"]] == 1
                   and copy is not None and copy is by_id[copy["item_id"]][-1] and copy["valid_to"] is None
-                  and same_portal_path(item, copy)):
+                  and not (copy["source"].get("end_unknown") or copy["source"].get("unverified_successors"))
+                  and same_portal_path(item, copy)
+                  and not any(incomplete_copy(text) for text in (
+                      item["text"], source_bodies.get(copy["source"]["locator"], copy["text"]), copy["text"]
+                  ))):
                 reason = "동일 시행일·본문의 복지부 고시로 대체"
                 source["superseded_by"] = {
                     "item_id": copy["item_id"], "revision_id": copy["revision_id"], "effective": copy["valid_from"],

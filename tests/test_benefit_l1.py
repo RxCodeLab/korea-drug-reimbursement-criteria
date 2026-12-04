@@ -13,6 +13,60 @@ from drug_criteria.infra.common import validate_credential_fields
 from drug_criteria.parsing.benefit import instructions_from, parse_comparison
 
 
+def test_benefit_cli_collects_lineage_and_saves_one_version(tmp_path, monkeypatch):
+    import sys
+    from hashlib import sha256
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    from pypdf import PdfWriter
+
+    from drug_criteria.cli import fetch_law_benefit
+    from drug_criteria.sources.law import drug
+
+    item = {"행정규칙일련번호": "1234", "발령번호": "2024-1", "발령일자": "20240101",
+            "시행일자": "20240101", "행정규칙명": fetch.RULE_NAME, "행정규칙ID": fetch.RULE_ID}
+    related = {**item, "행정규칙일련번호": "1233", "행정규칙명": fetch.STEM}
+    first = {"AdmRulSearch": {"totalCnt": 1, "admrul": item}}
+    second = {"AdmRulSearch": {"totalCnt": 2, "admrul": [item, related]}}
+    address = "https://www.law.go.kr/flDownload.do?flSeq=1"
+    detail = {"AdmRulService": {"첨부파일": {"첨부파일링크": address, "첨부파일명": "별지.pdf"}}}
+    api = Mock(side_effect=[first, second, detail])
+    output = BytesIO()
+    pdf = PdfWriter()
+    pdf.add_blank_page(width=100, height=100)
+    pdf.write(output)
+    payload = output.getvalue()
+    download = Mock(return_value=payload)
+    versions_path = tmp_path / "versions_benefit.json"
+    lineage_path = tmp_path / "lineage_benefit.json"
+
+    monkeypatch.setattr(fetch_law_benefit, "BENEFIT_VERSIONS", versions_path)
+    monkeypatch.setattr(fetch_law_benefit, "BENEFIT_LINEAGE", lineage_path)
+    monkeypatch.setattr(fetch, "BENEFIT_RAW", tmp_path / "raw_benefit")
+    monkeypatch.setattr(fetch, "api_json", api)
+    monkeypatch.setattr(fetch, "require_oc", lambda: "fixture")
+    monkeypatch.setattr(fetch.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(drug, "http_get", download)
+    monkeypatch.setattr(sys, "argv", ["fetch_law_benefit", "--seq", "1234"])
+
+    fetch_law_benefit.main()
+
+    assert [call.args[0] for call in api.call_args_list] == [fetch.LIST_URL, fetch.LIST_URL, fetch.SVC_URL]
+    assert [call.args[1].get("nw", call.args[1].get("ID")) for call in api.call_args_list] == [1, 2, "1234"]
+    download.assert_called_once_with(address)
+    version, = json.loads(versions_path.read_text())
+    assert version == drug.version_metadata(item)
+    assert json.loads(lineage_path.read_text()) == [{**drug.version_metadata(related), "행정규칙ID": fetch.RULE_ID}]
+    directory = fetch.version_dir(version)
+    manifest_path = directory / "meta.json"
+    assert fetch.completed_benefit_meta_valid(manifest_path, version)
+    attachment, = json.loads(manifest_path.read_text())["attachments"]
+    assert attachment["ordinal"] == 1
+    assert attachment["sha256"] == sha256(payload).hexdigest()
+    assert (directory / attachment["stored_name"]).read_bytes() == payload
+
+
 def grid(rows):
     cells = []
     for row, anchors in enumerate(rows):

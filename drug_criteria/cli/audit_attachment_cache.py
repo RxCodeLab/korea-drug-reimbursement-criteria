@@ -4,34 +4,31 @@ import logging
 from pathlib import Path
 
 from drug_criteria.contracts.research_paths import BENEFIT_RAW, HIRA_RAW
-from drug_criteria.infra.attachment_urls import credential_bytes, validate_attachment_urls
-from drug_criteria.infra.common import validate_credential_fields, validate_credential_urls
-from drug_criteria.sources.hira.cache import decode_cache_text
+from drug_criteria.infra.attachment_urls import credential_bytes
+from drug_criteria.infra.common import validate_credential_fields
+from drug_criteria.sources.hira.cache import validate_cache_payload
 
 
 def scan_file(path, patterns):
     payload = path.read_bytes()
+    metadata = path.with_suffix(path.suffix + ".charset.json")
+    charset = json.loads(metadata.read_text(encoding="utf-8")) if metadata.exists() else None
+    text = validate_cache_payload(payload, charset, patterns=patterns)
     suffix = path.suffix.lower()
-    if suffix in {".json", ".jsonl"}:
-        text = payload.decode("utf-8-sig")
+    if text is not None and suffix in {".json", ".jsonl"}:
         for entry in text.splitlines() if suffix == ".jsonl" else [text]:
             if entry.strip() or suffix == ".json":
                 validate_credential_fields(json.loads(entry))
-    elif suffix in {".html", ".htm", ".txt"}:
-        metadata = path.with_suffix(path.suffix + ".charset.json")
-        charset = json.loads(metadata.read_text(encoding="utf-8")) if metadata.exists() else None
-        validate_credential_urls(decode_cache_text(payload, charset))
-    else:
-        validate_attachment_urls(payload, patterns=patterns)
 
 
 def rescan(root, patterns):
     checked = rejected = read_errors = 0
 
-    def walk_error(_):
+    def walk_error(error):
         nonlocal read_errors
         read_errors += 1
-        print("캐시 디렉터리를 읽을 수 없습니다")
+        path = Path(error.filename).relative_to(root) if error.filename else Path(".")
+        print(f"{root.name}/{path}: 캐시 디렉터리를 읽을 수 없습니다")
 
     for folder, directories, filenames in root.walk(on_error=walk_error):
         directories.sort()
@@ -42,7 +39,7 @@ def rescan(root, patterns):
                 scan_file(path, patterns)
             except (OSError, UnicodeError, ValueError, LookupError, TypeError):
                 rejected += 1
-                print(f"{root.name} 검사 대상 {checked}번 거부됨 (인증정보 또는 읽기 오류)")
+                print(f"{root.name}/{path.relative_to(root)}: 거부됨 (인증정보 또는 읽기 오류)")
     print(f"{root.name} 검사 {checked}건, 통과 {checked - rejected}건, 거부 {rejected}건, 디렉터리 오류 {read_errors}건")
     return rejected + read_errors
 

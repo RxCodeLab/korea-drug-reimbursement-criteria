@@ -170,7 +170,7 @@ def test_cache_retains_http_charset_when_reopened(tmp_path, monkeypatch):
     assert (tmp_path / "detail.html").read_bytes() == page.encode("euc-kr")
 
 
-@pytest.fixture(params=["pdf-annotation", "pdf-text", "hwpx", "xlsx", "hwp"])
+@pytest.fixture(params=["pdf-annotation", "pdf-text", "pdf-split", "pdf-short", "hwpx", "xlsx", "hwp"])
 def credential_attachment(request, monkeypatch):
     from io import BytesIO
     from zipfile import ZIP_DEFLATED, ZipFile
@@ -179,10 +179,12 @@ def credential_attachment(request, monkeypatch):
     from pypdf.annotations import Link
 
     fixture_value = "fixture-stage3a-0ff813"
-    monkeypatch.setenv("LAW_OC", fixture_value)
-    url = f"https://example.test/document?token={fixture_value}"
-    output = BytesIO()
     kind = request.param
+    if kind == "pdf-short":
+        fixture_value = "xml"
+    monkeypatch.setenv("LAW_OC", fixture_value)
+    url = "OC=xml&" if kind == "pdf-short" else f"https://example.test/document?token={fixture_value}"
+    output = BytesIO()
     if kind == "hwp":
         payload = (Path(__file__).parent / "fixtures/stage3a/embedded-link.hwp").read_bytes()
         assert url.encode("utf-16-le") not in payload
@@ -192,8 +194,8 @@ def credential_attachment(request, monkeypatch):
         writer.add_blank_page(width=200, height=200)
         writer.add_annotation(0, Link(rect=(10, 10, 100, 40), url=url))
         writer.write(output)
-    elif kind == "pdf-text":
-        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+    elif kind.startswith("pdf"):
+        from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject
 
         writer = PdfWriter()
         page = writer.add_blank_page(width=200, height=200)
@@ -203,9 +205,17 @@ def credential_attachment(request, monkeypatch):
                 NameObject("/BaseFont"): NameObject("/Helvetica"),
             }),
         })})
-        stream = DecodedStreamObject()
-        stream.set_data(f"BT /F1 8 Tf 10 10 Td ({url}) Tj ET".encode())
-        page[NameObject("/Contents")] = writer._add_object(stream.flate_encode())
+        if kind == "pdf-split":
+            boundary = len(url) - 7
+            commands = [f"BT /F1 8 Tf 10 10 Td ({url[:boundary]}) Tj", f"({url[boundary:]}) Tj ET"]
+        else:
+            commands = [f"BT /F1 8 Tf 10 10 Td ({url}) Tj ET"]
+        contents = ArrayObject()
+        for command in commands:
+            stream = DecodedStreamObject()
+            stream.set_data(command.encode())
+            contents.append(writer._add_object(stream.flate_encode()))
+        page[NameObject("/Contents")] = contents
         writer.write(output)
         assert url in PdfReader(output).pages[0].extract_text()
     else:
@@ -255,7 +265,7 @@ def test_benefit_rejects_embedded_credential_before_promotion(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize(("name", "encoding"), [
-    ("LAW_OC", "utf-8"), ("DATA_GO_KEY", "url"), ("ACCESS_TOKEN", "utf-16-le"),
+    ("LAW_OC", "utf-8"), ("DATA_GO_KEY", "url"), ("ACCESS_TOKEN", "utf-16-le"), ("TOKEN", "utf-16-be"),
 ])
 def test_attachment_checks_configured_values_only(monkeypatch, name, encoding):
     from urllib.parse import quote
@@ -269,6 +279,56 @@ def test_attachment_checks_configured_values_only(monkeypatch, name, encoding):
     payload = quote(secret, safe="").encode() if encoding == "url" else secret.encode(encoding)
     with pytest.raises(ValueError, match="인증정보"):
         validate_attachment_urls(public + payload)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le", "utf-16-be"])
+def test_short_configured_credential_requires_assignment_context(monkeypatch, encoding):
+    from drug_criteria.infra.attachment_urls import validate_attachment_urls
+    from drug_criteria.infra.common import CREDENTIAL_QUERY_KEYS
+
+    monkeypatch.setenv("LAW_OC", "xml")
+    validate_attachment_urls("version.xml not_oc=xml oc=xmlx oc=XML".encode(encoding))
+    for key in CREDENTIAL_QUERY_KEYS:
+        for assignment in ("=", "%3d"):
+            for delimiter in ("&", '"', "'", " ", "<", "#", ""):
+                payload = f"?{key.upper()}{assignment}xml{delimiter}".encode(encoding)
+                with pytest.raises(ValueError, match="인증정보"):
+                    validate_attachment_urls(payload)
+
+
+@pytest.mark.parametrize("outer_format", ["zip", "ole"])
+def test_attachment_checks_nested_containers_to_depth_three(monkeypatch, outer_format):
+    from io import BytesIO
+    from unittest.mock import MagicMock
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    import olefile
+
+    from drug_criteria.infra.attachment_urls import OLE_SIGNATURE, validate_attachment_urls
+
+    def archived(data):
+        output = BytesIO()
+        with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
+            archive.writestr("member", data)
+        return output.getvalue()
+
+    secret = "nested-fixture-800c5a"
+    monkeypatch.setenv("LAW_OC", secret)
+    nested = archived(archived(archived(secret.encode())))
+    if outer_format == "ole":
+        document = MagicMock()
+        document.exists.return_value = False
+        document.listdir.return_value = [["embedded"]]
+        document.get_size.return_value = len(nested)
+        document.openstream.return_value = BytesIO(nested)
+        monkeypatch.setattr(olefile, "OleFileIO", lambda *args, **kwargs: document)
+        document.__enter__.return_value = document
+        payload = OLE_SIGNATURE
+    else:
+        payload = archived(nested)
+        validate_attachment_urls(archived(payload))
+    with pytest.raises(ValueError, match="인증정보"):
+        validate_attachment_urls(payload)
 
 
 def test_attachment_refuses_ole_stream_read_error(monkeypatch):
@@ -314,6 +374,7 @@ def test_attachment_rescan_checks_both_roots_and_existing_cache(tmp_path, monkey
     import sys
 
     from drug_criteria.cli import audit_attachment_cache
+    from drug_criteria.sources.hira import cache
 
     benefit = tmp_path / "raw_benefit"
     hira = tmp_path / "raw_hira"
@@ -322,17 +383,24 @@ def test_attachment_rescan_checks_both_roots_and_existing_cache(tmp_path, monkey
     secret = "rescan-fixture-51a0dc2e"
     monkeypatch.setenv("DATA_GO_KEY", secret)
     (benefit / "existing.bin").write_bytes(secret.encode())
-    (hira / "detail.html").write_text('<a href="/open?%73erviceKey=other">기준</a>')
+    html = '<a href="/open?%73erviceKey=other">기준</a>'
+    monkeypatch.setattr(cache, "http_get", lambda url: (html.encode(), None))
+    with pytest.raises(ValueError, match="인증정보"):
+        cache.Cache(hira).get("https://www.hira.or.kr/item", "detail.bin")
+    assert not (hira / "detail.bin").exists()
+    (hira / "detail.bin").write_text(html)
     monkeypatch.setattr(sys, "argv", ["audit_attachment_cache", "--rescan", "--data-dir", str(tmp_path)])
 
     assert audit_attachment_cache.main() == 1
     output = capsys.readouterr().out
     for root in ("raw_benefit", "raw_hira"):
         assert f"{root} 검사 1건, 통과 0건, 거부 1건" in output
+    assert "raw_benefit/existing.bin" in output
+    assert "raw_hira/detail.bin" in output
     assert secret not in output
 
     (benefit / "existing.bin").write_bytes(b"public attachment")
-    (hira / "detail.html").write_text('<a href="/open?item=1">기준</a>')
+    (hira / "detail.bin").write_text('<a href="/open?item=1">기준</a>')
     assert audit_attachment_cache.main() == 0
 
 

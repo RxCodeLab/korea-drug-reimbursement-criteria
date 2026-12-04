@@ -354,3 +354,39 @@ def test_unclassified_hira_keeps_near_matches(tmp_path, official_body, portal_ch
         assert item["item_id"] not in history
         assert [(row["item_id"], row["reason"]) for row in unplaced] == [(item["item_id"], "HIRA 출처 확인 필요")]
         assert unplaced[0]["source"]["locator"] == item["id"] + "#.view"
+
+
+@pytest.mark.parametrize("case", ["matching-first", "matching-last", "end_unknown", "unverified_successors",
+                                  "(중략)", "(생략)", "official-omission"])
+def test_unclassified_hira_keeps_ties_and_incomplete_mohw_copies(case):
+    from drug_criteria.l1.mohw_drug import add_portal_baselines, revision
+
+    official_id, hira_id = "[229]예시", "[미상]예시"
+    day, notice_no, locator = "20240301", "2024-37", "1:3:example"
+    body = "가. 이전 세부 기준\n나. 투여 기준"
+    source = {"publisher": "MOHW", "notice_no": notice_no, "locator": locator, "attachment_sha256": DIGEST}
+    if case == "end_unknown":
+        source[case] = True
+    elif case == "unverified_successors":
+        source[case] = [{"notice_no": "2025-1", "effective": "20250101"}]
+    original = f"가. {case}\n나. 투여 기준" if case.startswith("(") else body
+    official_body = "가. (중략)\n나. 투여 기준" if case == "official-omission" else body
+    official = revision(official_id, day, "변경", "예시", ["Ⅱ. 약제", "[229] 기타"], official_body, source)
+    item = portal_item(hira_id, notice_no, day, original, match="hira_only", issued="20240229",
+                       published=day, effective_source="본문 시행일", path=["Ⅱ. 약제"], title="예시")
+    items = [item]
+    if case in {"matching-first", "matching-last"}:
+        alternate = {**item, "id": f"{day}/0001/2", "text": "다른 적응증"}
+        items.insert(int(case == "matching-first"), alternate)
+
+    history = {official_id: [official]}
+    unplaced = []
+    add_portal_baselines(history, unplaced, items, "20261203", source_bodies={locator: original})
+
+    baseline, = history[hira_id]
+    assert baseline["source"]["publisher"] == "HIRA"
+    assert baseline["source"]["locator"] == items[0]["id"] + "#.view"
+    assert not any(row["source"].get("superseded_by") for row in unplaced)
+    if len(items) == 2:
+        assert baseline["source"]["partial"]
+        assert [row["source"]["locator"] for row in unplaced] == [items[1]["id"] + "#.view"]

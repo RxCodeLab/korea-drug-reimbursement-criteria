@@ -151,6 +151,15 @@ def decode_cache_text(body, charset=None):
     return text
 
 
+def validate_cache_payload(body, charset=None, *, patterns=None):
+    validate_attachment_urls(body, patterns=patterns)
+    if format_of(body):
+        return None
+    text = decode_cache_text(body, charset)
+    validate_credential_urls(text)
+    return text
+
+
 class Cache:
     def __init__(self, root=HIRA_RAW, *, offline=False):
         self.root = root
@@ -164,23 +173,18 @@ class Cache:
         if not path.exists():
             if self.offline:
                 raise FileNotFoundError(f"HIRA 원본 캐시가 없습니다 ({name})")
-            is_text = path.suffix.lower() in {".html", ".htm", ".txt"}
             time.sleep(max(0, self.next_request - time.monotonic()))
             self.next_request = time.monotonic() + 1
             response = http_get(address)
             body, charset = response if isinstance(response, tuple) else (response, None)
-            if not is_text:
-                validate_attachment_urls(body)
-            if is_text or not format_of(body):
-                if charset:
-                    try:
-                        charset = codecs.lookup(charset).name
-                    except LookupError as exc:
-                        raise ValueError("HIRA 텍스트 응답의 문자 인코딩을 해석할 수 없습니다") from exc
-                text = decode_cache_text(body, charset)
-                validate_credential_urls(text)
+            text = validate_cache_payload(body, charset)
+            if text is not None and charset:
+                try:
+                    charset = codecs.lookup(charset).name
+                except LookupError as exc:
+                    raise ValueError("HIRA 텍스트 응답의 문자 인코딩을 해석할 수 없습니다") from exc
             write_bytes(path, body)
-            if is_text and charset:
+            if text is not None and charset:
                 write_checked_json(path.with_suffix(path.suffix + ".charset.json"), charset)
         return path.read_bytes()
 
