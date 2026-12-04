@@ -77,17 +77,24 @@ def test_secret_audit_is_a_fail_closed_step_before_publication():
              ("Fetch law notices", "Fetch MFDS permit data", "Normalize and build SQLite",
               "Verify candidate publication", "Build static search", AUDIT)]
     assert order == sorted(order)
-    uploads = set()
+    expected_uploads = {
+        "actions/upload-artifact": ("publication-candidate", "candidate"),
+        "actions/upload-pages-artifact": ("github-pages", "public"),
+    }
     for index, step in enumerate(steps):
         action = step.get("uses", "").split("@", 1)[0]
         if action.startswith("actions/upload-"):
-            uploads.add(action)
             assert order[-1] < index, f"{action} must follow the audit"
             assert "if" not in step, f"{action} must use the default success condition"
+            assert action in expected_uploads, f"{action} must be one of the two distinct publication uploads"
+            expected_name, expected_path = expected_uploads.pop(action)
+            inputs = step.get("with", {})
+            assert inputs.get("path") == expected_path, f"{action} must upload from {expected_path}"
+            default_name = "github-pages" if action == "actions/upload-pages-artifact" else None
+            assert inputs.get("name", default_name) == expected_name, f"{action} must upload as {expected_name}"
             if action == "actions/upload-pages-artifact":
-                assert step["with"]["path"] == "public"
-                assert step["with"]["include-hidden-files"] == "false"
-    assert {"actions/upload-artifact", "actions/upload-pages-artifact"} <= uploads
+                assert inputs.get("include-hidden-files") == "false"
+    assert not expected_uploads
     assert "leaked" not in _step("build", "Fetch law notices")["run"]
 
 
@@ -103,7 +110,9 @@ def test_workflow_contracts_accept_yaml_quoting(monkeypatch):
 
 
 @pytest.mark.parametrize("action", ["actions/upload-artifact", "actions/upload-pages-artifact"])
-@pytest.mark.parametrize("mutation", ["before_audit", "always"])
+@pytest.mark.parametrize("mutation", [
+    "before_audit", "always", "extra_unaudited", "wrong_path", "wrong_name", "duplicate",
+])
 def test_secret_audit_contract_rejects_unsafe_uploads(monkeypatch, action, mutation):
     document = _workflow()
     steps = document["jobs"]["build"]["steps"]
@@ -111,8 +120,16 @@ def test_secret_audit_contract_rejects_unsafe_uploads(monkeypatch, action, mutat
     if mutation == "before_audit":
         audit_index = next(index for index, step in enumerate(steps) if step.get("name") == AUDIT)
         steps.insert(audit_index, upload.copy())
-    else:
+    elif mutation == "always":
         upload["if"] = "always()"
+    elif mutation == "extra_unaudited":
+        steps.append({**upload, "with": {**upload["with"], "path": "scratch-output"}})
+    elif mutation == "wrong_path":
+        upload["with"]["path"] = "scratch-output"
+    elif mutation == "wrong_name":
+        upload["with"]["name"] = "unexpected-artifact"
+    else:
+        steps.append(upload.copy())
     monkeypatch.setitem(globals(), "_workflow", lambda: document)
     with pytest.raises(AssertionError, match=re.escape(action + " must ")):
         test_secret_audit_is_a_fail_closed_step_before_publication()
@@ -390,16 +407,23 @@ def test_secret_audit_rejects_leaks_from_publication_paths(tmp_path, relative_pa
     assert not (tmp_path / "candidate").exists()
 
 
-@pytest.mark.parametrize("leaked", [True, False])
-def test_secret_audit_matches_pages_archive_paths(tmp_path, leaked):
+@pytest.mark.parametrize("path_type", ["visible_directory", "hidden_directory", "hidden_directory_link"])
+def test_secret_audit_matches_pages_archive_paths(tmp_path, path_type):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     marker = "fixture-pages-marker"
     pages = tmp_path / "public"
+    leaked = path_type == "visible_directory"
     if leaked:
         (pages / "nested" / marker).mkdir(parents=True)
     else:
         hidden = pages / "nested" / ".hidden"
-        hidden.mkdir(parents=True)
+        if path_type == "hidden_directory_link":
+            hidden.parent.mkdir(parents=True)
+            target = tmp_path / "outside"
+            target.mkdir()
+            hidden.symlink_to(target, target_is_directory=True)
+        else:
+            hidden.mkdir(parents=True)
         (hidden / "page.html").write_text(marker, encoding="utf-8")
     (tmp_path / "data").mkdir()
     (tmp_path / "data/criteria.db").touch()

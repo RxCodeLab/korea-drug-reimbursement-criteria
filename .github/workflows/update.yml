@@ -181,10 +181,14 @@ jobs:
               if not any(part.startswith(".") for part in path.parts) and (path.is_file() or path.is_symlink())
           )
           pages_root = Path("public")
-          pages = [pages_root] if pages_root.is_symlink() else list(pages_root.rglob("*"))
-          if any(path.is_symlink() for path in (*canonical, *pages)):
-              sys.exit("::error::게시 대상에는 심볼릭 링크를 사용할 수 없습니다.")
-          pages_paths = {path for path in pages if not any(part.startswith(".") for part in path.parts)}
+          link_error = "::error::게시 대상에는 심볼릭 링크를 사용할 수 없습니다."
+          if pages_root.is_symlink():
+              sys.exit(link_error)
+          pages_paths = {
+              path for path in pages_root.rglob("*") if not any(part.startswith(".") for part in path.parts)
+          }
+          if any(path.is_symlink() for path in (*canonical, *pages_paths)):
+              sys.exit(link_error)
           paths = sorted(set(canonical) | {path for path in audit_roots if path.is_file()}
                          | pages_paths)
           overlap = max(map(len, encoded), default=0)
