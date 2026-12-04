@@ -7,10 +7,12 @@ import re
 import sqlite3
 import tempfile
 import unicodedata
+from bisect import bisect_right
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
 from common import DATA, DB_PATH, RAW, has_credential_query
-from documents import PARSER_VERSION, ExtractionError, extract_document, normalize_punctuation
+from documents import PARSER_VERSION, ExtractionError, _render_table_grid, extract_document, normalize_punctuation
 
 NORMALIZED = DATA / "normalized"
 _SCHEMA_VERSION = 1
@@ -192,11 +194,11 @@ def split_blocks(text: str) -> list[dict[str, str]]:
     return split_annex(text)[0]
 
 
-def split_annex(text: str, *, include_matching_title: bool = False) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+def split_annex(text: str, *, include_matching_title: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Criteria blocks, and the other annex sections that follow a '[별지 N]' marker (title, body)."""
     lines = normalize_punctuation(text).split("\n")
     blocks: list[dict[str, Any]] = []
-    sections: list[list[str]] = []
+    sections: list[tuple[int, list[str]]] = []
     section: list[str] | None = None
     action = ""
     class_header = ""
@@ -211,7 +213,7 @@ def split_annex(text: str, *, include_matching_title: bool = False) -> tuple[lis
                 blocks.append(current)
                 current = None
             section = [line]
-            sections.append(section)
+            sections.append((i, section))
             i += 1
             continue
         match = RE_ACTION.search(line)
@@ -236,7 +238,11 @@ def split_annex(text: str, *, include_matching_title: bool = False) -> tuple[lis
                 match = None
                 title_start = steroid_start
         header_item = None
-        if match and not RE_PUMMYEONG.search(line):
+        general_table_heading = (
+            match and match.group(1) == "일반원칙" and title_start < len(lines)
+            and lines[title_start].strip() == "[표]" and hasattr(text, "tables")
+        )
+        if match and not RE_PUMMYEONG.search(line) and not general_table_heading:
             class_header = line
             class_headers[match.group(1)] = line
             inferred_start = _title_after_class_header(lines, title_start) if match.group(1) != "일반원칙" else None
@@ -246,7 +252,7 @@ def split_annex(text: str, *, include_matching_title: bool = False) -> tuple[lis
             header_item = match
             title_start = inferred_start
         # '[113] Cannabidiol (품명: …)': class number and title on one line. With 품명 it is an item, not a header.
-        inline_item = None if item or not match else (match if RE_PUMMYEONG.search(line) else None)
+        inline_item = None if item or not match else (match if RE_PUMMYEONG.search(line) or general_table_heading else None)
         if item or inline_item or header_item:
             number = (item or inline_item or header_item).group(1)
             if (item or header_item) and current and number == current["class_no"] and title_start < len(lines):
@@ -271,7 +277,7 @@ def split_annex(text: str, *, include_matching_title: bool = False) -> tuple[lis
             title_closed = bool(title_lines) and title_lines[0].endswith(")")
             while not title_closed and j < len(lines) and len(title_lines) < 8:
                 candidate = lines[j].strip()
-                if RE_ITEM_NO.match(candidate) or RE_NUMBERED_CONDITION.match(candidate):
+                if RE_ITEM_NO.match(candidate) or RE_NUMBERED_CONDITION.match(candidate) or candidate == "[표]":
                     break
                 has_title = any(title_lines)
                 if not has_title and _is_layout_artifact(candidate):
@@ -317,7 +323,7 @@ def split_annex(text: str, *, include_matching_title: bool = False) -> tuple[lis
                 # Only a header with the item's own class number; another class's header would mislabel it.
                 item_header = steroid_header or class_headers.get(number, "")
             current = {"action": action, "class_no": number, "class_header": item_header,
-                       "title": title, "body_lines": displaced}
+                       "title": title, "body_lines": displaced, "start": i}
             i = j
             continue
         if current is not None:
@@ -335,7 +341,8 @@ def split_annex(text: str, *, include_matching_title: bool = False) -> tuple[lis
     if current:
         blocks.append(current)
 
-    result: list[dict[str, str]] = []
+    result: list[dict[str, Any]] = []
+    owners = []
     for block in blocks:
         title = re.sub(r"\s+", " ", block["title"]).strip()
         body = _clean_body(block["body_lines"], block["class_no"], title)
@@ -348,7 +355,76 @@ def split_annex(text: str, *, include_matching_title: bool = False) -> tuple[lis
         if include_matching_title and title != restored_title:
             entry["matching_title"] = title
         result.append(entry)
-    return result, [section for section in map(_annex_section, sections) if section]
+        owners.append((block["start"], entry))
+    other_sections = []
+    for start, lines in sections:
+        section = _annex_section(lines)
+        owners.append((start, section))
+        if section:
+            other_sections.append(section)
+    owners.sort(key=lambda item: item[0])
+    starts = [start for start, _ in owners]
+    for item in getattr(text, "tables", ()):
+        index = bisect_right(starts, item.end - 1) - 1
+        if index >= 0 and owners[index][1] is not None:
+            owners[index][1].setdefault("tables", []).append(item.table)
+    return result, other_sections
+
+
+def _matrix_tables(table: dict) -> Iterator[dict]:
+    if table.get("fallback"):
+        return
+    if table["shape"] == "matrix":
+        yield table
+    for cell in table["cells"]:
+        for child in cell["nested"]:
+            yield from _matrix_tables(child)
+
+
+def _replace_flat_matrix(body: str, table: dict) -> str | None:
+    chars = [(char, offset) for offset, char in enumerate(body) if not char.isspace() and char != "-"]
+    compact = "".join(char for char, _ in chars)
+    cells = sorted(table["cells"], key=lambda cell: (cell["row"], cell["col"]))
+    if cells and re.sub(r"\s+", "", cells[0]["text"]) == "구분":
+        cells = cells[1:]
+    label = "".join(cell["text"] for cell in cells)
+    target = re.sub(r"[\s-]+", "", label)
+    start = compact.find(target)
+    if not target or start < 0 or compact.find(target, start + 1) >= 0:
+        return None
+    first, last = chars[start][1], chars[start + len(target) - 1][1] + 1
+    return body[:first] + _render_table_grid(table) + body[last:]
+
+
+def _existing_annex_text(parsed: list[dict], page_text: str) -> tuple[list[dict], list[dict]]:
+    entries, sections = split_annex(page_text, include_matching_title=True)
+    for positioned in parsed:
+        number, title = positioned["class_no"], positioned["title"]
+        identity = norm_title(number, title)
+        same_class = [entry for entry in entries if entry["class_no"] == number]
+        matches = [entry for entry in same_class if norm_title(number, entry["title"]) == identity]
+        if not matches and number == "일반원칙" and len(identity) >= len("[일반원칙]") + 5:
+            matches = [entry for entry in same_class if norm_title(number, entry["title"]).startswith(identity)]
+        if not matches:
+            body = re.sub(r"\s+", "", positioned["body"])[:80]
+            if len(body) >= 40:
+                matches = [entry for entry in same_class if re.sub(r"\s+", "", entry["body"]).startswith(body)]
+        if len(matches) != 1:
+            entries.append(positioned)
+            continue
+        entry = matches[0]
+        tables = positioned.get("tables", [])
+        if not tables:
+            continue
+        entry.setdefault("tables", []).extend(tables)
+        for table in tables:
+            for matrix in _matrix_tables(table):
+                body = _replace_flat_matrix(entry["body"], matrix)
+                if body is None:
+                    entry["body"] = positioned["body"]
+                    break
+                entry["body"] = body
+    return entries, sections
 
 
 def _annex_section(lines: list[str]) -> dict[str, str] | None:
@@ -476,12 +552,31 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
             output_attachments.append(record)
             continue
         try:
-            text = extract_document(_attachment_path(version_dir, attachment), attachment["format"])
+            text = extract_document(_attachment_path(version_dir, attachment), attachment["format"],
+                                    annex=attachment["role"] == "annex")
             if not text.strip():
                 raise ExtractionError("문서에서 텍스트를 추출하지 못했습니다")
             record["parser_status"] = "complete"
             if attachment["role"] == "annex":
                 parsed, sections = split_annex(text, include_matching_title=True)
+                if page_text := getattr(text, "page_text", ""):
+                    parsed, old_sections = _existing_annex_text(parsed, normalize_punctuation(page_text))
+                    for section in sections:
+                        if not section.get("tables"):
+                            continue
+                        previous = next((item for item in old_sections if item["title"] == section["title"]), None)
+                        if previous is None:
+                            old_sections.append(section)
+                        else:
+                            previous["tables"] = section["tables"]
+                    sections = old_sections
+                placements = getattr(text, "tables", ())
+                if placements:
+                    attached = {table["index"] for entry in [*parsed, *sections] for table in entry.get("tables", ())}
+                    record["table_count"] = len(placements)
+                    record["unattached_tables"] = [
+                        item.table for item in placements if item.table["index"] not in attached
+                    ]
                 if not parsed:
                     raise ExtractionError("별지에서 유효한 기준 블록을 찾지 못했습니다")
                 for block in parsed:
@@ -497,7 +592,8 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
                     entries.append({"action": "annex", "class_no": "", "class_header": "",
                                     "title": section["title"], "body": section["body"],
                                     "attachment_ordinal": attachment["ordinal"], "attachment_sha256": attachment["sha256"],
-                                    "block_identity": f"__annex__{attachment['sha256']}__{number}"})
+                                    "block_identity": f"__annex__{attachment['sha256']}__{number}",
+                                    **({"tables": section["tables"]} if "tables" in section else {})})
             else:
                 identity = f"__{attachment['role']}__{attachment['sha256']}"
                 entries.append({"action": attachment["role"], "class_no": "", "class_header": "",

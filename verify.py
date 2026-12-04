@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Iterable
 
 from common import DATA, DB_PATH, RAW, has_credential_query
-from documents import normalize_punctuation
+from documents import normalize_punctuation, table_grid
 from ingest import RE_PUMMYEONG, norm_title
 
 NORMALIZED = DATA / "normalized"
@@ -105,6 +105,92 @@ def revision_title_errors(documents: Iterable[dict]) -> list[str]:
     return sorted(errors)
 
 
+def _walk_tables(tables: Iterable[dict]):
+    for table in tables:
+        yield table
+        if not table.get("fallback"):
+            for cell in table["cells"]:
+                yield from _walk_tables(cell.get("nested", ()))
+
+
+def table_errors(document: dict) -> list[str]:
+    errors = []
+    notice = document["version"]["발령번호"]
+    for attachment in document["attachments"]:
+        ordinal = attachment["ordinal"]
+        tables = [table for entry in document["entries"] if entry["attachment_ordinal"] == ordinal
+                  for table in entry.get("tables", ())]
+        unattached = attachment.get("unattached_tables", [])
+        for table in unattached:
+            errors.append(f"{notice}호 첨부 {ordinal}: 표 {table['index']}의 소속 항목을 찾지 못했습니다")
+        tables.extend(unattached)
+        ids = {table["index"] for table in tables}
+        if len(tables) != len(ids) or len(tables) != attachment.get("table_count", 0):
+            errors.append(f"{notice}호 첨부 {ordinal}: 원본 표 수와 정규화 표 수가 다릅니다")
+        for table in _walk_tables(tables):
+            where = f"{notice}호 첨부 {ordinal} 구역 {table['section']} 문단 {table['paragraph']} 표 {table['index']}"
+            if table.get("fallback"):
+                errors.append(f"{where}: 표 구조 복원 실패 ({table['fallback']})")
+                continue
+            _, grid_errors = table_grid(table)
+            errors.extend(f"{where}: {error}" for error in grid_errors)
+            if table["shape"] != "matrix":
+                continue
+            rows, columns = table["row_labels"], table["column_labels"]
+            if not all(rows) or not all(columns) or len(rows) != len(set(rows)) or len(columns) != len(set(columns)):
+                errors.append(f"{where}: 행 또는 열 라벨이 비어 있거나 중복되었습니다")
+            if set(rows) != set(columns):
+                errors.append(f"{where}: 행·열 라벨이 다릅니다 "
+                              f"(행에만 {sorted(set(rows) - set(columns))}, 열에만 {sorted(set(columns) - set(rows))})")
+            marks = {(pair["row_label"], pair["column_label"]): pair["mark"] for pair in table["pairs"]}
+            labels = set(rows) & set(columns)
+            for row, column in sorted({tuple(sorted(pair)) for pair in marks if set(pair) <= labels}):
+                left, right = marks.get((row, column), ""), marks.get((column, row), "")
+                if left != right:
+                    errors.append(f"{where}: 비대칭 2제 셀 {row} + {column} ({left or '공란'} / {right or '공란'})")
+    return errors
+
+
+def _matrix_signature(entry: dict) -> tuple:
+    return tuple(sorted(
+        (tuple(sorted(table["row_labels"])), tuple(sorted(table["column_labels"])),
+         tuple(sorted((pair["row_label"], pair["column_label"], pair["mark"]) for pair in table["pairs"])))
+        for table in _walk_tables(entry.get("tables", ())) if table.get("shape") == "matrix"
+    ))
+
+
+def _notice_lists_change(document: dict, entry: dict) -> bool:
+    title = re.sub(r"\s+", "", RE_PUMMYEONG.split(entry["title"])[0]).casefold()
+    if not title:
+        return False
+    for notice in document["entries"]:
+        if notice["action"] != "notice":
+            continue
+        text = re.sub(r"\s+", "", notice["body"]).casefold()
+        text = re.split(r"변경대비표|신구대비표|부칙", text, maxsplit=1)[0]
+        clauses = re.split(r"(신설|변경|개정|삭제)(?:하고|하며|한다|함)[.,]?", text)
+        if any(title in clause for clause, action in zip(clauses[::2], clauses[1::2])
+               if action in {"변경", "개정", "삭제"}):
+            return True
+    return False
+
+
+def revision_matrix_errors(documents: Iterable[dict]) -> list[str]:
+    revisions = defaultdict(list)
+    for document in documents:
+        for entry in document["entries"]:
+            if entry["class_no"]:
+                revisions[entry["block_identity"]].append((document, entry))
+    errors = []
+    for history in revisions.values():
+        history.sort(key=lambda item: (item[0]["version"]["시행일자"], item[0]["version"]["행정규칙일련번호"]))
+        for (earlier, previous), (later, current) in zip(history, history[1:]):
+            if _matrix_signature(previous) != _matrix_signature(current) and not _notice_lists_change(later, current):
+                errors.append(f"{earlier['version']['발령번호']}호 → {later['version']['발령번호']}호 "
+                              f"{current['title']}: 고시에 변경이 명시되지 않은 표의 라벨·표시가 달라졌습니다")
+    return errors
+
+
 def validate_mfds_items(items_dir: Path = MFDS_ITEMS) -> list[str]:
     errors: list[str] = []
     for path in sorted(items_dir.glob("*.json")) if items_dir.exists() else []:
@@ -187,6 +273,7 @@ def validate() -> list[str]:
             for entry in document["entries"]:
                 if source.get(entry["attachment_ordinal"]) != entry["attachment_sha256"]:
                     raise ValueError("항목의 출처 정보가 일치하지 않습니다")
+            errors.extend(table_errors(document))
             boundary_errors = entry_boundary_errors(document)
             if boundary_errors:
                 raise ValueError("; ".join(boundary_errors))
@@ -199,6 +286,7 @@ def validate() -> list[str]:
         errors.append(f"정규화 문서 범위가 일치하지 않습니다: 누락={missing} 추가={extra}")
 
     errors.extend(revision_title_errors(normalized.values()))
+    errors.extend(revision_matrix_errors(normalized.values()))
     errors.extend(validate_mfds_items())
 
     errors.extend(validate_database(normalized))

@@ -30,10 +30,6 @@ def _tables_payload(tables: list[dict[str, object]]) -> bytes:
     return json.dumps({"schemaVersion": "1.0", "tableCount": len(tables), "tables": tables}, ensure_ascii=False).encode("utf-8")
 
 
-def _structure_payload(preamble: list[str]) -> bytes:
-    return json.dumps({"schemaVersion": "1.0", "structure": {"preamble": preamble}}, ensure_ascii=False).encode("utf-8")
-
-
 def _table(*rows: list[tuple[bool, str]]) -> dict[str, object]:
     cells = [
         {"row": row, "col": column, "rowSpan": 1, "colSpan": 1, "isHeader": header, "text": text}
@@ -61,8 +57,6 @@ def test_rhwp_extracts_ordered_pages_for_hwp_and_hwpx(tmp_path: Path, monkeypatc
         calls.append(command)
         if command[1] == "export-tables":
             output = _tables_payload([])
-        elif command[1] == "export-structure":
-            output = _structure_payload([])
         else:
             output = _rhwp_payload([{"page": 1, "text": "first"}, {"page": 2, "text": "second"}])
         return subprocess.CompletedProcess(
@@ -73,13 +67,9 @@ def test_rhwp_extracts_ordered_pages_for_hwp_and_hwpx(tmp_path: Path, monkeypatc
     assert documents.extract_document(source, "hwp") == "first\nsecond"
     assert documents.extract_document(source, "hwpx") == "first\nsecond"
     assert calls == [
-        ["rhwp", "export-text", str(source), "--json", "--max-chars", "32000000"],
         ["rhwp", "export-tables", str(source), "--json"],
-        ["rhwp", "export-structure", str(source), "--json"],
         ["rhwp", "export-text", str(source), "--json", "--max-chars", "32000000"],
-        ["rhwp", "export-tables", str(source), "--json"],
-        ["rhwp", "export-structure", str(source), "--json"],
-    ]
+    ] * 2
 
 
 @pytest.mark.parametrize(
@@ -114,13 +104,18 @@ def test_rhwp_reconstructs_structured_tables_in_order(tmp_path: Path, monkeypatc
         _table([(True, "구 분")], [(False, "성분명(품명: 제품 3)")], [(False, "1. 셋째 조건")]),
     ]
 
+    for index, table in enumerate(tables):
+        table.update(index=index, section=0, paragraph=index * 3 + 2, control=0)
+    events = [
+        (None, "[신설]"), (None, "[219]"), ((0, 2, 0), ""),
+        (None, "[변경]"), (None, "[220]"), ((0, 5, 0), ""),
+        (None, "[221]"), ((0, 8, 0), ""),
+    ]
+    monkeypatch.setattr(documents, "_document_events", lambda _: events)
+    monkeypatch.setattr(documents, "_table_is_criterion", lambda _: True)
+
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
-        outputs = {
-            "export-text": _rhwp_payload([{"page": 1, "text": "wrong order"}]),
-            "export-tables": _tables_payload(tables),
-            "export-structure": _structure_payload(["[신설]", "[219]", "[변경]", "[220]", "[221]"]),
-        }
-        return subprocess.CompletedProcess(command, 0, outputs[command[1]], b"")
+        return subprocess.CompletedProcess(command, 0, _tables_payload(tables), b"")
 
     monkeypatch.setattr(documents.subprocess, "run", fake_run)
     blocks = ingest.split_blocks(documents.extract_document(source, "hwpx"))
@@ -363,9 +358,8 @@ def test_rhwp_reconstructs_comparison_table_without_preamble_headers() -> None:
         {"row": 2, "col": 3, "rowSpan": 1, "colSpan": 1, "isHeader": False, "text": "개정 본문"},
     ]
     table = {"rows": 3, "cols": 5, "cellCount": len(cells), "cells": cells}
-    tables = {"tableCount": 1, "tables": [table]}
-    structure = {"structure": {"preamble": ["변경대비표", "[별지 2]"]}}
-    text = documents._reconstruct_tables(tables, structure)
+    table.update(index=0, section=0, paragraph=2, control=0)
+    text = documents._reconstruct_tables([table], [(None, "변경대비표"), ((0, 2, 0), "")])
     assert text == "[변경]\n[232] 소화성궤양용제\n[232]\nTegoprazan(품명: 개정 제품 등)\n개정 본문"
 
 
@@ -432,7 +426,7 @@ def test_normalized_output_is_deterministic(tmp_path: Path, monkeypatch: pytest.
     }
     (raw / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(ingest, "NORMALIZED", tmp_path / "normalized")
-    monkeypatch.setattr(ingest, "extract_document", lambda _path, _format: "[142]\n성분명(품명: 제품)\n급여 기준")
+    monkeypatch.setattr(ingest, "extract_document", lambda _path, _format, **_: "[142]\n성분명(품명: 제품)\n급여 기준")
     first = ingest._parse_version(raw, ingest._validate_meta(raw / "meta.json"))
     contents = (tmp_path / "normalized" / "1.json").read_bytes()
     second = ingest._parse_version(raw, ingest._validate_meta(raw / "meta.json"))
