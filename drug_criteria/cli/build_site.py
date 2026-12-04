@@ -1,60 +1,41 @@
 import argparse
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 from drug_criteria.contracts.paths import BASE, DATA
-from drug_criteria.contracts.publication import PublicationRecords, SourceParagraphError
-from drug_criteria.infra.common import atomic_json, file_sha256, today_kst
+from drug_criteria.contracts.publication import (
+    HiraPublicationError, PublicationInputError, PublicationRecords, SourceParagraphError,
+)
+from drug_criteria.infra.common import atomic_json, file_sha256
 from drug_criteria.site.build import build_output
 from drug_criteria.site.inputs import load_site_inputs
 from drug_criteria.site.publish import publish_output
-from drug_criteria.storage.criteria_db import IngestedWrapsError, database_snapshot
+from drug_criteria.storage.criteria_db import IngestedWrapsError, database_snapshot, with_ingested_wraps
 from drug_criteria.storage.fingerprints import matches_ingest_run
 from drug_criteria.storage.normalized import load_normalized
-from drug_criteria.storage.publication import PUBLICATION_INPUTS, PublicationInputError, read_publication
 
 
 class FingerprintWriteError(RuntimeError):
     pass
 
 
-class HiraPublicationError(RuntimeError):
-    pass
+def prepare_publication(data_root: Path, documents: list[dict], *, paired: bool,
+                        include_hira: bool) -> PublicationRecords:
+    from drug_criteria.ingest.publication import with_source_wraps
+    from drug_criteria.l1.drug_evidence import baseline_documents
+    from drug_criteria.verify.hira_snapshot import select_baselines
 
-
-def prepare_publication(data_root: Path, documents: list[dict], snapshot: str | None,
-                        paired: bool, include_hira: bool) -> PublicationRecords:
-    from drug_criteria.verify.hira_snapshot import ingest_site_baselines
-    from drug_criteria.ingest.publication import prepare_publication_records
-
-    as_of = today_kst()
     try:
-        hira = ingest_site_baselines(documents, data_root, as_of=as_of, required=include_hira)
+        rows, excluded = select_baselines(documents, data_root, required=include_hira)
     except FileNotFoundError as error:
         raise HiraPublicationError(f"HIRA 검증에 필요한 파일이 없습니다. {error.filename}") from error
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise HiraPublicationError(f"HIRA 게시 입력을 검증할 수 없습니다. {error}") from error
 
-    try:
-        stored = read_publication(data_root, documents)
-    except PublicationInputError:
-        if not paired:
-            raise
-        stored = None
-
-    if stored is not None and snapshot is None and not (data_root / "criteria.db").exists():
-        if stored.hira_documents != hira:
-            raise PublicationInputError()
-        return replace(stored, hira_documents=hira, hira_as_of=as_of)
-
-    if stored is None and paired and (data_root / PUBLICATION_INPUTS).exists():
-        print("저장된 게시 입력을 확인할 수 없어 다시 조립합니다.", file=sys.stderr)
-
-    prepared = prepare_publication_records(data_root, documents, hira, as_of, snapshot if paired else None)
-    if paired and stored is not None and replace(stored, hira_as_of=as_of) != prepared:
-        print("저장된 게시 입력이 DB 또는 HIRA 검토 기록과 달라 다시 조립합니다.", file=sys.stderr)
-    return prepared
+    prepared = (with_ingested_wraps(documents, data_root / "criteria.db") if paired
+                else with_source_wraps(documents, data_root / "raw"))
+    return PublicationRecords(prepared, baseline_documents(rows, excluded),
+                              frozenset(row["popup_id"] for row, _ in excluded))
 
 
 def publish(data_root: Path, public: Path, *, include_hira: bool = False, replace_output: bool = True) -> None:
@@ -66,7 +47,10 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
         snapshot = database_snapshot(database)
         paired = snapshot is not None and matches_ingest_run(database, normalized, snapshot)
         documents = load_normalized(normalized)
-        publication = prepare_publication(data_root, documents, snapshot, paired, include_hira)
+        publication = prepare_publication(data_root, documents, paired=paired, include_hira=include_hira)
+        if paired and (snapshot != database_snapshot(database)
+                       or not matches_ingest_run(database, normalized, snapshot)):
+            raise IngestedWrapsError()
         inputs = load_site_inputs(data_root, publication=publication, include_hira=include_hira)
         counts = build_output(staged, inputs)
         stamp = None

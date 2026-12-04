@@ -1,7 +1,10 @@
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -11,7 +14,7 @@ from drug_criteria.cli import build_site
 from drug_criteria.cli.build_site import publish
 from drug_criteria.storage.normalized import load_normalized
 from drug_criteria.verify import hira_snapshot, runner as verify
-from drug_criteria.infra.common import atomic_json
+from drug_criteria.infra.common import atomic_json, file_sha256, today_kst
 from drug_criteria.cli.hira_drug import refresh_snapshot
 from drug_criteria.contracts.paths import DATA
 from drug_criteria.l1.drug_evidence import predecessor_links, successor_chain
@@ -19,7 +22,10 @@ from drug_criteria.parsing.hira_drug import popup_url
 from drug_criteria.sources.hira.cache import CLASS_REFERENCE_2017, PORTAL, cached_list_rows, cached_popup_history
 from drug_criteria.verify.hira_snapshot import ingest_site_baselines, select_baselines
 from drug_criteria.storage.hira_snapshot import MANIFEST, SNAPSHOT, digest
-from drug_criteria.storage.publication import PUBLICATION_INPUTS
+from drug_criteria.contracts.publication import HiraPublicationError, PublicationInputError
+from drug_criteria.site.inputs import load_site_inputs
+from drug_criteria.storage.criteria_db import with_ingested_wraps
+from drug_criteria.storage.fingerprints import normalized_set_sha256
 from drug_criteria.verify.hira_snapshot import membership_claims
 
 
@@ -639,95 +645,152 @@ def paired_hira_publication(hira_input, monkeypatch):
     return data, row
 
 
-def test_stored_inputs_build_matches_normal_publication_without_raw_cache_or_db(paired_hira_publication, tmp_path):
-    from pathlib import Path
-    import subprocess
+def publication_files(root):
+    return {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
+
+@pytest.fixture
+def legacy_publication(paired_hira_publication):
+    data, _ = paired_hira_publication
+    normalized = data / "normalized"
+    documents = load_normalized(normalized)
+    database = data / "criteria.db"
+    prepared = with_ingested_wraps(documents, database)
+    return {
+        "schema_version": 1,
+        "normalized_sha256": normalized_set_sha256(normalized, normalized.glob("*.json")),
+        "hira_inputs": {name: file_sha256(data / name) for name in (SNAPSHOT, MANIFEST)},
+        "hira_as_of": today_kst(),
+        "db_sha256": file_sha256(database),
+        "criterion_wraps": {
+            doc["version"]["행정규칙일련번호"]: [list(entry["criterion_wraps"].items())
+                                          for entry in doc["entries"]]
+            for doc in prepared
+        },
+        "hira_documents": ingest_site_baselines(documents, data),
+    }
+
+
+def test_supplied_inputs_render_without_raw_cache_or_db(paired_hira_publication, tmp_path):
     data, row = paired_hira_publication
     normal = tmp_path / "normal"
     publish(data, normal, include_hira=True)
+    assert not (data / "publication-inputs.json").exists()
+    documents = load_normalized(data / "normalized")
+    publication = build_site.prepare_publication(data, documents, paired=True, include_hira=True)
 
-    isolated = tmp_path / "isolated" / "data"
-    shutil.copytree(data / "normalized", isolated / "normalized")
-    for name in (SNAPSHOT, MANIFEST, PUBLICATION_INPUTS, "drug_class_names.json"):
+    isolated = tmp_path / "isolated"
+    isolated.mkdir()
+    for name in (SNAPSHOT, MANIFEST, "drug_class_names.json"):
         shutil.copyfile(data / name, isolated / name)
     assert not (isolated / "raw").exists()
     assert not (isolated / PORTAL).exists()
     assert not (isolated / "criteria.db").exists()
 
-    stored = isolated.parent / "public"
+    output = tmp_path / "rendered"
+    supplied = (publication.documents, publication.hira_documents, tuple(publication.hira_excluded_ids))
     subprocess.run([sys.executable, "-c", """
 import sys
+from ast import literal_eval
 from pathlib import Path
 
+from drug_criteria.contracts.publication import PublicationRecords
 from drug_criteria.site.build import build_output
 from drug_criteria.site.inputs import load_site_inputs
 
-data, public = map(Path, sys.argv[1:])
-build_output(public, load_site_inputs(data, include_hira=True))
+data, public = map(Path, sys.argv[1:3])
+documents, hira, excluded = literal_eval(sys.argv[3])
+records = PublicationRecords(documents, hira, frozenset(excluded))
+build_output(public, load_site_inputs(data, publication=records, include_hira=True))
 forbidden = ("parsing", "sources", "ingest", "l1", "verify")
 assert not any(name.split(".")[1] in forbidden
                for name in sys.modules if name.startswith("drug_criteria."))
 assert {"pypdf", "rhwp", "sqlite3"}.isdisjoint(sys.modules)
-""", str(isolated), str(stored)], cwd=Path(__file__).resolve().parents[1], check=True)
-    normal_files = {p.relative_to(normal): p.read_bytes() for p in normal.rglob("*") if p.is_file()}
-    stored_files = {p.relative_to(stored): p.read_bytes() for p in stored.rglob("*") if p.is_file()}
-    assert normal_files == stored_files
-    rows = json.loads(stored_files[Path("search-index.json")])
+""", str(isolated), str(output), repr(supplied)], cwd=Path(__file__).resolve().parents[1], check=True)
+    assert publication_files(normal) == publication_files(output)
+    rows = json.loads((output / "search-index.json").read_bytes())
     assert any("환자 군의 5%" in item["body"] for item in rows)
     assert any(item.get("hira_url") == row["popup_url"] for item in rows)
 
 
-@pytest.mark.parametrize("damage", [
-    "invalid-json", "missing-key", "short-wraps", "missing-hira", "short-hira-rehashed",
-    "changed-hira-identity", "changed-wrap-decision",
-])
-def test_cli_recovers_damaged_publication_from_paired_inputs(paired_hira_publication, tmp_path, capsys, damage):
+def test_rehashed_empty_hira_cache_cannot_remove_reviewed_documents(
+    paired_hira_publication, legacy_publication, tmp_path
+):
     data, row = paired_hira_publication
     shutil.rmtree(data / "raw")
     normal = tmp_path / "normal"
     publish(data, normal, include_hira=True)
-    capsys.readouterr()
-    path = data / PUBLICATION_INPUTS
-    payload = json.loads(path.read_bytes())
-    wraps = next(iter(payload["criterion_wraps"].values()))
-    if damage == "invalid-json":
-        path.write_text("{", encoding="utf-8")
-    elif damage == "missing-hira":
-        payload["hira_documents"] = []
-        atomic_json(path, payload)
-    else:
-        payload.pop("payload_sha256")
-        if damage == "missing-key":
-            del payload["hira_documents"]
-        elif damage == "short-wraps":
-            wraps.clear()
-        elif damage == "short-hira-rehashed":
-            payload["hira_documents"] = []
-        elif damage == "changed-hira-identity":
-            payload["hira_documents"][0]["entries"][0]["block_identity"] = "다른 기준"
-        else:
-            assert wraps == [[[1, " "]]]
-            wraps[0][0][1] = ""
-        atomic_json(path, {**payload, "payload_sha256": digest(payload)})
+    payload = {**legacy_publication, "schema_version": 2, "hira_documents": []}
+    atomic_json(data / "publication-inputs.json", {**payload, "payload_sha256": digest(payload)})
 
-    recovered = tmp_path / "recovered"
-    publish(data, recovered, include_hira=True)
-    assert "다시 조립합니다" in capsys.readouterr().err
-    expected = {path.relative_to(normal): path.read_bytes() for path in normal.rglob("*") if path.is_file()}
-    assert {path.relative_to(recovered): path.read_bytes() for path in recovered.rglob("*") if path.is_file()} == expected
-    rows = json.loads((recovered / "search-index.json").read_bytes())
-    assert [record["hira_url"] for record in rows if record.get("hira_url")] == [row["popup_url"]]
+    with pytest.raises(PublicationInputError, match="python ingest.py"):
+        load_site_inputs(data, include_hira=True)
+    publication = build_site.prepare_publication(
+        data, load_normalized(data / "normalized"), paired=True, include_hira=True
+    )
+    with pytest.raises(HiraPublicationError, match="스냅샷의 수록 목록과 다릅니다"):
+        load_site_inputs(data, publication=replace(publication, hira_documents=[]), include_hira=True)
+
+    output = tmp_path / "recovered"
+    publish(data, output, include_hira=True)
+    assert publication_files(output) == publication_files(normal)
+    rows = json.loads((output / "search-index.json").read_bytes())
+    assert [item["hira_url"] for item in rows if item.get("hira_url")] == [row["popup_url"]]
 
 
-def test_cli_rejects_damaged_publication_without_paired_database(paired_hira_publication, tmp_path):
+def test_rehashed_empty_joins_require_paired_database_or_verified_raw(
+    paired_hira_publication, legacy_publication, tmp_path, monkeypatch
+):
     data, _ = paired_hira_publication
+    normal = tmp_path / "normal"
+    publish(data, normal, include_hira=True)
+    wraps, = legacy_publication["criterion_wraps"].values()
+    assert wraps == [[(1, " ")]]
+    payload = {**legacy_publication, "schema_version": 2}
+    wraps[0].clear()
+    atomic_json(data / "publication-inputs.json", {**payload, "payload_sha256": digest(payload)})
     (data / "criteria.db").unlink()
-    (data / PUBLICATION_INPUTS).write_text("{", encoding="utf-8")
-    public = tmp_path / "public"
-    with pytest.raises(RuntimeError, match="게시 입력을 확인할 수 없습니다"):
-        publish(data, public, include_hira=True)
-    assert not public.exists()
+
+    raw_output = tmp_path / "from-raw"
+    publish(data, raw_output, include_hira=True)
+    assert publication_files(raw_output) == publication_files(normal)
+
+    shutil.rmtree(data / "raw")
+    output = tmp_path / "public"
+    monkeypatch.setattr(build_site, "DATA", data)
+    monkeypatch.setattr(sys, "argv", ["build_site", "--include-hira", "--output", str(output)])
+    with pytest.raises(SystemExit, match=r"첨부 문단을 확인할 수 없습니다.*python ingest.py"):
+        build_site.main()
+    with pytest.raises(PublicationInputError, match="python ingest.py"):
+        load_site_inputs(data, include_hira=True)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("cache", ["schema-1", "invalid-json", "unreadable", "mismatched", "missing"])
+@pytest.mark.parametrize("evidence", ["database", "raw"])
+def test_legacy_cache_does_not_block_publication_recovery(
+    paired_hira_publication, legacy_publication, tmp_path, cache, evidence
+):
+    data, _ = paired_hira_publication
+    normal = tmp_path / "normal"
+    publish(data, normal, include_hira=True)
+    path = data / "publication-inputs.json"
+    if cache == "schema-1":
+        atomic_json(path, legacy_publication)
+    elif cache == "invalid-json":
+        path.write_text("{", encoding="utf-8")
+    elif cache == "unreadable":
+        path.mkdir()
+    elif cache == "mismatched":
+        payload = {**legacy_publication, "schema_version": 2, "normalized_sha256": "stale"}
+        atomic_json(path, {**payload, "payload_sha256": digest(payload)})
+    if evidence == "database":
+        shutil.rmtree(data / "raw")
+    else:
+        (data / "criteria.db").unlink()
+    output = tmp_path / "recovered"
+    publish(data, output, include_hira=True)
+    assert publication_files(output) == publication_files(normal)
 
 
 def test_include_hira_checks_cache_after_ingest(paired_hira_publication, tmp_path, monkeypatch):
@@ -741,27 +804,3 @@ def test_include_hira_checks_cache_after_ingest(paired_hira_publication, tmp_pat
     with pytest.raises(SystemExit, match=r"HIRA 검증에 필요한 파일이 없습니다.*popup-20171201-0007-1\.html"):
         build_site.main()
     assert not public.exists()
-
-
-def test_stored_inputs_reject_stale_publication_records(hira_input):
-    from drug_criteria.site.inputs import load_site_inputs
-    from drug_criteria.storage.fingerprints import normalized_set_sha256
-    from drug_criteria.contracts.publication import PublicationRecords
-    from drug_criteria.storage.publication import write_publication
-
-    data, _, _, _ = hira_input
-    hira_documents = ingest_site_baselines([], data)
-    normalized = data / "normalized"
-    write_publication(data, normalized_set_sha256(normalized, ()),
-                      PublicationRecords([], hira_documents, "20261204", None))
-    assert load_site_inputs(data).hira_documents == hira_documents
-
-    normalized.mkdir()
-    atomic_json(normalized / "notice.json", {
-        "complete": True, "schema_version": 1,
-        "version": {"행정규칙일련번호": "notice", "시행일자": "20261204"},
-        "attachments": [], "entries": [],
-    })
-
-    with pytest.raises(RuntimeError, match="게시 입력을 확인할 수 없습니다"):
-        load_site_inputs(data)

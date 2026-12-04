@@ -19,9 +19,7 @@ from drug_criteria.contracts.criteria_constants import CRITERIA_SCHEMA_VERSION a
 from drug_criteria.contracts.criteria_constants import FTS_TABLE_SQL, MAX_BODY_CHARS, RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from drug_criteria.contracts.criterion_text import criterion_text, criterion_wraps
 from drug_criteria.storage.normalized import NORMALIZED
-from drug_criteria.ingest.publication import prepare_publication_records
 from drug_criteria.storage.fingerprints import normalized_set_sha256
-from drug_criteria.storage.publication import PUBLICATION_INPUTS, write_publication
 from drug_criteria.ingest.paragraphs import with_source_paragraphs
 from drug_criteria.sources.law.renditions import _attachment_path, _canonical, _fingerprint, select_renditions
 from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
@@ -289,9 +287,8 @@ def ingest(*, prepare_hira) -> None:
         run = DB_PATH.with_name("ingest-run.json")
         run.unlink(missing_ok=True)
 
-        (DATA / PUBLICATION_INPUTS).unlink(missing_ok=True)
         documents = parse_notices()
-        hira, as_of = prepare_hira(documents, DATA)
+        prepare_hira(documents, DATA)
         versions, entries = _rebuild_database(documents)
         files = (NORMALIZED / f"{document['version']['행정규칙일련번호']}.json" for document in documents)
         snapshot = {
@@ -299,8 +296,6 @@ def ingest(*, prepare_hira) -> None:
             "normalized_sha256": normalized_set_sha256(NORMALIZED, files),
         }
         print(f"버전={versions}개 항목={entries}개 → {DB_PATH}")
-        publication = prepare_publication_records(DATA, documents, hira, as_of, snapshot["db_sha256"])
-        write_publication(DATA, snapshot["normalized_sha256"], publication)
         atomic_json(run, snapshot)
     finally:
         os.close(parent_fd)

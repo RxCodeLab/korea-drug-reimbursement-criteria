@@ -51,7 +51,7 @@ ALLOWED_IMPORTS = {
     "cli.build_site": {
         "contracts.paths", "contracts.publication", "infra.common", "ingest.publication", "site.build",
         "site.inputs", "site.publish", "storage.criteria_db", "storage.fingerprints", "storage.normalized",
-        "storage.publication", "verify.hira_snapshot",
+        "l1.drug_evidence", "verify.hira_snapshot",
     },
     "cli.fetch_law": {"sources.law.drug"},
     "cli.fetch_mfds": {"infra.common", "sources.mfds.collector", "storage.mfds_state"},
@@ -80,9 +80,9 @@ ALLOWED_IMPORTS = {
     "infra.common": {"contracts.paths"},
     "ingest.drug": {
         "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization",
-        "infra.common", "ingest.paragraphs", "ingest.publication", "parsing.criteria_annex",
+        "infra.common", "ingest.paragraphs", "parsing.criteria_annex",
         "parsing.documents", "parsing.shared_qa", "sources.law.renditions", "storage.fingerprints",
-        "storage.normalized", "storage.publication", "storage.shared_qa",
+        "storage.normalized", "storage.shared_qa",
     },
     "ingest.outline_export": {
         "contracts.table_records", "contracts.table_text", "infra.common", "parsing.outline",
@@ -92,9 +92,9 @@ ALLOWED_IMPORTS = {
         "contracts.criterion_text", "contracts.publication", "parsing.documents", "sources.law.renditions",
     },
     "ingest.publication": {
-        "contracts.criterion_text", "contracts.publication", "ingest.paragraphs", "storage.criteria_db",
+        "contracts.criterion_text", "ingest.paragraphs",
     },
-    "l1.drug_evidence": {"contracts.text_normalization", "parsing.hira_drug"},
+    "l1.drug_evidence": {"contracts.publication", "contracts.text_normalization", "parsing.hira_drug"},
     "parsing.annex_boundaries": {
         "contracts.criteria_constants", "contracts.text_normalization", "parsing.annex_titles",
         "parsing.table_ownership", "parsing.table_placement",
@@ -137,8 +137,7 @@ ALLOWED_IMPORTS = {
     "site.data": {"contracts.criterion_text"},
     "site.home": {"contracts.criteria_constants", "search.names", "site.assets", "site.metadata", "site.urls"},
     "site.inputs": {
-        "contracts.criterion_text", "contracts.publication", "storage.class_names", "storage.hira_snapshot",
-        "storage.mfds_public", "storage.normalized", "storage.publication",
+        "contracts.publication", "storage.class_names", "storage.hira_snapshot", "storage.mfds_public",
     },
     "site.metadata": {"search.names", "site.assets", "site.urls"},
     "site.presentation.body": {
@@ -174,9 +173,6 @@ ALLOWED_IMPORTS = {
     "storage.mfds_public": {"infra.common"},
     "storage.mfds_state": {"infra.common"},
     "storage.normalized": {"contracts.criteria_constants", "contracts.paths"},
-    "storage.publication": {
-        "contracts.publication", "infra.common", "storage.fingerprints", "storage.hira_snapshot",
-    },
     "storage.shared_qa": {"infra.common"},
     "verify.db": {"contracts.criteria_constants"},
     "verify.hira_snapshot": {

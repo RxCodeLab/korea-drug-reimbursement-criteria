@@ -5,8 +5,7 @@ from drug_criteria.verify import hira_snapshot
 
 
 def prepare_hira(documents, data_root):
-    as_of = hira_snapshot.today_kst()
-    return hira_snapshot.ingest_site_baselines(documents, data_root, as_of=as_of), as_of
+    hira_snapshot.ingest_site_baselines(documents, data_root)
 
 
 def main() -> None:

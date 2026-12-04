@@ -1,11 +1,11 @@
 import hashlib
-import hashlib
 import re
 import sys
 from collections import defaultdict
 from difflib import SequenceMatcher
 from unicodedata import normalize
 
+from drug_criteria.contracts.publication import hira_document
 from drug_criteria.contracts.text_normalization import normalize_punctuation
 from drug_criteria.parsing.hira_drug import DATE, POPUP_ID, date_ok, title_head
 
@@ -283,32 +283,7 @@ def has_omitted_text(body):
     return False
 
 
-SOURCE_LABEL = "건강보험심사평가원 보험인정기준"
-
-
 def baseline_documents(rows, excluded):
     for row, reason in excluded:
         print(f"HIRA 기준 제외 [{row['popup_id']}] {row['title']} · {reason}")
-    result = []
-    for row in rows:
-        class_no = row["class_no"]
-        url = row["popup_url"]
-        sha256 = row["popup_sha256"]
-        revision = hashlib.sha256(f"{row['item_id']}|{row['effective']}|{row['text']}".encode()).hexdigest()[:16]
-        result.append({
-            "version": {
-                "행정규칙일련번호": f"hira-{revision}",
-                "시행일자": row["effective"],
-                "발령번호": row["notice_no"],
-                "발령일자": row["issued"],
-            },
-            "attachments": [{"ordinal": 1, "original_name": SOURCE_LABEL, "sha256": sha256,
-                             "hira_url": url}],
-            "entries": [{
-                "title": row["title"], "body": row["text"], "action": "기준",
-                "class_no": class_no, "class_header": f"[{class_no}]",
-                "block_identity": row["item_id"], "attachment_ordinal": 1,
-                "attachment_sha256": sha256, "hira_url": url,
-            }],
-        })
-    return result
+    return [hira_document(row) for row in rows]
