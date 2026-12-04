@@ -12,7 +12,7 @@
  "edi_code": "641602060",
  "atc_code": "A05AA02",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198900463",
- "history_fetched_at": "2026-08-28T13:23:42Z",
+ "history_fetched_at": "2026-12-04T12:21:45Z",
  "revisions": [
   {
    "revision_id": "198900463-3a18958c",
@@ -25,6 +25,16 @@
    "normalizer_version": 3
   },
   {
+   "revision_id": "198900463-8587e261",
+   "content_sha256": "8587e261d91e9e2ca1d87e9c4ad690159b18d14ac542f332a9c146dda14b6eef",
+   "ee_text": "1. 콜레스테롤 담석증: 성인 우르소데옥시콜산으로서 1회 200-250밀리그램 1일 3회 경구투여한다(복용한다). 2. 원발 쓸개관 간경화증: 성인 우르소데옥시콜산으로서 1회 200-300밀리그램 1일 3회 식사와 함께 경구투여한다(복용한다). 3. 만성C형 간염: 성인 우르소데옥시콜산으로서 1회 200밀리그램 1일 3회 경구투여한다(복용한다). 필요시 1회 300밀리그램 1일 3회로 증량(양을 늘림)할 수 있다.",
+   "ee_doc_id": "39",
+   "normalizer_version": 3,
+   "official_revision_date": "2023-01-09",
+   "first_observed_at": "2026-12-04T12:21:45Z",
+   "last_observed_at": "2026-12-04T12:21:45Z"
+  },
+  {
    "revision_id": "198900463-8d52b0fe",
    "content_sha256": "8d52b0fe5f5a90c9df349df159faee4f2706da999f7078375842ed4343d19fc3",
    "ee_text": "○담석증 ○원발 쓸개관 간경화증(Primary Biliary Cirrhosis: PBC) 의 간기능 개선 ○만성 C형 간염 환자의 간기능 개선",
@@ -33,5 +43,9 @@
    "first_observed_at": "2026-08-28T13:23:42Z",
    "last_observed_at": "2026-08-28T13:23:42Z"
   }
+ ],
+ "history_revision": [
+  "3a18958cac883616245f3d154fdf7c6d1d74d4f68a5443784dc6364acbf33be1",
+  "39"
  ]
 }

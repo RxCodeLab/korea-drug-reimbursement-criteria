@@ -12,7 +12,7 @@
  "edi_code": "640002001",
  "atc_code": "J01DD04",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199301526",
- "history_fetched_at": "2026-09-08T08:28:49Z",
+ "history_fetched_at": "2026-12-04T12:30:49Z",
  "revisions": [
   {
    "revision_id": "199301526-b4e90bbb",
@@ -33,5 +33,9 @@
    "first_observed_at": "2026-09-08T08:28:49Z",
    "last_observed_at": "2026-09-08T08:28:49Z"
   }
+ ],
+ "history_revision": [
+  "b4e90bbb01ae25ada7cb3f5c7df582fe38f0bddb20622b2f9f5690b76a856943",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199301526/EE"
  ]
 }

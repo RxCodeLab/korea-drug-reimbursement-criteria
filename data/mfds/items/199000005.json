@@ -12,7 +12,7 @@
  "edi_code": "",
  "atc_code": "A11JA",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199000005",
- "history_fetched_at": "2026-08-28T13:23:43Z",
+ "history_fetched_at": "2026-12-04T12:22:54Z",
  "revisions": [
   {
    "revision_id": "199000005-fb698d3d",
@@ -25,13 +25,18 @@
    "normalizer_version": 3
   },
   {
-   "revision_id": "199000005-180bb0dd",
-   "content_sha256": "180bb0dda05ff15b388fb4785e958769679e10cdfb2cbfd7532ec8992db4072f",
-   "ee_text": "- 육체피로, 임신ㆍ수유기, 병중ㆍ병후의 체력저하시, 노년기 - 이 약에 함유된 비타민 등의 효능ㆍ효과는 다음과 같다. O 말 초혈핼장애 및 갱년기시 다음증상의 완화 : 어깨ㆍ목결림, 수족저림, 수족냉증 o 다음 증상의 완화 : 신경통, 근육통, 관절통(요통, 견통 등) o 각기, 눈의 피로",
+   "revision_id": "199000005-8a64b82a",
+   "content_sha256": "8a64b82a622799f64ec811e2c74622468824a1b8b6851a2d7e8e842b4f91298d",
+   "ee_text": "다음 경우의 비타민 B1, B2, B6, C, E의 보급 - 육체피로, 임신ㆍ수유기, 병중ㆍ병후의 체력저하시, 노년기 - 이 약에 함유된 비타민 등의 효능ㆍ효과는 다음과 같다. O 말 초혈핼장애 및 갱년기시 다음증상의 완화 : 어깨ㆍ목결림, 수족저림, 수족냉증 o 다음 증상의 완화 : 신경통, 근육통, 관절통(요통, 견통 등) o 각기, 눈의 피로",
    "ee_doc_id": "12",
    "official_revision_date": "2017-09-23",
    "first_observed_at": "2026-08-28T13:23:43Z",
-   "last_observed_at": "2026-08-28T13:23:43Z"
+   "last_observed_at": "2026-08-28T13:23:43Z",
+   "normalizer_version": 3
   }
+ ],
+ "history_revision": [
+  "fb698d3dd164f8e6149d00e3662fbc389bffa41599d71a39791cace88dad155c",
+  "17"
  ]
 }

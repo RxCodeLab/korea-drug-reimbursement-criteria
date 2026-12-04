@@ -12,7 +12,7 @@
  "edi_code": "640001251",
  "atc_code": "B05BA03",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199101313",
- "history_fetched_at": "2026-08-28T13:23:43Z",
+ "history_fetched_at": "2026-12-04T12:25:54Z",
  "revisions": [
   {
    "revision_id": "199101313-1b6e3ce8",
@@ -24,13 +24,18 @@
    "normalizer_version": 3
   },
   {
-   "revision_id": "199101313-eb9e5391",
-   "content_sha256": "eb9e5391bd344d8bb0b2602be6398e4e4f0a491cd2247d904862b218caed0590",
-   "ee_text": "1.탈수증 특히 수분결핍시의 수분보급 2.주사제의 용해희석제 1.고칼륨혈증, 순환허탈, 저혈당시의 에너지 보급 2.심질환(G,I,K요법) 그 외 수분, 에너지 보급 3.약물.독물 중독",
+   "revision_id": "199101313-515e9fd1",
+   "content_sha256": "515e9fd15717abe353811ad1c25b967cf9a1f0a9c8f027fc4685ec48b56941dd",
+   "ee_text": "(5%) 1.탈수증 특히 수분결핍시의 수분보급 2.주사제의 용해희석제 (10%~70%) 1.고칼륨혈증, 순환허탈, 저혈당시의 에너지 보급 2.심질환(G,I,K요법) 그 외 수분, 에너지 보급 3.약물.독물 중독",
    "ee_doc_id": "10",
    "official_revision_date": "2017-09-23",
    "first_observed_at": "2026-08-28T13:23:43Z",
-   "last_observed_at": "2026-08-28T13:23:43Z"
+   "last_observed_at": "2026-08-28T13:23:43Z",
+   "normalizer_version": 3
   }
+ ],
+ "history_revision": [
+  "1b6e3ce8e5c9519ac7cfa5daa613916d8770cd06f6af1285af0c5caa233a3910",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199101313/EE"
  ]
 }

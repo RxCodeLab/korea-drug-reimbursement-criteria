@@ -12,7 +12,7 @@
  "edi_code": "653101191",
  "atc_code": "R05CB06",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199302020",
- "history_fetched_at": "2026-09-08T08:28:50Z",
+ "history_fetched_at": "2026-12-04T12:30:54Z",
  "revisions": [
   {
    "revision_id": "199302020-f6803172",
@@ -33,5 +33,9 @@
    "first_observed_at": "2026-09-08T08:28:50Z",
    "last_observed_at": "2026-09-08T08:28:50Z"
   }
+ ],
+ "history_revision": [
+  "f6803172fe5019744aecbcad7dcd1f6701b76330f5146201f6e866e83dd080cc",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199302020/EE"
  ]
 }

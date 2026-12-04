@@ -12,16 +12,18 @@
  "edi_code": "653801580",
  "atc_code": "M01AE01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198901915",
- "history_fetched_at": "2026-08-28T13:23:42Z",
+ "history_fetched_at": "2026-12-04T12:22:22Z",
  "revisions": [
   {
    "revision_id": "198901915-ecdec47b",
    "content_sha256": "ecdec47b10429c20d79a44dc2e5e81bbb31153ba32531f5f4a9d8f2238e6d800",
    "ee_text": "1. 주 효능 효과 류마티양 관절염, 연소성(어리거나 젊은 나이에 나타나는) 류마티양 관절염, 골관절염(퇴행성 관절질환), 감기로 인한 발열 및 동통(통증), 요(허리)통, 월경곤란증, 수술 후 동통(통증) 2. 다음 질환에도 사용할 수 있다. 강직성 척추염, 두통, 치통, 근육통, 신경통, 급성통풍, 건선(마른비늘증)성 관절염, 연조직 손상(염좌(삠), 좌상(타박상/멍)), 비관절 류마티스질환(건염(힘줄염), 건초염(힘줄윤활막염), 활액(윤활)낭염)",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198901915/EE",
+   "ee_doc_id": "12",
    "first_observed_at": "2026-08-28T13:23:42Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198901915/EE",
+   "official_revision_date": "2017-09-23"
   },
   {
    "revision_id": "198901915-837e5099",
@@ -32,5 +34,9 @@
    "first_observed_at": "2026-08-28T13:23:42Z",
    "last_observed_at": "2026-08-28T13:23:42Z"
   }
+ ],
+ "history_revision": [
+  "ecdec47b10429c20d79a44dc2e5e81bbb31153ba32531f5f4a9d8f2238e6d800",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198901915/EE"
  ]
 }

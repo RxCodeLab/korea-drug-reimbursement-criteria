@@ -12,7 +12,7 @@
  "edi_code": "652604581",
  "atc_code": "B03BA03",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198901883",
- "history_fetched_at": "2026-08-28T13:23:42Z",
+ "history_fetched_at": "2026-12-04T12:22:21Z",
  "revisions": [
   {
    "revision_id": "198901883-c99c9c98",
@@ -25,13 +25,18 @@
    "normalizer_version": 3
   },
   {
-   "revision_id": "198901883-8123cd6a",
-   "content_sha256": "8123cd6a526d52411ef9aaad3fcd6f04eaae3e3cd2aaf815c409a6d5d5e8938c",
-   "ee_text": "급성신경염, 다발성 신경염, 좌골신경통, 류마티양 경견완증후군, 척수근통, 견갑관절주위염, 위염, 암 및 외상에 의한 신경통, 대상포진 및 편두통에 의한 신경통",
+   "revision_id": "198901883-0ec87a54",
+   "content_sha256": "0ec87a5456bffec0c50c175a880e0b1178aff14bdcc5a1312885a7871b88c6a9",
+   "ee_text": "1. 다음 질환에도 사용할 수 있다. 급성신경염, 다발성 신경염, 좌골신경통, 류마티양 경견완증후군, 척수근통, 견갑관절주위염, 위염, 암 및 외상에 의한 신경통, 대상포진 및 편두통에 의한 신경통",
    "ee_doc_id": "11",
    "official_revision_date": "2017-09-23",
    "first_observed_at": "2026-08-28T13:23:42Z",
-   "last_observed_at": "2026-08-28T13:23:42Z"
+   "last_observed_at": "2026-08-28T13:23:42Z",
+   "normalizer_version": 3
   }
+ ],
+ "history_revision": [
+  "c99c9c98c0ae12bc21316481bfaad81ae79aa99f828e9de69dbaff4b3be58e39",
+  "13"
  ]
 }
