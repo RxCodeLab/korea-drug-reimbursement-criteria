@@ -37,3 +37,13 @@ test('completed document-only results open once per query and leave attachments 
   await settled();
   assert.equal(document.getElementById('sec-docs').open, true);
 });
+
+test('related documents stay closed when criteria results are present', async () => {
+  const { document } = page('?q=20260101', url =>
+    url === 'documents-index.json' || url === 'search-index.json' ? [criterion] : []);
+  await settled();
+  const docs = document.getElementById('sec-docs');
+  assert.ok(docs);
+  assert.ok(!docs.open);
+  assert.doesNotMatch(docs.className, /documents-only/);
+});
