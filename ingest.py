@@ -19,6 +19,7 @@ from criteria_constants import CRITERIA_SCHEMA_VERSION as _SCHEMA_VERSION
 from criteria_constants import FTS_TABLE_SQL, RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from criteria_source import NORMALIZED, _attachment_path, _canonical, _fingerprint, select_renditions
 from documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
+from shared_qa import apply_records, attachment_records, load_records
 from text_normalization import normalize_punctuation
 
 _REQUIRED_ROLES = {"annex", "notice"}
@@ -57,20 +58,26 @@ def _validate_meta(path: Path) -> dict[str, Any]:
     return meta
 
 
-def _prepare_version(version_dir: Path, meta: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+def _prepare_version(version_dir: Path, meta: dict[str, Any], qa_records=None) -> tuple[dict[str, Any], bool]:
+    if qa_records is None:
+        qa_records = load_records()
+    notice = meta["version"].get("발령번호")
+    confirmed = {item["ordinal"]: matches for item in meta["attachments"]
+                 if (matches := attachment_records(qa_records, notice, item))}
     fingerprint = _fingerprint(meta)
     output_path = NORMALIZED / f"{meta['version']['행정규칙일련번호']}.json"
     cached_attachments: dict[int, dict] = {}
     selected = None
     cached_entries: dict[int, list[dict]] = defaultdict(list)
-    if output_path.exists():
+    if not confirmed and output_path.exists():
         try:
             existing = json.loads(output_path.read_text(encoding="utf-8"))
             if (existing.get("complete") is True and existing.get("schema_version") == _SCHEMA_VERSION
                     and existing.get("input_fingerprint") == fingerprint
                     and existing.get("parser_version") == PARSER_VERSION
                     and isinstance(existing.get("attachments"), list)
-                    and isinstance(existing.get("entries"), list)):
+                    and isinstance(existing.get("entries"), list)
+                    and not any("shared_qa" in entry for entry in existing["entries"])):
                 if all(item.get("parser_status") in ("complete", "not_selected") for item in existing["attachments"]):
                     return existing, False
                 cached_attachments = {item["ordinal"]: item for item in existing["attachments"]
@@ -108,7 +115,9 @@ def _prepare_version(version_dir: Path, meta: dict[str, Any]) -> tuple[dict[str,
                 raise ExtractionError("문서에서 텍스트를 추출하지 못했습니다")
             record["parser_status"] = "complete"
             if attachment["role"] == "annex":
-                entries.extend(parse_annex_entries(text, attachment, record))
+                annex_entries = parse_annex_entries(text, attachment, record)
+                apply_records(annex_entries, confirmed.get(attachment["ordinal"], ()))
+                entries.extend(annex_entries)
             else:
                 identity = f"__{attachment['role']}__{attachment['sha256']}"
                 entries.append({"action": attachment["role"], "class_no": "", "class_header": "",
@@ -142,8 +151,8 @@ def _write_version(normalized: dict[str, Any]) -> None:
     os.replace(temp_name, output_path)
 
 
-def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
-    normalized, needs_write = _prepare_version(version_dir, meta)
+def _parse_version(version_dir: Path, meta: dict[str, Any], qa_records=None) -> dict[str, Any]:
+    normalized, needs_write = _prepare_version(version_dir, meta, qa_records)
     if needs_write:
         _write_version(normalized)
     return normalized
@@ -216,9 +225,10 @@ def _notice_metadata() -> tuple[list[tuple[Path, dict[str, Any]]], Exception | N
 
 
 def parse_notices(workers: int = 4) -> list[dict[str, Any]]:
+    qa_records = load_records()
     notices, metadata_error = _notice_metadata()
     if workers == 1:
-        documents = [_parse_version(version_dir, meta) for version_dir, meta in notices]
+        documents = [_parse_version(version_dir, meta, qa_records) for version_dir, meta in notices]
         if metadata_error is not None:
             raise metadata_error
         return documents
@@ -239,10 +249,10 @@ def parse_notices(workers: int = 4) -> list[dict[str, Any]]:
             if sequence in seen_sequences:
                 while pending:
                     consume_next()
-                documents.append(_parse_version(version_dir, meta))
+                documents.append(_parse_version(version_dir, meta, qa_records))
             else:
                 seen_sequences.add(sequence)
-                pending.append(pool.submit(_prepare_version, version_dir, meta))
+                pending.append(pool.submit(_prepare_version, version_dir, meta, qa_records))
                 if len(pending) == workers:
                     consume_next()
         while pending:

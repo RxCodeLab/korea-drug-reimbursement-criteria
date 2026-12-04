@@ -690,19 +690,21 @@ def _placements(tables, headings, parent_heading=""):
                 yield from _placements([child], headings, heading or parent_heading)
 
 
-def entry_views(body: str, title: str, tables: list[dict], headings) -> tuple[str, list[dict]]:
+def entry_views(body: str, title: str, tables: list[dict], headings, *, paths=None) -> tuple[str, list[dict]]:
     tables = deepcopy(tables)
     placed = []
+    paths = paths or {}
     for table, heading in _placements(tables, headings):
         table.pop("view", None)
         if table.get("grid_errors"):
             continue
+        override = paths.get(table["index"])
         span = _table_span(body, table)
         if span is None or any(span[0] < end and start < span[1] for start, end, *_ in placed):
-            table["view"] = {"heading": heading, "inline": False}
+            table["view"] = {"heading": override or heading, "inline": False}
             continue
         start, end = span
-        path = headings(body[:start]) or heading
+        path = override or headings(body[:start]) or heading
         placed.append((start, end, table, path))
 
     pieces = []

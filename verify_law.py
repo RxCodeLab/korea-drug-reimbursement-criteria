@@ -11,7 +11,8 @@ from class_names import resolve_class_headings
 from common import has_credential_query, is_official_https_url, validate_notice_dates
 from criteria_constants import CRITERIA_SCHEMA_VERSION, RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from criteria_source import _fingerprint, select_renditions
-from documents import PARSER_VERSION, extract_document
+from documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
+from shared_qa import apply_records, attachment_records, load_records, record_warnings
 from text_normalization import normalize_punctuation
 from verify_outline import outline_checks
 from verify_tables import _verify_table_attachment, table_errors, verify_attachment_cells, verify_line_cells
@@ -140,7 +141,10 @@ def _notice_list_errors(metas: dict[str, dict], data: Path) -> list[str]:
     return errors
 
 
-def _normalized_provenance(document: dict, meta: dict, version_dir: Path, *, extract=extract_document) -> None:
+def _normalized_provenance(document: dict, meta: dict, version_dir: Path, *, extract=extract_document,
+                           qa_records=None, qa_warnings=None) -> None:
+    if qa_records is None:
+        qa_records = load_records()
     if (document.get("schema_version") != CRITERIA_SCHEMA_VERSION or document.get("parser_version") != PARSER_VERSION
             or document.get("input_fingerprint") != _fingerprint(meta)):
         raise ValueError("정규화 문서의 출처 스키마, 파서 버전 또는 입력 지문이 일치하지 않습니다")
@@ -172,11 +176,17 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path, *, ext
                 or attachment["parser_status"] != "complete"):
             raise ValueError("항목의 출처 정보가 일치하지 않습니다")
         entries_by_attachment[ordinal].append(entry)
+    notice = meta["version"].get("발령번호")
     for ordinal, attachment in source.items():
         entries = entries_by_attachment[ordinal]
         record = parsed[ordinal]
-        if ordinal in selected_ordinals and attachment["role"] == "annex":
-            _verify_table_attachment(version_dir, attachment, record, entries, extract=extract)
+        is_annex = attachment["role"] == "annex"
+        matches = attachment_records(qa_records, notice, attachment)
+        if is_annex and ordinal in selected_ordinals:
+            _verify_table_attachment(version_dir, attachment, record, entries, extract=extract,
+                                     qa_records=matches, qa_warnings=qa_warnings, notice=notice)
+        elif any("shared_qa" in entry for entry in entries):
+            raise ValueError(f"별지 외 항목에 공통 질의응답 출처가 있습니다: 첨부 {ordinal}")
         elif (record.get("table_count", 0) or record.get("unattached_tables")
               or any(entry.get("tables") or "source_body" in entry for entry in entries)):
             raise ValueError(f"선택된 별지 외 첨부에 정규화된 표 항목이 있습니다: 첨부 {ordinal}")
@@ -185,6 +195,15 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path, *, ext
                 verify_attachment_cells(version_dir, attachment, record, entries, extract=extract)
         elif "cell_tables" in record:
             raise ValueError(f"파싱이 완료되지 않은 첨부에 표·셀 위치가 있습니다: 첨부 {ordinal}")
+        if is_annex and ordinal not in selected_ordinals and qa_warnings is not None:
+            try:
+                text = extract(version_dir / attachment["stored_name"], attachment["format"], annex=True)
+            except RhwpVersionError:
+                raise
+            except ExtractionError as exc:
+                text = ""
+                qa_warnings.append(f"{notice}호 첨부 {ordinal} ({attachment['stored_name']}): 질의응답을 확인할 수 없습니다 ({exc})")
+            qa_warnings.extend(record_warnings(text, matches, apply_records([], matches), notice, attachment))
         verify_line_cells(record, entries)
 
 
@@ -192,6 +211,10 @@ def validate_law(
     raw: Path, normalized_path: Path, data: Path, outline_warnings: list[str] | None, *,
     outline_infos: list[str] | None = None, check_outline=outline_checks, extract=extract_document,
 ) -> tuple[list[str], dict[str, dict]]:
+    try:
+        qa_records = load_records()
+    except ValueError as exc:
+        return [str(exc)], {}
     errors: list[str] = []
     metas: dict[str, dict] = {}
     source_dirs: dict[str, Path] = {}
@@ -239,7 +262,8 @@ def validate_law(
             if document["version"] != metas[sequence]["version"]:
                 raise ValueError("정규화 문서의 고시 정보가 원본 매니페스트와 다릅니다")
             _validate_normalized_links(document)
-            _normalized_provenance(document, metas[sequence], source_dirs[sequence], extract=extract)
+            _normalized_provenance(document, metas[sequence], source_dirs[sequence], extract=extract,
+                                   qa_records=qa_records, qa_warnings=outline_warnings)
             tree_errors, tree_warnings = check_outline(document, infos=outline_infos)
             errors.extend(f"{path}: {error}" for error in tree_errors)
             if outline_warnings is not None:

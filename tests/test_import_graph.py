@@ -42,12 +42,13 @@ ALLOWED_IMPORTS = {
     "fetch_mfds": {"common", "criteria_constants", "mfds_storage"},
     "hira_drug_site": {"common", "criteria_constants", "criteria_source", "text_normalization"},
     "ingest": {"common", "criteria_annex", "criteria_constants", "criteria_source", "documents", "hira_drug_site",
-               "text_normalization"},
+               "shared_qa", "text_normalization"},
     "mfds_match": set(),
     "mfds_storage": {"common"},
     "outline": {"tables"},
     "outline_export": {"common", "outline", "tables"},
     "search": {"common", "criteria_constants"},
+    "shared_qa": {"common", "outline", "tables"},
     "site_data": {"criteria_constants", "mfds_match"},
     "site_indexes": {"common", "site_data", "tables"},
     "site_pages": {"common", "criteria_constants", "site_data", "tables"},
@@ -57,10 +58,10 @@ ALLOWED_IMPORTS = {
                "verify_mfds", "verify_outline", "verify_tables"},
     "verify_db": {"criteria_constants"},
     "verify_law": {"class_names", "common", "criteria_constants", "criteria_source", "documents", "hira_drug_site",
-                   "text_normalization", "verify_outline", "verify_tables"},
+                   "shared_qa", "text_normalization", "verify_outline", "verify_tables"},
     "verify_mfds": {"common", "criteria_constants", "mfds_storage"},
     "verify_outline": {"outline"},
-    "verify_tables": {"criteria_annex", "criteria_constants", "documents", "tables"},
+    "verify_tables": {"criteria_annex", "criteria_constants", "documents", "shared_qa", "tables"},
 }
 
 

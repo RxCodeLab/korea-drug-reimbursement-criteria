@@ -237,7 +237,7 @@ def test_qa_tables_stay_with_the_source_answers(parsed_notice):
             owners[entry["title"].split()[0]] = qa_tables
             assert "2종류 이상의 스타틴" in entry["body"]
             assert "최소 연속 4주 이상의 최대내약용량" in entry["body"]
-    assert owners == {"Evolocumab": [5, 6, 7]}
+    assert owners == {"Alirocumab": [5, 6, 7], "Evolocumab": [5, 6, 7]}
     assert not verify.table_errors(notice)
 
 
@@ -574,9 +574,10 @@ def test_outline_accounts_for_every_source_table(tmp_path):
                              for node in walk_nodes(tree) if node["kind"] == "table" and node["text"].startswith("[표] "))
             for table, table_path in tables_with_paths(entry.get("tables", ())):
                 source_path = entry["attachment_ordinal"], entry["attachment_sha256"], json.dumps(table_path, sort_keys=True)
-                for row in table.get("source_rows", [None]):
-                    assert (*source_path, row) not in source_paths
-                    source_paths.add((*source_path, row))
+                if not table["view"].get("source_title"):
+                    for row in table.get("source_rows", [None]):
+                        assert (*source_path, row) not in source_paths
+                        source_paths.add((*source_path, row))
                 identity = key(entry["attachment_ordinal"], entry["attachment_sha256"], entry["block_identity"],
                                entry.get("row_ordinal", 1), table_path)
                 view = table["view"]
