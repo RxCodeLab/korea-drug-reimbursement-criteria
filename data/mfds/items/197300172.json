@@ -12,16 +12,18 @@
  "edi_code": "642200390",
  "atc_code": "N05AN01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=197300172",
- "history_fetched_at": "2026-08-27T13:43:26Z",
+ "history_fetched_at": "2026-12-04T09:13:36Z",
  "revisions": [
   {
    "revision_id": "197300172-54d79019",
    "content_sha256": "54d7901937c74723e1e3ef373c4d86e19c650b7acfd723b13ccafbd2c2f6ee64",
    "ee_text": "조증·조울증의 치료 및 예방적 유지치료",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197300172/EE",
+   "ee_doc_id": "14",
    "first_observed_at": "2026-08-27T13:43:26Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197300172/EE",
+   "official_revision_date": "2019-03-19"
   },
   {
    "revision_id": "197300172-cbd69f8b",
@@ -32,5 +34,9 @@
    "first_observed_at": "2026-08-27T13:43:26Z",
    "last_observed_at": "2026-08-27T13:43:26Z"
   }
+ ],
+ "history_revision": [
+  "54d7901937c74723e1e3ef373c4d86e19c650b7acfd723b13ccafbd2c2f6ee64",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197300172/EE"
  ]
 }

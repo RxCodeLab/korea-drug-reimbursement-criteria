@@ -12,7 +12,7 @@
  "edi_code": "",
  "atc_code": "A11DB",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198500050",
- "history_fetched_at": "2026-08-28T13:23:40Z",
+ "history_fetched_at": "2026-12-04T09:20:07Z",
  "revisions": [
   {
    "revision_id": "198500050-d63f60b8",
@@ -25,13 +25,18 @@
    "normalizer_version": 3
   },
   {
-   "revision_id": "198500050-6c7f8dc5",
-   "content_sha256": "6c7f8dc587c0215a0749ed6284615bd76972b92e0ba4932fbfd19c9b9b6ea2e2",
-   "ee_text": "신경통, 근육통, 관절통(요통, 어깨결림 등), 눈의 피로 육체피로, 임신·수유기, 병중·병후의 체력저하시",
+   "revision_id": "198500050-86aa40b1",
+   "content_sha256": "86aa40b1fde58670c75e3fec54abbe39a0381b1bf920d220f7729bb2cf16bdcf",
+   "ee_text": "1. 다음 증상의 완화 신경통, 근육통, 관절통(요통, 어깨결림 등), 눈의 피로 2. 다음 경우의 비타민 B1, B6, B12 보급 육체피로, 임신·수유기, 병중·병후의 체력저하시",
    "ee_doc_id": "19",
    "official_revision_date": "2017-09-23",
    "first_observed_at": "2026-08-28T13:23:40Z",
-   "last_observed_at": "2026-08-28T13:23:40Z"
+   "last_observed_at": "2026-08-28T13:23:40Z",
+   "normalizer_version": 3
   }
+ ],
+ "history_revision": [
+  "d63f60b8883a3a73d2dafc902b9ee4dc636ef11a527b084ce377e3da3593772a",
+  "30"
  ]
 }

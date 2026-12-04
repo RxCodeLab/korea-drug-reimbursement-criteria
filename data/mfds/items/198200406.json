@@ -12,25 +12,32 @@
  "edi_code": "647800961",
  "atc_code": "V03AB15",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198200406",
- "history_fetched_at": "2026-08-27T13:27:39Z",
+ "history_fetched_at": "2026-12-04T09:16:49Z",
  "revisions": [
   {
    "revision_id": "198200406-0e0b4982",
    "content_sha256": "0e0b4982506da48071878b572396c163a0b9d44cee2aeb420a516f9a457db449",
    "ee_text": "1. 천연·합성마약, 프로폭시펜, 메타돈 및 마약길항진통제(예 : 날부핀, 펜타조신, 부토르판올) 등의 아편류에 의한 호흡억제를 포함하는 마약 억제의 전체적 또는 부분적 역전 2. 급성마약 과량투여시 진단",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198200406/EE",
+   "ee_doc_id": "23",
    "first_observed_at": "2026-08-27T13:27:39Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198200406/EE",
+   "official_revision_date": "2023-11-04"
   },
   {
-   "revision_id": "198200406-8c76baa4",
-   "content_sha256": "8c76baa4e3028268bb7455b95a7d35db38a7570e6712484149d7c8461e732660",
-   "ee_text": "☆ 국내임상시험결과 추가제출",
+   "revision_id": "198200406-843a9f7a",
+   "content_sha256": "843a9f7a61cb82cbc57123bd4c420daf30e0d871d31774459e37c698da82d198",
+   "ee_text": "1. 천연·합성마약, 프로폭시펜, 메타돈 및 마약길항진통제(예 : 날부핀, 펜타조신, 부토르판올) 등의 아편류에 의한 호흡억제를 포함하는 마약 억제의 전체적 또는 부분적 역전 2. 급성마약 과량투여시 진단 ☆3. 뇌졸중, 뇌출혈로 인한 허혈성 뇌신경장애 ☆국내임상시험결과 추가제출",
    "ee_doc_id": "13",
    "official_revision_date": "2017-09-23",
    "first_observed_at": "2026-08-27T13:27:39Z",
-   "last_observed_at": "2026-08-27T13:27:39Z"
+   "last_observed_at": "2026-08-27T13:27:39Z",
+   "normalizer_version": 3
   }
+ ],
+ "history_revision": [
+  "0e0b4982506da48071878b572396c163a0b9d44cee2aeb420a516f9a457db449",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198200406/EE"
  ]
 }

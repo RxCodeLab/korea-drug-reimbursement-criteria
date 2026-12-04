@@ -12,25 +12,32 @@
  "edi_code": "643901621",
  "atc_code": "A03AA05",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198000169",
- "history_fetched_at": "2026-08-27T13:40:30Z",
+ "history_fetched_at": "2026-12-04T09:15:24Z",
  "revisions": [
   {
    "revision_id": "198000169-f1bcd30f",
    "content_sha256": "f1bcd30f2ac6eabd4383301bc184c886731b02c4c3def8376c1e895a7afe1f7b",
    "ee_text": "1. 주효능 효과 1) 식도역류 및 열공헤르니아, 위 십이지장염, 위 십이지장궤양에 있어서의 소화기능이상 (복통, 소화불량, 구역, 구토) 2) 과민성대장증후군 및 경련성 결장 3) 소아 질환 : 습관성 구토, 비감염성 장관통과장애 (변비, 설사)",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198000169/EE",
+   "ee_doc_id": "19",
    "first_observed_at": "2026-08-27T13:40:30Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198000169/EE",
+   "official_revision_date": "2020-09-30"
   },
   {
-   "revision_id": "198000169-4e611a22",
-   "content_sha256": "4e611a220ccb307d4e6afca3108eff796cae8f469a477c5f5176a2246dedf4e1",
-   "ee_text": "1) 식도역류 및 열공헤르니아 , 위 십이지장염, 위 십이지장궤양에 있어서의 소화기능이상 (복통, 소화불량, 구역, 구토) 2) 과민성대장증후군 및 경련성 결장 3) 소아 질환 : 습관성 구토, 비감염성 장관통과장애 (변비, 설사), 동요자극, 수면장애",
+   "revision_id": "198000169-1bd5123c",
+   "content_sha256": "1bd5123c3978468d53043c7ce8da307c422f4fb17433340c246ce186b8b7de07",
+   "ee_text": "1. 주효능 효과 1) 식도역류 및 열공헤르니아, 위 십이지장염, 위 십이지장궤양에 있어서의 소화기능이상 (복통, 소화불량, 구역, 구토) 2) 과민성대장증후군 및 경련성 결장 3) 소아 질환 : 습관성 구토, 비감염성 장관통과장애 (변비, 설사), 동요자극, 수면장애",
    "ee_doc_id": "14",
    "official_revision_date": "2017-09-23",
    "first_observed_at": "2026-08-27T13:40:30Z",
-   "last_observed_at": "2026-08-27T13:40:30Z"
+   "last_observed_at": "2026-08-27T13:40:30Z",
+   "normalizer_version": 3
   }
+ ],
+ "history_revision": [
+  "f1bcd30f2ac6eabd4383301bc184c886731b02c4c3def8376c1e895a7afe1f7b",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198000169/EE"
  ]
 }

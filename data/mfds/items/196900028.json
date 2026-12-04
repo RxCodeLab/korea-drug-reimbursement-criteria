@@ -12,7 +12,7 @@
  "edi_code": "645100733",
  "atc_code": "A11GA01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=196900028",
- "history_fetched_at": "2026-08-28T13:23:36Z",
+ "history_fetched_at": "2026-12-04T09:13:02Z",
  "revisions": [
   {
    "revision_id": "196900028-fcd6f6ef",
@@ -25,13 +25,18 @@
    "normalizer_version": 3
   },
   {
-   "revision_id": "196900028-86ed55a3",
-   "content_sha256": "86ed55a35743bf5ff989799019159b8fe9e2992bf83490d01fa02933a3ff674b",
-   "ee_text": "1) 모세관출혈(비출혈, 치육출혈, 혈뇨 등) 2) 약물투여(살리실산염, 아트로핀, 염화암모늄, 바르비탈산염 등) 3) 골절시의 골기질형성, 골성장애 4) 기미, 주근깨, 염증후의 색소침착 5) 광선과민성피부염 등",
+   "revision_id": "196900028-4ee0ff25",
+   "content_sha256": "4ee0ff25bdc8293d896d87b212ef3de355c4598a678875c857d4ddc7b7635610",
+   "ee_text": "급성 또는 경구투여가 어려운 경우의 1. 비타민 C 결핍증의 예방과 치료 : 괴혈병 등 2. 비타민 C의 요구량이 증가하는 경우 : 임부ㆍ수유부, 심한 육체노동 시 등 3. 다음 질환 중 비타민 C 결핍증 또는 대사장애에 관여되는 것으로 추정되는 경우 1) 모세관출혈(비출혈, 치육출혈, 혈뇨 등) 2) 약물투여(살리실산염, 아트로핀, 염화암모늄, 바르비탈산염 등) 3) 골절시의 골기질형성, 골성장애 4) 기미, 주근깨, 염증후의 색소침착 5) 광선과민성피부염 등",
    "ee_doc_id": "12",
    "official_revision_date": "2017-09-23",
    "first_observed_at": "2026-08-28T13:23:36Z",
-   "last_observed_at": "2026-08-28T13:23:36Z"
+   "last_observed_at": "2026-08-28T13:23:36Z",
+   "normalizer_version": 3
   }
+ ],
+ "history_revision": [
+  "fcd6f6efe3a452866388a22d88406f2447a3cc7c581c77067ed3f83fc11a61d1",
+  "19"
  ]
 }

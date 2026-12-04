@@ -12,7 +12,7 @@
  "edi_code": "",
  "atc_code": "A03AX13",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198701197",
- "history_fetched_at": "2026-08-28T13:23:41Z",
+ "history_fetched_at": "2026-12-04T09:22:48Z",
  "revisions": [
   {
    "revision_id": "198701197-a5a54b91",
@@ -25,13 +25,18 @@
    "normalizer_version": 3
   },
   {
-   "revision_id": "198701197-326b930f",
-   "content_sha256": "326b930f3eb57e36c2109d71a449ebab4aec59fc8b11601b6d980fb55d5d8b54",
-   "ee_text": "1) 위경 검사시의 장내기포 구제 2) 엑스선 촬영시 장내 기포 구제 1) 각종 소화기질환 및 위장관 수술후에 수반하는 복부팽만감, 고장, 공기연하증",
+   "revision_id": "198701197-a2419832",
+   "content_sha256": "a2419832981e43996605da5b079bb33473d25c725b789745cdbd8d1c453fdff3",
+   "ee_text": "1. 주효능효과 1) 위경 검사시의 장내기포 구제 2) 엑스선 촬영시 장내 기포 구제 2. 다음 질환에도 사용할 수 있다. 1) 각종 소화기질환 및 위장관 수술후에 수반하는 복부팽만감, 고장, 공기연하증",
    "ee_doc_id": "8",
    "official_revision_date": "2017-09-23",
    "first_observed_at": "2026-08-28T13:23:41Z",
-   "last_observed_at": "2026-08-28T13:23:41Z"
+   "last_observed_at": "2026-08-28T13:23:41Z",
+   "normalizer_version": 3
   }
+ ],
+ "history_revision": [
+  "a5a54b913e0b962466f11246613b228d68ac249d670bfd6e19ddc39c699a0ff6",
+  "16"
  ]
 }

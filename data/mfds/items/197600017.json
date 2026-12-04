@@ -12,7 +12,7 @@
  "edi_code": "",
  "atc_code": "R03DX",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=197600017",
- "history_fetched_at": "2026-09-08T08:26:23Z",
+ "history_fetched_at": "2026-12-04T09:14:16Z",
  "revisions": [
   {
    "revision_id": "197600017-fae4cc40",
@@ -34,5 +34,9 @@
    "first_observed_at": "2026-09-08T08:26:23Z",
    "last_observed_at": "2026-09-08T08:26:23Z"
   }
+ ],
+ "history_revision": [
+  "fae4cc401c3c1d8a1c9f6d7d4107e5ba23c99ca1eacc2d6eca1571d3eee966ec",
+  "6"
  ]
 }
