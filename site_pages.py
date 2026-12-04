@@ -13,7 +13,7 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 from common import BASE
 from criteria_constants import ACTION_LABELS, FORM_SUFFIX, ROLE_ORDER
 from site_data import HANGUL, TITLE_NAME_MAX, annex_page_path, iso_date, title_head
-from tables import body_views, cells_in_prose, human_view, walk_tables
+from tables import body_views, human_view, walk_tables
 
 
 ASSETS = BASE / "assets"
@@ -191,26 +191,9 @@ def table_html(view: dict, anchor: str) -> str:
     if grouped_matrix:
         layout = ' data-matrix'
     parts = [f'<div class="notice-table" id="{anchor}"{layout}>']
-    if view.get("also_in_prose"):
-        parts.append('<p class="table-overlap">본문에도 같은 서식이 있습니다.</p>')
-    if "text" in view:
-        list_label = "조합 목록으로 보기" if matrix else "텍스트로 보기"
-        heading, line_break, facts = view["text"].partition("\n")
-        heading = html_escape(heading).replace(chr(13), "&#13;")
-        facts = html_escape(facts).replace(chr(13), "&#13;")
-        parts.extend([
-            f'<details class="table-toggle"><summary><span class="table-to-list">{list_label}</span>'
-            '<span class="table-to-grid">표로 보기</span></summary>',
-            '<div class="table-copy-tools"><button type="button" class="table-copy" hidden>텍스트 복사</button>'
-            '<span role="status"></span></div>',
-            f'<pre class="notice-body table-facts"><strong>{heading}</strong>{line_break}{facts}</pre></details>',
-        ])
-    if grouped_matrix:
-        parts.append(f'<p class="table-pan" id="{anchor}-pan">↔ 옆으로 스크롤해 약제 비교</p>')
-    hint = f' aria-describedby="{anchor}-pan"' if grouped_matrix else ''
     style = f' style="--drug-columns:{columns - 2}"' if grouped_matrix else ''
     parts.extend([
-        f'<div class="table-scroll" tabindex="0" role="region" aria-labelledby="{anchor}-caption"{hint}>',
+        f'<div class="table-scroll" tabindex="0" role="region" aria-labelledby="{anchor}-caption">',
         f'<table{style}><caption id="{anchor}-caption"><span>{html_escape(view["caption"])}</span></caption>',
     ])
     if grouped_matrix:
@@ -258,8 +241,7 @@ def criterion_body_html(record: dict, hira: bool, revision_id: str) -> tuple[str
         else:
             number += 1
             html.append(table_html(part, f"{revision_id}-table-{number}"))
-    compact_prose = re.sub(r"\s+", "", "".join(part for part in sections if isinstance(part, str)))
-    original_tables = [{**human_view(table, record["title"]), "also_in_prose": cells_in_prose(table, compact_prose)}
+    original_tables = [human_view(table, record["title"])
                        for table in walk_tables(record["tables"]) if "view" in table and not table["view"]["inline"]]
     if original_tables:
         html.append('<details class="table-source"><summary>고시 원문 표</summary>')
@@ -335,10 +317,10 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         source_label = "보건복지부 고시 원문"
         source_prefix = ""
         if hira:
-            notice_url = html_escape(official_hira_url(record["hira_url"]))
+            notice_url = official_hira_url(record["hira_url"])
             source_label = "건강보험심사평가원 보험인정기준"
             source_prefix = "기준 본문 출처 · "
-        source = (f'<a href="{notice_url}" target="_blank" rel="noopener">{source_label}</a>'
+        source = (f'<a href="{html_escape(notice_url)}" target="_blank" rel="noopener">{source_label}</a>'
                   if notice_url else source_label)
         revision_id = f"revision-{number}"
         raw_body = record["body"]
@@ -356,7 +338,8 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         recent = (f'<span>최근 개정 {html_escape(iso_date(newest["effective_date"]))} 시행</span>'
                   if number == 1 and record is not newest else "")
         parts.append(
-            "<article>"
+            f'<article data-title="{html_escape(record["title"])}" data-date="{html_escape(date)}" '
+            f'data-notice="{html_escape(record["notice_number"])}" data-url="{html_escape(notice_url)}">'
             f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date">{html_escape(iso_date(date))} 시행</span> '
             f'<span class="revision-date">{notice_prefix}고시 제{html_escape(record["notice_number"])}호</span> '
             f'<span class="revision-badges">{badge}</span>{recent}</h2>'
@@ -372,8 +355,13 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         parts.append(f'<section class="siblings"><h2>같은 분류의 급여기준</h2><ul>{links}</ul></section>')
     parts.append("</main>\n<footer>" + FOOTER_LABEL_PLACEHOLDER + '<a href="'
                  + REPO_URL + '">데이터 수집·검증 과정 보기</a></footer>')
-    if any('class="table-copy"' in part for part in parts):
-        parts.append(f'<script>{(ASSETS / "table-copy.js").read_text(encoding="utf-8")}</script>')
+    if any('class="notice-table"' in part for part in parts):
+        parts.append(f'<script>{(ASSETS / "table-view.js").read_text(encoding="utf-8")}'
+                     'for(const article of document.querySelectorAll("article[data-title]")){'
+                     'const {title,date,notice,url}=article.dataset;'
+                     'for(const table of article.querySelectorAll(".notice-table"))'
+                     'NoticeTables.detail(table,{title,effective_date:date,notice_number:notice,url});'
+                     '}</script>')
     parts.append("</body></html>")
     return chr(10).join(parts)
 

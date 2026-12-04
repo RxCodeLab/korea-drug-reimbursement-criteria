@@ -2,7 +2,7 @@ const noticeHeading=/(?:^|(?<=[\r\n]))([ \t]{0,2}(?:[가나다라마바사아자
 const noticeLineBreak=/(?:\r\n|\r(?!\n)|\n)/;
 const sentenceEnd=/(?:[.!?。！？]|함|됨|임|있음|없음|한다|된다|있다|없다)[ \t]*$/;
 let tableId=0;
-function renderTable(caption,headers,rows){
+function renderTable(caption,headers,rows,identity){
   const section=el('div',undefined,'notice-table');
   const scroll=el('div',undefined,'table-scroll'),table=el('table');
   const id=`search-table-${++tableId}`;
@@ -18,10 +18,6 @@ function renderTable(caption,headers,rows){
   if(headers&&columns>2&&rows[0][0][2]===2&&rows.some(row=>row.some(cell=>cell[3]&16))){
     section.dataset.matrix='';
     table.style.setProperty('--drug-columns',columns-2);
-    const hint=el('p','↔ 옆으로 스크롤해 약제 비교','table-pan');
-    hint.id=id+'-pan';
-    scroll.setAttribute('aria-describedby',hint.id);
-    section.append(hint);
     const cols=el('colgroup');
     const drugs=el('col');
     drugs.span=columns-2;
@@ -62,6 +58,7 @@ function renderTable(caption,headers,rows){
   }
   scroll.append(table);
   section.append(scroll);
+  NoticeTables.enhance(section,scroll,title,id,identity,caption,headers,rows);
   return section;
 }
 function styledProse(text,hira,hasSections,style){
@@ -90,8 +87,9 @@ function noticeBody(record,style=true){
   const hasSections=style&&parts.reduce((count,part)=>count+(typeof part==='string'?[...part.matchAll(noticeHeading)].length:0),0)>=2;
   if(!record.table_views?.length)return {body:styledProse(parts[0],hira,hasSections,style),hasSections};
   const body=el('div',undefined,'notice-content');
+  const identity={...record,url:hira?officialHiraUrl(record.hira_url):noticeLink(record.sequence).href};
   for(const part of parts){
-    if(typeof part!=='string')body.append(renderTable(...part.slice(2)));
+    if(typeof part!=='string')body.append(renderTable(...part.slice(2),identity));
     else if(part)body.append(styledProse(part,hira,hasSections,style));
   }
   return {body,hasSections};
