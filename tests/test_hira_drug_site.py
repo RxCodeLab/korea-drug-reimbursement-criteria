@@ -6,25 +6,18 @@ from types import SimpleNamespace
 
 import pytest
 
+from drug_criteria.l1 import drug_evidence
 from drug_criteria.site import build as build_site
-from drug_criteria.sources.hira import drug_site as hira_drug_site
-from drug_criteria.verify import runner as verify
+from drug_criteria.verify import hira_snapshot, runner as verify
 from drug_criteria.infra.common import atomic_json
-from drug_criteria.sources.hira.drug_site import (
-    CLASS_REFERENCE_2017,
-    MANIFEST,
-    PORTAL,
-    SNAPSHOT,
-    cached_list_rows,
-    cached_popup_history,
-    digest,
-    ingest_site_baselines,
-    membership_claims,
-    popup_url,
-    predecessor_links,
-    select_baselines,
-    successor_chain,
-)
+from drug_criteria.cli.hira_drug import refresh_snapshot
+from drug_criteria.contracts.paths import DATA
+from drug_criteria.l1.drug_evidence import predecessor_links, successor_chain
+from drug_criteria.parsing.hira_drug import popup_url
+from drug_criteria.sources.hira.cache import CLASS_REFERENCE_2017, PORTAL, cached_list_rows, cached_popup_history
+from drug_criteria.sources.hira.drug_site import ingest_site_baselines, select_baselines
+from drug_criteria.storage.hira_snapshot import MANIFEST, SNAPSHOT, digest
+from drug_criteria.verify.hira_snapshot import membership_claims
 
 
 def write_list(raw, entries):
@@ -85,8 +78,8 @@ def hira_input(tmp_path, monkeypatch):
         atomic_json(data / SNAPSHOT, rows)
         atomic_json(data / MANIFEST, manifest)
         if review:
-            monkeypatch.setattr(hira_drug_site, "REVIEWED_AS_OF", manifest["as_of"])
-            monkeypatch.setattr(hira_drug_site, "REVIEWED_MEMBERSHIP", membership_claims(rows, manifest))
+            monkeypatch.setattr(hira_snapshot, "REVIEWED_AS_OF", manifest["as_of"])
+            monkeypatch.setattr(hira_snapshot, "REVIEWED_MEMBERSHIP", membership_claims(rows, manifest))
 
     save()
     return data, popup, row, save
@@ -171,12 +164,12 @@ def test_mohw_copy_distinguishes_quantities(hira_input, original, changed):
     entry = {"class_no": row["class_no"], "block_identity": row["item_id"], "body": row["text"]}
     documents = [{"version": version, "entries": [entry]}]
     assert select_baselines(documents, data)[0] == []
-    evidence = hira_drug_site.mohw_copy_evidence(version, entry)
+    evidence = drug_evidence.mohw_copy_evidence(version, entry)
     entry["body"] = f"급여 기준 수치 {changed}"
     assert select_baselines(documents, data) == ([row], [])
     excluded = [{"popup_id": row["popup_id"], "reason_code": "mohw_copy", "mohw_copy": evidence}]
     with pytest.raises(ValueError, match="동일 보건복지부 고시 근거"):
-        hira_drug_site.validate_mohw_copies(excluded, hira_drug_site.mohw_index(documents)[0])
+        hira_snapshot.validate_mohw_copies(excluded, drug_evidence.mohw_index(documents)[0])
 
 
 @pytest.mark.parametrize("hira_text,mohw_text", [
@@ -208,13 +201,13 @@ def test_same_notice_mohw_copy_allows_only_whitespace_differences(hira_input, hi
     entry = {"class_no": row["class_no"], "block_identity": row["item_id"], "body": mohw_text}
     documents = [{"version": version, "entries": [entry]}]
     assert select_baselines(documents, data) == ([row], [])
-    different = hira_drug_site.mohw_copy_evidence(version, entry)
+    different = drug_evidence.mohw_copy_evidence(version, entry)
     entry["body"] = hira_text
-    matching = hira_drug_site.mohw_copy_evidence(version, entry)
+    matching = drug_evidence.mohw_copy_evidence(version, entry)
     assert matching != different
     entry["body"] = "\r\n " + "\t\u00a0".join(hira_text.split()) + " \n"
     assert select_baselines(documents, data) == ([], [(row, f"동일 보건복지부 고시 {row['notice_no']}")])
-    assert hira_drug_site.mohw_copy_evidence(version, entry) == matching
+    assert drug_evidence.mohw_copy_evidence(version, entry) == matching
 
 
 @pytest.mark.parametrize("hira_text,mohw_text", [
@@ -233,7 +226,7 @@ def test_same_notice_mohw_copy_ignores_spacing_outside_numeric_boundaries(hira_i
     entry = {"class_no": row["class_no"], "block_identity": row["item_id"], "body": mohw_text}
     documents = [{"version": version, "entries": [entry]}]
     assert select_baselines(documents, data) == ([], [(row, f"동일 보건복지부 고시 {row['notice_no']}")])
-    assert hira_drug_site.mohw_copy_evidence(version, entry) == hira_drug_site.mohw_copy_evidence(
+    assert drug_evidence.mohw_copy_evidence(version, entry) == drug_evidence.mohw_copy_evidence(
         version, {**entry, "body": hira_text}
     )
 
@@ -266,13 +259,13 @@ def test_refresh_snapshot_works_without_external_audit_module(hira_input, monkey
                    "issued": row["issued"], "attachment_sha256": hashlib.sha256(payload).hexdigest()},
     }) + "\n", encoding="utf-8")
     if complete:
-        hira_drug_site.refresh_snapshot([], "20261203", data)
+        refresh_snapshot([], "20261203", data)
         (record,) = json.loads((data / SNAPSHOT).read_text(encoding="utf-8"))
         assert record["text"] == body
         assert json.loads((data / MANIFEST).read_text(encoding="utf-8"))["included_ids"] == [row["popup_id"]]
     else:
         with pytest.raises(ValueError, match="HIRA 팝업 원문·고시번호"):
-            hira_drug_site.refresh_snapshot([], "20261203", data)
+            refresh_snapshot([], "20261203", data)
 
 
 def test_predecessor_history_joins_amlodipine_atorvastatin_across_class_buckets():
@@ -371,23 +364,23 @@ def test_cache_free_gate_rejects_coordinated_source_claim_changes(hira_input):
 
 
 def test_reviewed_voretigene_copy_rejects_decimal_removal():
-    manifest = json.loads((hira_drug_site.DATA / MANIFEST).read_text(encoding="utf-8"))
+    manifest = json.loads((DATA / MANIFEST).read_text(encoding="utf-8"))
     item = next(item for item in manifest["excluded"] if item["popup_id"] == "20240201/0001/4")
     documents = build_site.load_normalized()
-    index = hira_drug_site.mohw_index(documents)[0]
-    hira_drug_site.validate_mohw_copies([item], index)
+    index = drug_evidence.mohw_index(documents)[0]
+    hira_snapshot.validate_mohw_copies([item], index)
     candidates = index[item["mohw_copy"]["item_id"]]
     entry = next(entry for version, entry in candidates if version["행정규칙일련번호"] == "2100000235970")
     assert "0.3이하" in entry["body"]
     entry["body"] = entry["body"].replace("0.3이하", "03이하", 1)
     with pytest.raises(ValueError, match="동일 보건복지부 고시 근거"):
-        hira_drug_site.validate_mohw_copies([item], index)
+        hira_snapshot.validate_mohw_copies([item], index)
 
 
 @pytest.mark.parametrize("change", ["missing", "body", "notice", "effective"])
 def test_cache_free_gate_rejects_missing_or_changed_mohw_steroid_copy(tmp_path, change):
     for filename in (SNAPSHOT, MANIFEST, "versions.json"):
-        shutil.copyfile(hira_drug_site.DATA / filename, tmp_path / filename)
+        shutil.copyfile(DATA / filename, tmp_path / filename)
     documents = build_site.load_normalized()
     assert verify.validate_hira_baselines(documents, tmp_path) == []
 

@@ -24,11 +24,10 @@ IMPLEMENTATION_ENTRIES = {
     "verify.runner",
     "storage.mfds_db",
     "sources.mfds.collector",
-    "sources.hira.drug_site",
 }
 PURE_MODULES = {
     "contracts.criteria_constants", "contracts.text_normalization", "parsing.outline",
-    "contracts.table_records", "parsing.annex_titles",
+    "contracts.table_records", "parsing.annex_titles", "parsing.hira_drug",
     "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement", "parsing.tables",
     "search.mfds_match", "site.data", "site.presentation.tables", "storage.table_text",
 }
@@ -38,7 +37,6 @@ RUN_MODULE_TARGETS = {
     "ingest": "drug_criteria.ingest.drug",
     "search": "drug_criteria.search.local",
     "drug_criteria.cli.build_site": "drug_criteria.site.build",
-    "drug_criteria.cli.hira_drug": "drug_criteria.sources.hira.drug_site",
 }
 PURE_STDLIB = {"__future__", "bisect", "collections", "collections.abc", "copy", "dataclasses", "hashlib", "re", "typing", "unicodedata", "xml.etree.ElementTree", "html", "html.parser", "datetime", "urllib.parse"}
 IO_MEMBERS = {
@@ -58,7 +56,11 @@ ALLOWED_IMPORTS = {
     "cli.build_site": {"site.build"},
     "cli.fetch_law": {"sources.law.drug"},
     "cli.fetch_mfds": {"sources.mfds.collector"},
-    "cli.hira_drug": {"sources.hira.drug_site"},
+    "cli.hira_drug": {
+        "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "l1.drug_evidence",
+        "parsing.hira_drug", "sources.hira.cache", "storage.criteria_source", "storage.hira_snapshot",
+        "verify.hira_snapshot",
+    },
     "cli.ingest": {"ingest.drug"},
     "cli.outline_export": {"storage.outline_export"},
     "cli.search": {"search.local"},
@@ -71,6 +73,7 @@ ALLOWED_IMPORTS = {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.criteria_annex",
         "parsing.documents", "parsing.shared_qa", "sources.hira.drug_site", "storage.criteria_source",
     },
+    "l1.drug_evidence": {"contracts.text_normalization", "parsing.hira_drug"},
     "parsing.annex_boundaries": {
         "contracts.criteria_constants", "contracts.text_normalization", "parsing.annex_titles",
         "parsing.table_ownership", "parsing.table_placement",
@@ -81,6 +84,7 @@ ALLOWED_IMPORTS = {
         "parsing.documents", "parsing.outline", "parsing.shared_qa", "parsing.tables",
     },
     "parsing.documents": {"contracts.text_normalization", "parsing.tables"},
+    "parsing.hira_drug": {"contracts.text_normalization"},
     "parsing.outline": {"parsing.tables"},
     "parsing.shared_qa": {"contracts.text_normalization", "infra.common", "parsing.outline", "parsing.tables"},
     "parsing.table_grid": {"contracts.table_records"},
@@ -102,19 +106,22 @@ ALLOWED_IMPORTS = {
     "site.data": {"contracts.criteria_constants", "search.mfds_match"},
     "site.pages": {"contracts.criteria_constants", "infra.common", "parsing.tables", "site.data"},
     "site.presentation.tables": {"contracts.table_records"},
-    "sources.hira.drug_site": {
-        "contracts.criteria_constants", "contracts.text_normalization", "infra.common",
-        "storage.criteria_source",
-    },
+    "sources.hira.cache": {"contracts.criteria_constants", "contracts.text_normalization", "parsing.hira_drug"},
+    "sources.hira.drug_site": {"verify.hira_snapshot"},
     "sources.law.drug": {"infra.common"},
     "sources.mfds.collector": {"contracts.criteria_constants", "infra.common", "storage.mfds"},
     "storage.class_names": {"infra.common"},
     "storage.criteria_source": {"infra.common"},
+    "storage.hira_snapshot": {"infra.common"},
     "storage.mfds": {"infra.common"},
     "storage.mfds_db": {"contracts.criteria_constants", "storage.mfds", "verify.mfds"},
     "storage.outline_export": {"infra.common", "parsing.outline", "parsing.tables"},
     "storage.table_text": {"contracts.table_records"},
     "verify.db": {"contracts.criteria_constants"},
+    "verify.hira_snapshot": {
+        "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "l1.drug_evidence",
+        "parsing.hira_drug", "sources.hira.cache", "storage.hira_snapshot",
+    },
     "verify.law": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.documents",
         "parsing.shared_qa", "sources.hira.drug_site", "storage.class_names", "storage.criteria_source",
@@ -148,7 +155,6 @@ LAYER_IMPORTS = {
 DEFERRED_CROSS_LAYER_IMPORTS = {
     ("storage.mfds_db", "verify.mfds"),
     ("sources.mfds.collector", "storage.mfds"),
-    ("sources.hira.drug_site", "storage.criteria_source"),
     ("parsing.shared_qa", "infra.common"),
     ("search.indexes", "infra.common"),
     ("search.indexes", "parsing.tables"),
@@ -168,6 +174,7 @@ DEFERRED_CROSS_LAYER_IMPORTS = {
 COMPATIBILITY_REEXPORTS = {
     ("parsing.tables", "site.presentation.tables"),
     ("parsing.tables", "storage.table_text"),
+    ("sources.hira.drug_site", "verify.hira_snapshot"),
 }
 
 
