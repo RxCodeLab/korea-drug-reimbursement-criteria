@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import sqlite3
 import tempfile
-from collections import defaultdict
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from common import DATA, DB_PATH, RAW, has_credential_query, supported_attachment_type, validate_notice_dates
+from common import (
+    DATA, DB_PATH, RAW, atomic_json, file_sha256, has_credential_query, normalized_set_sha256,
+    supported_attachment_type, validate_notice_dates,
+)
 from criteria_annex import _existing_annex_text, parse_annex_entries, split_annex, split_blocks
 from criteria_constants import CRITERIA_SCHEMA_VERSION as _SCHEMA_VERSION
 from criteria_constants import FTS_TABLE_SQL, RE_ANNEX_START, RE_PUMMYEONG, norm_title
@@ -29,6 +34,8 @@ def _validate_meta(path: Path) -> dict[str, Any]:
     version = meta.get("version")
     attachments = meta.get("attachments")
     required_version = {"행정규칙일련번호", "시행일자", "발령일자", "발령번호", "행정규칙명"}
+    if isinstance(version, dict) and "행정규칙일련번호" in version and not isinstance(version["행정규칙일련번호"], str):
+        raise RuntimeError(f"고시 일련번호는 문자열이어야 합니다: {path}")
     if not isinstance(version, dict) or not required_version <= version.keys() or not isinstance(attachments, list):
         raise RuntimeError(f"메타데이터가 표준 구조에 맞지 않습니다: {path}")
     try:
@@ -50,7 +57,7 @@ def _validate_meta(path: Path) -> dict[str, Any]:
     return meta
 
 
-def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
+def _prepare_version(version_dir: Path, meta: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     fingerprint = _fingerprint(meta)
     output_path = NORMALIZED / f"{meta['version']['행정규칙일련번호']}.json"
     cached_attachments: dict[int, dict] = {}
@@ -65,7 +72,7 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
                     and isinstance(existing.get("attachments"), list)
                     and isinstance(existing.get("entries"), list)):
                 if all(item.get("parser_status") in ("complete", "not_selected") for item in existing["attachments"]):
-                    return existing
+                    return existing, False
                 cached_attachments = {item["ordinal"]: item for item in existing["attachments"]
                                       if item.get("parser_status") == "complete"}
                 for entry in existing["entries"]:
@@ -122,12 +129,23 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
     normalized = {"schema_version": _SCHEMA_VERSION, "complete": True, "input_fingerprint": fingerprint,
                   "parser_version": PARSER_VERSION, "version": meta["version"],
                   "attachments": output_attachments, "entries": entries}
+    return normalized, True
+
+
+def _write_version(normalized: dict[str, Any]) -> None:
+    output_path = NORMALIZED / f"{normalized['version']['행정규칙일련번호']}.json"
     NORMALIZED.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("wb", dir=NORMALIZED, prefix=".normalized-",
                                      suffix=".tmp", delete=False) as tmp:
         tmp.write(_canonical(normalized) + b"\n")
         temp_name = tmp.name
     os.replace(temp_name, output_path)
+
+
+def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
+    normalized, needs_write = _prepare_version(version_dir, meta)
+    if needs_write:
+        _write_version(normalized)
     return normalized
 
 
@@ -185,17 +203,76 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
     return versions, entries
 
 
-def main() -> None:
-    from hira_drug_site import select_baselines
-
-    documents = []
+def _notice_metadata() -> tuple[list[tuple[Path, dict[str, Any]]], Exception | None]:
+    notices = []
     for version_dir in sorted(RAW.iterdir()):
         meta_path = version_dir / "meta.json"
-        if version_dir.is_dir() and meta_path.is_file():
-            documents.append(_parse_version(version_dir, _validate_meta(meta_path)))
-    select_baselines(documents, DATA)
-    versions, entries = _rebuild_database(documents)
-    print(f"버전={versions}개 항목={entries}개 → {DB_PATH}")
+        try:
+            if version_dir.is_dir() and meta_path.is_file():
+                notices.append((version_dir, _validate_meta(meta_path)))
+        except Exception as exc:
+            return notices, exc
+    return notices, None
+
+
+def parse_notices(workers: int = 4) -> list[dict[str, Any]]:
+    notices, metadata_error = _notice_metadata()
+    if workers == 1:
+        documents = [_parse_version(version_dir, meta) for version_dir, meta in notices]
+        if metadata_error is not None:
+            raise metadata_error
+        return documents
+
+    documents = []
+    seen_sequences = set()
+    pending = deque()
+
+    def consume_next() -> None:
+        normalized, needs_write = pending.popleft().result()
+        if needs_write:
+            _write_version(normalized)
+        documents.append(normalized)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for version_dir, meta in notices:
+            sequence = meta["version"]["행정규칙일련번호"]
+            if sequence in seen_sequences:
+                while pending:
+                    consume_next()
+                documents.append(_parse_version(version_dir, meta))
+            else:
+                seen_sequences.add(sequence)
+                pending.append(pool.submit(_prepare_version, version_dir, meta))
+                if len(pending) == workers:
+                    consume_next()
+        while pending:
+            consume_next()
+    if metadata_error is not None:
+        raise metadata_error
+    return documents
+
+
+def main() -> None:
+    parent_fd = os.open(DATA.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(parent_fd, fcntl.LOCK_EX)
+        run = DB_PATH.with_name("ingest-run.json")
+        run.unlink(missing_ok=True)
+
+        from hira_drug_site import select_baselines
+
+        documents = parse_notices()
+        select_baselines(documents, DATA)
+        versions, entries = _rebuild_database(documents)
+        files = (NORMALIZED / f"{document['version']['행정규칙일련번호']}.json" for document in documents)
+        snapshot = {
+            "db_sha256": file_sha256(DB_PATH),
+            "normalized_sha256": normalized_set_sha256(NORMALIZED, files),
+        }
+        print(f"버전={versions}개 항목={entries}개 → {DB_PATH}")
+        atomic_json(run, snapshot)
+    finally:
+        os.close(parent_fd)
 
 
 if __name__ == "__main__":

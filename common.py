@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -5,6 +6,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from html import unescape
 from pathlib import Path
@@ -78,13 +80,37 @@ def parse_changes_since(value: str) -> str:
 
 def atomic_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        "w", encoding="utf-8", dir=path.parent, prefix=".json-", suffix=".tmp", delete=False,
-    ) as tmp:
-        json.dump(value, tmp, ensure_ascii=False, indent=1)
-        tmp.write("\n")
-        temp_name = tmp.name
-    os.replace(temp_name, path)
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=path.parent, prefix=".json-", suffix=".tmp", delete=False,
+        ) as tmp:
+            temp_path = Path(tmp.name)
+            json.dump(value, tmp, ensure_ascii=False, indent=1)
+            tmp.write("\n")
+        os.replace(temp_path, path)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
+def file_sha256(path: Path) -> str:
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def normalized_set_sha256(directory: Path, files: Iterable[Path]) -> str:
+    manifest = [(path.relative_to(directory).as_posix(), file_sha256(path)) for path in sorted(files)]
+    return hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def matches_ingest_run(database: Path, normalized: Path, database_hash: str) -> bool:
+    try:
+        run = json.loads(database.with_name("ingest-run.json").read_text(encoding="utf-8"))
+        return (isinstance(run, dict) and run.get("db_sha256") == database_hash
+                and run.get("normalized_sha256") == normalized_set_sha256(normalized, normalized.glob("*.json")))
+    except (OSError, ValueError):
+        return False
 
 
 def require_oc() -> str:

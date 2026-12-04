@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -11,7 +12,7 @@ import criteria_source
 import site_indexes
 import site_pages
 from class_names import CLASS_NAMES_PATH, resolve_class_headings
-from common import BASE, DATA
+from common import BASE, DATA, DB_PATH, atomic_json, file_sha256, matches_ingest_run
 from criteria_source import NORMALIZED
 from site_data import (
     PRODUCT_STRIPPED, base_ingredient, brand_name, criteria_groups,
@@ -34,6 +35,10 @@ SITE_FILES = BASE / "site"
 MFDS_ITEMS = DATA / "mfds" / "items"
 COLLECTION_STATUS_PATH = DATA / "collection.json"
 PUBLIC = BASE / "public"
+
+
+class FingerprintWriteError(RuntimeError):
+    pass
 
 
 def load_normalized() -> list[dict]:
@@ -87,10 +92,9 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
     )
 
 
-def build_output(public: Path, include_hira: bool) -> tuple[int, int, int, int]:
+def build_output(public: Path, include_hira: bool, documents: list[dict]) -> tuple[int, int, int, int]:
     from hira_drug_site import ingest_site_baselines
 
-    documents = load_normalized()
     table_names = json.loads(CLASS_NAMES_PATH.read_text(encoding="utf-8"))["names"]
     class_headings = resolve_class_headings(documents, table_names)
     criteria_documents = documents + ingest_site_baselines(documents, NORMALIZED.parent, required=include_hira)
@@ -132,6 +136,13 @@ def recover_output() -> None:
         shutil.rmtree(backup.parent)
 
 
+def database_snapshot() -> str | None:
+    try:
+        return file_sha256(DB_PATH)
+    except OSError:
+        return None
+
+
 def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
     parent_fd = os.open(PUBLIC.parent, os.O_RDONLY)
     try:
@@ -143,21 +154,47 @@ def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
         staging = Path(tempfile.mkdtemp(prefix=f".{PUBLIC.name}-", dir=PUBLIC.parent))
         staged = staging / "site"
         previous = staging / "previous"
+        published = False
         try:
-            records, items, pages, named_pages = build_output(staged, include_hira)
+            snapshot = database_snapshot() if replace_output else None
+            paired = snapshot is not None and matches_ingest_run(DB_PATH, NORMALIZED, snapshot)
+            documents = load_normalized()
+            records, items, pages, named_pages = build_output(staged, include_hira, documents)
+            build = None
+            if paired and snapshot == database_snapshot() and matches_ingest_run(DB_PATH, NORMALIZED, snapshot):
+                build = {
+                    "db_sha256": snapshot,
+                    "index_sha256": {name: file_sha256(staged / name)
+                                     for name in ("search-index.json", "documents-index.json")},
+                }
+            fingerprint = DB_PATH.with_name("site-build.json")
             try:
                 if PUBLIC.exists():
                     PUBLIC.rename(previous)
                 staged.rename(PUBLIC)
+                try:
+                    if build is not None:
+                        atomic_json(fingerprint, build)
+                    elif replace_output:
+                        fingerprint.unlink(missing_ok=True)
+                except OSError as error:
+                    raise FingerprintWriteError(f"게시 색인 지문을 갱신하지 못했습니다. 경로는 {fingerprint}입니다.") from error
+                published = True
             except BaseException as error:
-                if previous.exists() and not PUBLIC.exists():
-                    try:
+                try:
+                    if not staged.exists():
+                        PUBLIC.rename(staged)
+                    if previous.exists():
                         previous.rename(PUBLIC)
-                    except BaseException as restore_error:
-                        raise RuntimeError(f"게시 실패: {error}. 백업 복원 실패: {restore_error}. 백업: {previous}") from error
+                except BaseException as restore_error:
+                    raise RuntimeError(f"게시 실패: {error}. 백업 복원 실패: {restore_error}. 백업: {previous}") from error
                 raise
+            if snapshot is not None and build is None:
+                print("경고: 정규화 문서와 검색 DB를 같은 수집 실행에서 생성했는지 확인할 수 없어 "
+                      "게시 색인 지문을 기록하지 않았습니다. `python ingest.py` 실행 후 `python build_site.py`를 실행하세요.",
+                      file=sys.stderr)
         finally:
-            if PUBLIC.is_dir() or not previous.exists():
+            if published or not previous.exists():
                 shutil.rmtree(staging)
     finally:
         os.close(parent_fd)
@@ -176,4 +213,7 @@ if __name__ == "__main__":
         if args.output.exists() or args.output.is_symlink():
             parser.error("--output은 새 디렉터리여야 합니다")
         PUBLIC = args.output
-    main(include_hira=args.include_hira, replace_output=args.output is None)
+    try:
+        main(include_hira=args.include_hira, replace_output=args.output is None)
+    except FingerprintWriteError as error:
+        raise SystemExit(str(error)) from None
