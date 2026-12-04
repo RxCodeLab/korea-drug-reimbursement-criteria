@@ -476,6 +476,7 @@ h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
 @media(max-width:600px){.bar{display:contents}.bar-input{position:sticky;top:0;z-index:1;background:var(--bg);padding:0 0 .1rem}}
 #result-counts a{text-decoration:underline}
 #status,.item-status{font-size:.875rem;line-height:1.5}#status>p,.item-status{margin:.25rem 0 0}
+#status a[href="#recovery-mfds"]{color:inherit}
 .search-failure{display:grid;justify-items:start;gap:.5rem;margin:1rem 0 0;font-size:1rem;line-height:1.5;color:var(--fg)}
 .search-failure h2{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0}
 #search-recovery .search-failure{padding:.75rem;background:var(--soft);border-radius:.25rem}
@@ -486,7 +487,8 @@ h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
 .intro{margin:.5rem 0 0}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:0}
 .retry{font:inherit;font-weight:600;color:var(--accent);background:var(--bg);border:1px solid var(--control-line);border-radius:.375rem;padding:.2rem .55rem;cursor:pointer}
 .examples button{font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:.3rem .9rem;cursor:pointer}
-#results>.block{margin:2rem 0 0;scroll-margin-top:7rem}
+#results>.block{margin:2rem 0 0}
+#results :is(.block,.criterion,.product,h2,h3,h4,summary,[tabindex]),#section-recovery .search-failure{scroll-margin-top:var(--search-scroll-margin)}
 .block>h2,.related>summary>h2{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0}.block>h2{margin-bottom:.5rem}
 .criterion,.mfds,.related{word-break:keep-all;overflow-wrap:anywhere}
 .criterion>h3,.product>summary h4{font-size:1.25rem;font-weight:700;line-height:1.35;margin:0}
@@ -504,12 +506,15 @@ h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
 .product .older>.rev+.rev,.notice>.rev+.rev{border-top:1px solid var(--line);padding-top:1rem;margin-top:1rem}
 #sec-mfds>h3{font-size:1.125rem;font-weight:600;line-height:1.4;margin:1.5rem 0 .5rem}
 .group-meta{margin:0}.group-source{display:inline-block}
+@media(width > 600px){.group-source::before{content:"· "}}
 .notice>details h4,.product .older h5{font-size:1rem;font-weight:600;line-height:1.5;margin:0}
 .product-info,.history-source{display:block;margin:.25rem 0 0;color:var(--muted);font-size:.875rem;font-weight:400;line-height:1.5}
 .product-status,.badge[data-kind="삭제"]{font-size:1rem;font-weight:600;line-height:1.5}
 .product-status{display:block;margin:.25rem 0 0}
 .product{--product-indent:1rem}.product>summary{padding-inline-start:var(--product-indent)}.product-content{margin:.5rem 0 0 var(--product-indent)}
 .group-members,.product .current,.product-content .older{margin-top:1rem}
+.product .current>.revision{display:block}
+.revision-date-end{white-space:nowrap}
 .group-members ul{margin:.25rem 0;padding-inline-start:1.2rem;color:var(--muted);font-size:.875rem;line-height:1.5}
 .ee{font-size:1rem;white-space:pre-line;word-break:keep-all;overflow-wrap:break-word;line-height:1.65;margin:.5rem 0 0;padding:.75rem;background:var(--soft);border-radius:.25rem}
 .product .older>p{margin:.25rem 0 0;font-size:.875rem;line-height:1.5}
@@ -523,6 +528,9 @@ details[open]>summary::before{transform:rotate(45deg)}
 .related>summary h2 span{white-space:nowrap}
 .related.documents-only>summary h2{font-size:1.25rem;font-weight:700;line-height:1.35}
 .related.documents-only>summary{color:var(--accent)}
+.related.documents-only[open]>summary,.related.documents-only[open]>summary .hide-body{color:var(--muted)}
+.related.documents-only[open]>summary h2{color:var(--fg)}
+.related.documents-only[open]>summary .hide-body{font-size:1rem;font-weight:600}
 .rev:not([open])>summary .hide-body,.rev[open]>summary .show-body,
 .related:not([open])>summary .hide-body,.related[open]>summary .show-body{display:none}
 .empty{margin:2rem 0;color:var(--fg)}.empty h2{font-size:1.25rem;font-weight:700;margin:0 0 .5rem}.empty p{font-size:1rem;margin:0 0 .5rem}
@@ -534,8 +542,9 @@ details[open]>summary::before{transform:rotate(45deg)}
 #catalog-stats{font-size:.875rem;line-height:1.5;margin:.25rem 0 0}#catalog-stats:empty{display:none}
 @media(prefers-color-scheme:dark){.examples button{border-color:var(--control-line)}}
 @media(max-width:600px){
-  #result-counts a{display:inline-flex;align-items:center;min-height:44px}
+  #result-counts a,#status a[href="#recovery-mfds"]{display:inline-flex;align-items:center;min-height:44px}
   .revision-source a,.group-source a,.search-failure a,.rev>a,.catalog li a,footer a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box}
+  .group-source{display:block}
   summary{min-height:44px;--summary-padding:.6rem;padding-block:var(--summary-padding)}
   .retry,.examples button,.more{min-height:44px}
   .product{--product-indent:16px}.product>summary::before{inset-inline-start:2px}
@@ -544,9 +553,9 @@ details[open]>summary::before{transform:rotate(45deg)}
 </style></head><body>
 <h1>약제 급여기준 변경 이력 검색</h1>
 <div class="bar"><div class="bar-input" role="search" aria-label="약제 급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"></div><p id="result-counts" class="meta" role="status"></p></div>
+<p class="scope">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다.</p>
 <p id="query-help">입력한 문구가 포함된 결과를 바로 표시합니다. 시행일은 YYYY-MM-DD로 입력하세요.</p>
 __INTRO__
-<p class="scope">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다.</p>
 <div id="search-recovery" aria-live="polite"></div>
 <main><div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
 <div id="results"></div><div id="section-recovery"></div></main>

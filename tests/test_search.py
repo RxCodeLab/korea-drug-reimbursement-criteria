@@ -1197,8 +1197,16 @@ def test_mobile_revision_source_and_summary_have_separate_touch_targets():
 def test_search_section_heading_uses_spacing_and_sibling_dividers():
     page = build_site.render_index_page([], "")
     assert re.search(r"\.block>h2,\.related>summary>h2\{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0\}", page)
-    assert "#results>.block{margin:2rem 0 0;" in page
+    assert "#results>.block{margin:2rem 0 0}" in page
     assert re.search(r"\.criterion\+\.criterion[^{}]+\{border-top:1px solid var\(--line\)", page)
+
+
+def test_search_scroll_margin_covers_nested_results_and_recovery():
+    page = build_site.render_index_page([], "")
+    selectors = re.search(r"^([^{}\n]+)\{scroll-margin-top:var\(--search-scroll-margin\)\}", page, re.M)
+    assert selectors
+    for target in (".block", ".criterion", ".product", "h4", "#section-recovery .search-failure"):
+        assert target in selectors[1]
 
 
 def test_home_examples_come_from_the_latest_revision():
@@ -1333,9 +1341,10 @@ process.stdout.write(JSON.stringify(process.argv.slice(1).map(officialHiraUrl)))
     assert [build_site.official_hira_url(url) for url in urls] == list(urls.values())
 
 
-def test_mobile_result_count_links_have_touch_height():
+def test_mobile_result_count_and_recovery_links_have_touch_height():
     page = build_site.render_index_page([], "")
-    assert re.search(r"@media\(max-width:600px\)\{[^@]*#result-counts a\{[^}]*min-height:44px", page)
+    assert re.search(r'@media\(max-width:600px\)\{[^@]*#result-counts a,#status a\[href="#recovery-mfds"\]'
+                     r'\{[^}]*min-height:44px', page)
 
 
 def test_mobile_sibling_criteria_separate_multiline_links():
