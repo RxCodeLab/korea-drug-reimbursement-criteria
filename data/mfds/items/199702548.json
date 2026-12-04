@@ -12,16 +12,18 @@
  "edi_code": "657502161",
  "atc_code": "N02AX02",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199702548",
- "history_fetched_at": "2026-08-28T13:23:48Z",
+ "history_fetched_at": "2026-12-04T22:00:42Z",
  "revisions": [
   {
    "revision_id": "199702548-e3b351c1",
    "content_sha256": "e3b351c13d0747254561d422b63716031ab5bfc7bcf340aa287a5db764c90874",
    "ee_text": "1. 다음 질환에 사용할 수 있다. 중증 및 중등도의 급만성 동통(각종 암 등), 진단 및 수술후 동통",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199702548/EE",
+   "ee_doc_id": "11",
    "first_observed_at": "2026-08-28T13:23:48Z",
    "last_observed_at": "2026-11-28T21:15:10Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199702548/EE",
+   "official_revision_date": "2017-09-23"
   },
   {
    "revision_id": "199702548-f9d2b3cc",
@@ -32,5 +34,9 @@
    "first_observed_at": "2026-08-28T13:23:48Z",
    "last_observed_at": "2026-08-28T13:23:48Z"
   }
+ ],
+ "history_revision": [
+  "e3b351c13d0747254561d422b63716031ab5bfc7bcf340aa287a5db764c90874",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199702548/EE"
  ]
 }

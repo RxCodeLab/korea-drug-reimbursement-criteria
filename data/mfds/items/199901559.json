@@ -12,7 +12,7 @@
  "edi_code": "",
  "atc_code": "A02AX",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199901559",
- "history_fetched_at": "2026-08-28T13:23:51Z",
+ "history_fetched_at": "2026-12-04T22:06:58Z",
  "revisions": [
   {
    "revision_id": "199901559-55ab0bbf",
@@ -33,5 +33,9 @@
    "first_observed_at": "2026-08-28T13:23:51Z",
    "last_observed_at": "2026-08-28T13:23:51Z"
   }
+ ],
+ "history_revision": [
+  "55ab0bbf6bbb1e1449107f896aa7c4a6d04e37e9fe7628bc5a7abaa69bd4cd9c",
+  "33"
  ]
 }

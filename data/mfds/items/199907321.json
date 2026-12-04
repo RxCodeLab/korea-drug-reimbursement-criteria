@@ -12,16 +12,18 @@
  "edi_code": "650000640",
  "atc_code": "J05AF05",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199907321",
- "history_fetched_at": "2026-08-27T13:37:51Z",
+ "history_fetched_at": "2026-12-04T22:09:42Z",
  "revisions": [
   {
    "revision_id": "199907321-0845651f",
    "content_sha256": "0845651fbea0e530f31109395dbfac3fd4fe39dfc32e005c2dbbec69a6fa7894",
    "ee_text": "HIV-1 감염 환자에서 다른 항레트로바이러스 제제와 병용투여",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199907321/EE",
+   "ee_doc_id": "19",
    "first_observed_at": "2026-08-27T13:37:51Z",
    "last_observed_at": "2026-11-28T21:15:10Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199907321/EE",
+   "official_revision_date": "2019-11-05"
   },
   {
    "revision_id": "199907321-7c24b63e",
@@ -32,5 +34,9 @@
    "first_observed_at": "2026-08-27T13:37:51Z",
    "last_observed_at": "2026-08-27T13:37:51Z"
   }
+ ],
+ "history_revision": [
+  "0845651fbea0e530f31109395dbfac3fd4fe39dfc32e005c2dbbec69a6fa7894",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199907321/EE"
  ]
 }

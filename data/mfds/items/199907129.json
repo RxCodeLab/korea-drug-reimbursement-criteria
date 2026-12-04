@@ -12,7 +12,7 @@
  "edi_code": "",
  "atc_code": "L01CX",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199907129",
- "history_fetched_at": "2026-09-08T08:33:19Z",
+ "history_fetched_at": "2026-12-04T22:09:39Z",
  "revisions": [
   {
    "revision_id": "199907129-e798e1ac",
@@ -34,5 +34,9 @@
    "first_observed_at": "2026-09-08T08:33:19Z",
    "last_observed_at": "2026-09-08T08:33:19Z"
   }
+ ],
+ "history_revision": [
+  "e798e1ac368b79162c50aa27f73b01f4a92a366f78a2125b4b323d0fa4f7f255",
+  "20"
  ]
 }
