@@ -3,13 +3,11 @@ from collections import Counter
 from pathlib import Path
 
 from drug_criteria.contracts.paths import DATA
-from drug_criteria.infra.common import today_kst
-from drug_criteria.infra.common import validate_credential_fields
 from drug_criteria.infra.checked_files import write_checked_json
-from drug_criteria.l1.drug_evidence import audit_current_references, collect_details, compare_current
+from drug_criteria.infra.common import today_kst, validate_credential_fields
+from drug_criteria.l1.drug_evidence import audit_current_references, collect_details, compare_current, mohw_index
 from drug_criteria.l1.mohw_drug import consolidate_notices, flag_reference_gaps, link_revisions
 from drug_criteria.parsing.hira_drug import date_ok, list_drugs
-from drug_criteria.storage.l1 import read_json
 from drug_criteria.sources.hira.drug_portal import (
     CachedPortal,
     PAGE_SIZE,
@@ -17,6 +15,22 @@ from drug_criteria.sources.hira.drug_portal import (
     collect_list,
     collect_notice_metadata,
 )
+from drug_criteria.storage.hira_snapshot import read_snapshot
+from drug_criteria.storage.l1 import read_json
+from drug_criteria.storage.normalized import load_normalized
+from drug_criteria.verify.hira_audit import validate_audit_sources
+from drug_criteria.verify.hira_snapshot import validate_reviewed_membership, validate_snapshot
+
+
+def check_snapshot(data, as_of):
+    if not (data / "items/mohw_drug.jsonl").is_file():
+        raise ValueError("대조할 약제 원장이 없습니다")
+    rows, manifest = read_snapshot(data, required=True)
+    notices = {row["행정규칙일련번호"]: row for row in read_json(data / "versions.json")}
+    index = mohw_index(load_normalized(data / "normalized"))
+    validate_snapshot(rows, manifest, notices, as_of, index)
+    validate_reviewed_membership(rows, manifest)
+    validate_audit_sources(rows, manifest, data, notices, index)
 
 
 def main():
@@ -28,10 +42,19 @@ def main():
     parser.add_argument("--data-dir", type=Path, default=DATA, help="연혁과 정규화 입력 경로")
     parser.add_argument("--portal-dir", type=Path, default=PORTAL, help="HIRA 약제 캐시 경로")
     parser.add_argument("--output", type=Path, help="감사 결과 경로 (기본값은 --inventory 경로)")
+    parser.add_argument("--check-snapshot", action="store_true",
+                        help="데이터 경로의 승인 스냅샷을 로컬 약제 원장 및 감사 자료와 대조합니다")
     parser.add_argument("--offline", action="store_true", help="캐시에서만 읽습니다")
     args = parser.parse_args()
     if not date_ok(args.as_of):
         parser.error("감사 기준일을 확인하세요.")
+    if args.check_snapshot:
+        try:
+            check_snapshot(args.data_dir, args.as_of)
+        except (ValueError, OSError, KeyError) as exc:
+            parser.exit(1, f"HIRA 스냅샷 감사 실패 ({exc})\n")
+        print("HIRA 스냅샷과 약제 감사 자료 대조 완료")
+        return
     notice_cache = args.portal_dir / "law_notice_dates.json"
     if args.fetch_notice_dates and not notice_cache.exists():
         if args.offline:

@@ -15,18 +15,26 @@ from drug_criteria.cli.build_site import publish
 from drug_criteria.storage.normalized import load_normalized
 from drug_criteria.verify import hira_snapshot, runner as verify
 from drug_criteria.infra.common import atomic_json, file_sha256, today_kst
+from drug_criteria.cli.audit_hira_drug import main as audit_hira_drug, check_snapshot
+from drug_criteria.cli.ingest import prepare_hira
 from drug_criteria.cli.hira_drug import refresh_snapshot
 from drug_criteria.contracts.paths import DATA
 from drug_criteria.l1.drug_evidence import predecessor_links, successor_chain
 from drug_criteria.parsing.hira_drug import popup_url
 from drug_criteria.sources.hira.cache import CLASS_REFERENCE_2017, PORTAL, cached_list_rows, cached_popup_history
 from drug_criteria.verify.hira_snapshot import ingest_site_baselines, select_baselines
-from drug_criteria.storage.hira_snapshot import MANIFEST, SNAPSHOT, digest
+from drug_criteria.storage.hira_snapshot import MANIFEST, SNAPSHOT, digest, read_snapshot
 from drug_criteria.contracts.publication import HiraPublicationError, PublicationInputError
 from drug_criteria.site.inputs import load_site_inputs
 from drug_criteria.storage.criteria_db import with_ingested_wraps
 from drug_criteria.storage.fingerprints import normalized_set_sha256
+from drug_criteria.verify.hira_audit import validate_audit_sources
 from drug_criteria.verify.hira_snapshot import membership_claims
+
+
+def check_cached_sources(data):
+    rows, manifest = read_snapshot(data, required=True)
+    validate_audit_sources(rows, manifest, data, {}, drug_evidence.mohw_index([]))
 
 
 def write_list(raw, entries):
@@ -323,12 +331,13 @@ def test_cached_history_retires_predecessor_through_deleted_successor(hira_input
     save([keeper], [previous])
     assert verify.validate_hira_baselines([], data) == []
     save([keeper, row], [], review=False)
-    assert "팝업 후속 고시 이력" in verify.validate_hira_baselines([], data)[0]
+    with pytest.raises(ValueError, match="팝업 후속 고시 이력"):
+        check_cached_sources(data)
     shutil.rmtree(popup.parent)
     assert "검토 기록" in verify.validate_hira_baselines([], data)[0]
 
 
-def test_gate_rejects_eligible_candidate_moved_to_typed_exclusions(hira_input):
+def test_audit_rejects_eligible_candidate_moved_to_typed_exclusions(hira_input):
     data, popup, row, save = hira_input
     keeper = write_other_criterion(popup, row, "20171201/0007/2")
     write_list(popup.parent, [(item["popup_id"], f"[114] {item['title']}", item["notice_no"])
@@ -348,17 +357,43 @@ def test_gate_rejects_eligible_candidate_moved_to_typed_exclusions(hira_input):
     save([keeper, row], [])
     assert verify.validate_hira_baselines([], data) == []
     save([keeper], [], review=False)
-    assert "후보 목록이 약제 원장" in verify.validate_hira_baselines([], data)[0]
+    with pytest.raises(ValueError, match="후보 목록이 약제 원장"):
+        check_cached_sources(data)
     exclusion = {key: row[key] for key in ("popup_id", "item_id", "notice_no")}
     exclusion.update(reason_code="unknown_effective", reason="시행일 미확인")
     save([keeper], [exclusion], review=False)
-    assert "시행일 근거가 감사 인벤토리" in verify.validate_hira_baselines([], data)[0]
+    with pytest.raises(ValueError, match="시행일 근거가 감사 인벤토리"):
+        check_cached_sources(data)
     exclusion.update(reason_code="incomplete_text", reason="전문 미확인")
     save([keeper], [exclusion], review=False)
-    assert "제외 사유가 약제 원장" in verify.validate_hira_baselines([], data)[0]
+    with pytest.raises(ValueError, match="제외 사유가 약제 원장"):
+        check_cached_sources(data)
     shutil.rmtree(data / PORTAL)
     shutil.rmtree(ledger_path.parent)
     assert "검토 기록" in verify.validate_hira_baselines([], data)[0]
+
+
+def test_publish_ignores_research_ledger_that_fails_explicit_audit(hira_input, monkeypatch, capsys):
+    data, popup, row, _ = hira_input
+    (data / "versions.json").write_text("[]")
+    expected = build_site.prepare_publication(data, [], paired=False, include_hira=True)
+    assert expected.hira_documents
+    assert verify.validate_hira_baselines([], data, required=True) == []
+    ledger = data / "items/mohw_drug.jsonl"
+    ledger.parent.mkdir()
+    ledger.write_text(json.dumps({"source": {"publisher": "MOHW"}}) + "\n")
+    assert build_site.prepare_publication(data, [], paired=False, include_hira=True) == expected
+    assert verify.validate_hira_baselines([], data, required=True) == []
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "argv", ["audit_hira_drug", "--check-snapshot", "--data-dir", str(data)])
+        with pytest.raises(SystemExit) as failure:
+            audit_hira_drug()
+        assert failure.value.code == 1
+        assert "후보 목록이 약제 원장" in capsys.readouterr().err
+    popup.write_bytes(popup.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="팝업 SHA-256"):
+        check_snapshot(data, "20261204")
+    assert build_site.prepare_publication(data, [], paired=False, include_hira=True) == expected
 
 
 def test_cache_free_gate_rejects_coordinated_source_claim_changes(hira_input):
@@ -495,7 +530,8 @@ def test_cached_sources_reject_coordinated_snapshot_edits(hira_input, field, dia
     reference = {key: row[key] for key in ("notice_no", "effective")}
     row["date_evidence"].update(reference=reference, sha256=digest(reference))
     save()
-    assert diagnostic in verify.validate_hira_baselines([], data)[0]
+    with pytest.raises(ValueError, match=diagnostic):
+        check_cached_sources(data)
 
 
 @pytest.mark.parametrize("damage", ["missing_snapshot", "missing_manifest", "both_missing", "empty", "truncated"])
@@ -522,15 +558,13 @@ def test_hira_publication_requires_complete_snapshot(hira_input, damage):
 
 
 @pytest.mark.parametrize("corruption,diagnostic", [
-    ("cached_html", "SHA-256"), ("url", "인증정보"), ("embedded_url", "인증정보"),
+    ("url", "인증정보"), ("embedded_url", "인증정보"),
     ("notice", "시행일"), ("date", "시행일"), ("end", "시행일"), ("identity", "식별자"),
     ("body", "원문·근거"),
 ])
 def test_gate_rejects_corrupt_hira_snapshot(hira_input, corruption, diagnostic):
     data, popup, row, save = hira_input
-    if corruption == "cached_html":
-        popup.write_bytes(popup.read_bytes() + b"\n")
-    elif corruption == "url":
+    if corruption == "url":
         row["popup_url"] += "&%61pi_key=example"
     elif corruption == "embedded_url":
         row["text"] += "\nhttps://example.com/details?%61pi_key=example"
@@ -597,19 +631,20 @@ def test_cached_handbook_binds_citation_page_digest_and_inferred_class(hira_inpu
         reference[field] = value
         row["date_evidence"]["sha256"] = digest(reference)
         save()
-        assert "PDF 인용 또는 SHA-256" in verify.validate_hira_baselines([], data)[0]
+        with pytest.raises(ValueError, match="PDF 인용 또는 SHA-256"):
+            check_cached_sources(data)
         reference[field] = original
     row["date_evidence"]["sha256"] = digest(reference)
     row.update(class_no="999", item_id="[999]celecoxib경구제")
     save()
-    assert "분류" in verify.validate_hira_baselines([], data)[0]
+    with pytest.raises(ValueError, match="분류"):
+        check_cached_sources(data)
 
 
 @pytest.fixture
 def paired_hira_publication(hira_input, monkeypatch):
     from zipfile import ZipFile
 
-    from drug_criteria.cli.ingest import prepare_hira
     from drug_criteria.ingest import drug as ingest
     from tests.site_test_support import search_db_document
 
@@ -793,7 +828,7 @@ def test_legacy_cache_does_not_block_publication_recovery(
     assert publication_files(output) == publication_files(normal)
 
 
-def test_include_hira_checks_cache_after_ingest(paired_hira_publication, tmp_path, monkeypatch):
+def test_include_hira_ignores_incomplete_cache_after_ingest(paired_hira_publication, tmp_path, monkeypatch):
     data, _ = paired_hira_publication
     raw = data / PORTAL / "raw"
     shutil.rmtree(raw)
@@ -801,6 +836,5 @@ def test_include_hira_checks_cache_after_ingest(paired_hira_publication, tmp_pat
     public = tmp_path / "public"
     monkeypatch.setattr(build_site, "DATA", data)
     monkeypatch.setattr(sys, "argv", ["build_site", "--include-hira", "--output", str(public)])
-    with pytest.raises(SystemExit, match=r"HIRA 검증에 필요한 파일이 없습니다.*popup-20171201-0007-1\.html"):
-        build_site.main()
-    assert not public.exists()
+    build_site.main()
+    assert (public / "index.html").exists()

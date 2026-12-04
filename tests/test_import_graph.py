@@ -66,7 +66,8 @@ UNSAFE_NAMES = {
 ALLOWED_IMPORTS = {
     "cli.audit_hira_drug": {
         "contracts.paths", "infra.checked_files", "infra.common", "l1.drug_evidence", "l1.mohw_drug",
-        "parsing.hira_drug", "sources.hira.drug_portal", "storage.l1",
+        "parsing.hira_drug", "sources.hira.drug_portal", "storage.hira_snapshot", "storage.l1",
+        "storage.normalized", "verify.hira_audit", "verify.hira_snapshot",
     },
     "cli.build_mfds_db": {"contracts.mfds_paths", "storage.mfds_db"},
     "cli.build_site": {
@@ -92,7 +93,7 @@ ALLOWED_IMPORTS = {
     "cli.hira_drug": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "l1.drug_evidence",
         "parsing.hira_drug", "sources.hira.cache", "storage.hira_snapshot", "storage.normalized",
-        "verify.hira_snapshot",
+        "verify.hira_audit", "verify.hira_snapshot",
     },
     "cli.ingest": {"contracts.publication", "ingest.drug", "parsing.documents", "verify.hira_snapshot"},
     "cli.outline_export": {"ingest.outline_export"},
@@ -120,6 +121,7 @@ ALLOWED_IMPORTS = {
     "contracts.table_records": set(),
     "contracts.table_text": {"contracts.table_records"},
     "contracts.text_normalization": set(),
+    "infra.attachment_urls": {"infra.common"},
     "infra.checked_files": {"infra.common"},
     "infra.clock": set(),
     "infra.common": {"contracts.paths"},
@@ -243,7 +245,7 @@ ALLOWED_IMPORTS = {
     "sources.hira.boards": {"parsing.hira_dates", "sources.hira.cache"},
     "sources.hira.cache": {
         "contracts.criteria_constants", "contracts.research_paths", "contracts.text_normalization",
-        "infra.checked_files", "infra.common", "parsing.hira_drug",
+        "infra.attachment_urls", "infra.checked_files", "infra.common", "parsing.hira_drug",
     },
     "sources.hira.drug_portal": {
         "contracts.law_fields", "infra.checked_files", "infra.common", "parsing.hira_drug", "sources.law.drug",
@@ -251,7 +253,7 @@ ALLOWED_IMPORTS = {
     "sources.hira.guideline": {"parsing.hira_dates", "sources.hira.boards"},
     "sources.hira.onc": {"parsing.documents", "parsing.hira_dates", "parsing.hira_onc_history"},
     "sources.law.benefit": {
-        "contracts.research_paths", "infra.checked_files", "infra.common", "parsing.hira_drug",
+        "contracts.research_paths", "infra.attachment_urls", "infra.checked_files", "infra.common", "parsing.hira_drug",
         "sources.hira.drug_portal", "sources.law.drug",
     },
     "sources.law.drug": {"infra.common"},
@@ -281,9 +283,13 @@ ALLOWED_IMPORTS = {
     "storage.normalized": {"contracts.criteria_constants", "contracts.paths"},
     "storage.shared_qa": {"infra.common"},
     "verify.db": {"contracts.criteria_constants"},
+    "verify.hira_audit": {
+        "contracts.criteria_constants", "contracts.text_normalization", "l1.drug_evidence",
+        "parsing.hira_drug", "sources.hira.cache", "verify.hira_snapshot",
+    },
     "verify.hira_snapshot": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "l1.drug_evidence",
-        "parsing.hira_drug", "sources.hira.cache", "storage.hira_snapshot",
+        "parsing.hira_drug", "storage.hira_snapshot",
     },
     "verify.law": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.documents",

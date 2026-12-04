@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from drug_criteria.contracts.research_paths import BENEFIT_RAW
 from drug_criteria.infra.common import DATA, api_json, credential_free_url, http_get, require_oc
 from drug_criteria.infra.common import has_credential_query, validate_credential_fields
+from drug_criteria.infra.attachment_urls import validate_attachment_urls
 from drug_criteria.infra.checked_files import write_bytes, write_checked_json
 from drug_criteria.sources.law.drug import (
     LIST_URL,
@@ -202,6 +203,7 @@ def fetch_version(item, *, offline=False):
         for ordinal, url, name in pairs:
             attachment, temporary = download_attachment(directory, ordinal, url, name, extra_formats=EXTRA_FORMATS)
             staged.append((attachment, temporary))
+            validate_attachment_urls(temporary.read_bytes())
             attachment["source_url"] = clean_attachment_url(attachment["source_url"])
             time.sleep(PAUSE)
         metadata = [attachment for attachment, _ in staged]

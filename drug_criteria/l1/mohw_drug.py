@@ -6,7 +6,7 @@ from collections import defaultdict
 from drug_criteria.contracts.criteria_constants import norm_title
 from drug_criteria.contracts.drug_l1 import SPACE, item_key
 from drug_criteria.contracts.law_fields import EFFECTIVE, ISSUED, NUMBER, SEQUENCE
-from drug_criteria.contracts.text_normalization import normalize_punctuation
+from drug_criteria.contracts.text_normalization import body_key, normalize_punctuation
 from drug_criteria.infra.common import RAW
 from drug_criteria.infra.common import validate_credential_fields
 from drug_criteria.infra.checked_files import source_allowed
@@ -356,7 +356,20 @@ def portal_source(item):
     return source
 
 
+def portal_copy_key(item_id, notice_no, effective, text):
+    body = body_key(unicodedata.normalize("NFKC", normalize_punctuation(text or "")))
+    if date_ok(effective) and body:
+        return item_id.partition("]")[2], notice_no, effective, body
+
+
 def add_portal_baselines(by_id, unplaced, portal_items, as_of):
+    official = defaultdict(list)
+    for history in by_id.values():
+        for row in history:
+            if row["source"]["publisher"] == "MOHW" and row["status"] == "in_force":
+                key = portal_copy_key(row["item_id"], row["source"]["notice_no"], row["valid_from"], row["text"])
+                if key:
+                    official[key].append(row)
     groups = defaultdict(list)
     for item in portal_items:
         if item["match"] in {"hira_only", "ambiguous"}:
@@ -367,6 +380,8 @@ def add_portal_baselines(by_id, unplaced, portal_items, as_of):
         earlier_notices = {reference["notice_no"] for reference in latest["history"]} if latest else set()
         for item in rows:
             source = portal_source(item)
+            key = portal_copy_key(item_id, item["notice_no"], item["effective"], item["text"])
+            copies = official.get(key, ())
             if item["superseded"]:
                 reason = "HIRA가 표시한 삭제·변경 이전 게시물"
                 source["successor_reference"] = item["superseded"]
@@ -375,6 +390,15 @@ def add_portal_baselines(by_id, unplaced, portal_items, as_of):
                 reason = "기준일 이후 HIRA 게시물"
             elif item is not latest:
                 reason = "HIRA 목록에 연결된 이전 게시물"
+            elif item_id.startswith("[미상]") and len(copies) == 1:
+                copy, = copies
+                reason = "동일 시행일·본문의 복지부 고시로 대체"
+                source["superseded_by"] = {
+                    "item_id": copy["item_id"], "revision_id": copy["revision_id"], "effective": copy["valid_from"],
+                    "notice_no": copy["source"]["notice_no"], "locator": copy["source"]["locator"],
+                    "attachment_sha256": copy["source"]["attachment_sha256"],
+                    "body_sha256": hashlib.sha256(key[-1].encode()).hexdigest(),
+                }
             elif item_id in by_id:
                 reason = "HIRA와 트래커의 항목 ID 충돌"
             elif not source["url"] or not source["attachment_sha256"]:

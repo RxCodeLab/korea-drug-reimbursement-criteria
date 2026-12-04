@@ -252,3 +252,59 @@ def test_2022_211_restores_known_atopy_clause_before_new_proviso(tmp_path):
     assert records[1]["source"]["partial"]
     assert "1) 알려진 요건\n - 다만, 새 제외 요건" in records[1]["text"]
     assert "[생 략]" in records[1]["text"]
+
+
+def test_drug_ledger_after_offline_inventory_refresh(tmp_path, monkeypatch):
+    import sys
+
+    from drug_criteria.cli import audit_hira_drug, consolidate_drug
+
+    version = notice("1", "2024-37", "20240229", "20240301")
+    title = "예시 흡입제"
+    normalized = tmp_path / "normalized"
+    normalized.mkdir()
+    versions = tmp_path / "versions.json"
+    versions.write_text("[]")
+    portal = tmp_path / "hira_portal"
+    raw = portal / "raw"
+    raw.mkdir(parents=True)
+    (raw / "list-001.html").write_text(
+        '<span class="fcO">1</span>건 [1/1페이지]'
+        '<tr><td class="col-tit"><a href="javascript:viewInsuAdtCrtr(1,\'20240301\',\'1\',\'0005\',\'1\')">'
+        f'{title}</a></td><td class="col-num2">고시 제2024-37호(약제)</td></tr>',
+    )
+    (raw / "popup-20240301-0005-1.html").write_text(
+        f'<div class="title">{title}</div><ul class="writer"><li>게시일 2024.03.01</li></ul>'
+        '<div class="view">급여   기준\n■ 고시 개정 고시번호\n고시 제2024-37호 (2024.03.01)</div>',
+    )
+    stale = portal / "drug_items.json"
+    refreshed = portal / "refreshed.json"
+    audit_args = ["audit_hira_drug", "--offline", "--data-dir", str(tmp_path), "--portal-dir", str(portal),
+                  "--inventory", str(stale), "--as-of", "20261203"]
+    monkeypatch.setattr(sys, "argv", audit_args)
+    audit_hira_drug.main()
+    before, = json.loads(stale.read_text())["items"]
+    assert (before["match"], before["item_id"]) == ("hira_only", "[미상]예시흡입제")
+
+    save_notice(normalized, version, "변경", "급여 기준", title, "229")
+    versions.write_text(json.dumps([version]))
+    monkeypatch.setattr(sys, "argv", [*audit_args, "--output", str(refreshed)])
+    audit_hira_drug.main()
+    after, = json.loads(refreshed.read_text())["items"]
+    assert (after["match"], after["item_id"], after["effective"]) == ("matched", "[229]예시흡입제", "20240301")
+
+    for inventory in (stale, refreshed):
+        output = tmp_path / inventory.stem
+        monkeypatch.setattr(sys, "argv", ["consolidate_drug", "--data-dir", str(tmp_path), "--portal", str(inventory),
+                                          "--output-dir", str(output), "--as-of", "20261203"])
+        consolidate_drug.main()
+        row, = (json.loads(line) for line in (output / "mohw_drug.jsonl").read_text().splitlines())
+        assert (row["item_id"], row["source"]["publisher"], row["valid_to"]) == ("[229]예시흡입제", "MOHW", None)
+        unplaced = (output / "mohw_drug.unplaced.jsonl").read_text().splitlines()
+        if inventory == stale:
+            removed, = map(json.loads, unplaced)
+            assert removed["source"]["locator"] == "20240301/0005/1#.view"
+            assert removed["source"]["superseded_by"]["revision_id"] == row["revision_id"]
+            assert removed["source"]["superseded_by"]["attachment_sha256"] == DIGEST
+        else:
+            assert unplaced == []

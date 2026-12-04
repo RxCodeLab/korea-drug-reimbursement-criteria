@@ -26,6 +26,7 @@ from drug_criteria.sources.hira.cache import (
 )
 from drug_criteria.storage.normalized import load_normalized
 from drug_criteria.storage.hira_snapshot import digest, write_snapshot
+from drug_criteria.verify.hira_audit import validate_audit_sources
 from drug_criteria.verify.hira_snapshot import handbook_date, validate_snapshot
 
 
@@ -127,7 +128,8 @@ def refresh_snapshot(documents, as_of, data=DATA):
         "candidate_ids": sorted(candidates), "included_ids": [row["popup_id"] for row in rows],
         "excluded": sorted(excluded, key=lambda item: item["popup_id"]), "records_sha256": digest(rows),
     }
-    validate_snapshot(rows, manifest, data, notices, today_kst(), index)
+    validate_snapshot(rows, manifest, notices, today_kst(), index)
+    validate_audit_sources(rows, manifest, data, notices, index)
     write_snapshot(data, rows, manifest)
     print(f"HIRA 스냅샷 후보={len(candidates)}개 수록={len(rows)}개 제외={len(excluded)}개 ({as_of})")
 

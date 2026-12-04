@@ -9,11 +9,11 @@ from unicodedata import normalize
 from drug_criteria.contracts.publication import hira_document
 from drug_criteria.contracts.criteria_constants import norm_title
 from drug_criteria.contracts.drug_l1 import item_key
-from drug_criteria.contracts.text_normalization import normalize_punctuation
+from drug_criteria.contracts.text_normalization import body_key, normalize_punctuation
 from drug_criteria.infra.common import DATA, validate_credential_fields
 from drug_criteria.l1.mohw_drug import omissions
-from drug_criteria.parsing.hira_drug import DATE, LIST_NOTICE as PORTAL_NOTICE, POPUP_ID, date_ok, parse_popup, title_head, title_parts
-from drug_criteria.sources.hira.cache import HANDBOOK_CITATION, cached_handbooks, popup_path
+from drug_criteria.parsing.hira_drug import DATE, HANDBOOK_CITATION, LIST_NOTICE as PORTAL_NOTICE, POPUP_ID, date_ok, parse_popup, title_head, title_parts
+from drug_criteria.sources.hira.cache import cached_handbooks, popup_path
 from drug_criteria.sources.hira.drug_portal import NOTICE_CACHE
 
 
@@ -94,12 +94,6 @@ def product_key(product):
 
 def similar_label(left, right):
     return min(len(left), len(right)) >= 4 and SequenceMatcher(None, left, right, autojunk=False).ratio() >= 0.7
-
-
-def body_key(text):
-    return re.sub(r"(?<=\d)(\s*[.,]\s*|\s+)(?=\d)|\s+",
-                  lambda match: re.sub(r"\s+", " ", match[1]) if match[1] else "",
-                  text)
 
 
 def matching_mohw_copies(row, by_identity):

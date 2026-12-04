@@ -12,6 +12,7 @@ from drug_criteria.contracts.text_normalization import normalize_punctuation
 ROOT = "https://www.hira.or.kr/rc/insu/insuadtcrtr/"
 POPUP_ID = re.compile(r"[0-9]{8}/[0-9]+/[0-9]+")
 CLASS_PREFIX = re.compile(r"^\[\s*(일반\s*원칙|[0-9]{3})\s*\]\s*")
+HANDBOOK_CITATION = re.compile(r"고시\s*제\s*(\d{4}-\d+)호\s*(\d{2})\.\s*(\d{1,2})\.\s*(\d{1,2})")
 LIST_NOTICE = re.compile(r"(?<!\d)(\d{4}-\d+)")
 DATE = re.compile(r"(\d{4})\s*[.\-년/]\s*(\d{1,2})\s*[.\-월/]\s*(\d{1,2})")
 POPUP_CALL = re.compile(r"viewInsuAdtCrtr\(\d+,\s*'(\d{8})',\s*'(\d+)',\s*'(\d+)',\s*'(\d+)'\)")

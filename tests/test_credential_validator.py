@@ -1,3 +1,4 @@
+from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
@@ -167,3 +168,85 @@ def test_cache_retains_http_charset_when_reopened(tmp_path, monkeypatch):
     assert Cache(tmp_path).html(address, "detail.html") == page
     assert Cache(tmp_path).html(address, "detail.html") == page
     assert (tmp_path / "detail.html").read_bytes() == page.encode("euc-kr")
+
+
+@pytest.fixture(params=["pdf-annotation", "pdf-text", "hwpx", "xlsx", "hwp"])
+def credential_attachment(request):
+    from io import BytesIO
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.annotations import Link
+
+    url = "https://example.test/document?token=fixture"
+    output = BytesIO()
+    kind = request.param
+    if kind == "hwp":
+        payload = (Path(__file__).parent / "fixtures/stage3a/embedded-link.hwp").read_bytes()
+        assert url.encode("utf-16-le") not in payload
+        return kind, payload
+    if kind == "pdf-annotation":
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        writer.add_annotation(0, Link(rect=(10, 10, 100, 40), url=url))
+        writer.write(output)
+    elif kind == "pdf-text":
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=200, height=200)
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({
+            NameObject("/F1"): DictionaryObject({
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+            }),
+        })})
+        stream = DecodedStreamObject()
+        stream.set_data(f"BT /F1 8 Tf 10 10 Td ({url}) Tj ET".encode())
+        page[NameObject("/Contents")] = writer._add_object(stream.flate_encode())
+        writer.write(output)
+        assert url in PdfReader(output).pages[0].extract_text()
+    else:
+        with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
+            if kind == "hwpx":
+                archive.writestr("Contents/content.hpf", "<package/>")
+                archive.writestr("Contents/section0.xml", f'<link href="{url}"/>')
+            else:
+                archive.writestr("xl/worksheets/_rels/sheet1.xml.rels",
+                                 f'<Relationship Target="{url}" TargetMode="External"/>')
+    payload = output.getvalue()
+    if kind != "pdf-annotation":
+        assert url.encode() not in payload
+    return ("pdf" if kind.startswith("pdf") else kind), payload
+
+
+def test_hira_cache_rejects_embedded_credential_before_write(tmp_path, monkeypatch, credential_attachment):
+    from drug_criteria.sources.hira import cache
+
+    _, payload = credential_attachment
+    monkeypatch.setattr(cache, "http_get", lambda url: (payload, None))
+    address = "https://www.hira.or.kr/bbs/bbsCDownLoad.do?apndNo=1"
+    name = "onc/attachments/1-1.bin"
+    with pytest.raises(ValueError, match="인증정보"):
+        cache.Cache(tmp_path).get(address, name)
+    assert not (tmp_path / name).exists()
+
+
+def test_benefit_rejects_embedded_credential_before_promotion(tmp_path, monkeypatch, credential_attachment):
+    from drug_criteria.sources.law import benefit, drug
+
+    fmt, payload = credential_attachment
+    version = {"행정규칙일련번호": "1234", "발령번호": "2024-1", "발령일자": "20240101",
+               "시행일자": "20240101", "행정규칙명": benefit.RULE_NAME}
+    detail = {"AdmRulService": {"첨부파일": {
+        "첨부파일링크": "https://www.law.go.kr/flDownload.do?flSeq=1",
+        "첨부파일명": f"별지.{fmt}",
+    }}}
+    monkeypatch.setattr(benefit, "BENEFIT_RAW", tmp_path)
+    monkeypatch.setattr(benefit, "api_json", lambda *args: detail)
+    monkeypatch.setattr(benefit, "require_oc", lambda: "fixture")
+    monkeypatch.setattr(drug, "http_get", lambda url: payload)
+    monkeypatch.setattr(benefit.time, "sleep", lambda seconds: None)
+    with pytest.raises(ValueError, match="인증정보"):
+        benefit.fetch_version(version)
+    assert list(benefit.version_dir(version).iterdir()) == []

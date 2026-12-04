@@ -10,9 +10,11 @@ from urllib.request import Request, urlopen
 from drug_criteria.contracts.criteria_constants import norm_title
 from drug_criteria.contracts.research_paths import HIRA_RAW
 from drug_criteria.contracts.text_normalization import normalize_punctuation
+from drug_criteria.infra.attachment_urls import OLE_SIGNATURE, validate_attachment_urls
 from drug_criteria.infra.checked_files import safe_url, write_bytes, write_checked_json
 from drug_criteria.infra.common import HTTP_TIMEOUT_SECONDS, UA, validate_credential_urls
 from drug_criteria.parsing.hira_drug import (
+    HANDBOOK_CITATION,
     LIST_NOTICE,
     date_ok,
     list_drugs,
@@ -24,7 +26,6 @@ from drug_criteria.parsing.hira_drug import (
 
 PORTAL = "hira_portal"
 PUBLISHERS = {"HIRA", "건강보험심사평가원"}
-HANDBOOK_CITATION = re.compile(r"고시\s*제\s*(\d{4}-\d+)호\s*(\d{2})\.\s*(\d{1,2})\.\s*(\d{1,2})")
 CLASS_REFERENCE_2024 = (
     "https://repository.hira.or.kr/bitstream/2019.oak/3428/2/"
     "%EC%9A%94%EC%96%91%EA%B8%89%EC%97%AC%EC%9D%98%20%EC%A0%81%EC%9A%A9%EA%B8%B0%EC%A4%80"
@@ -176,6 +177,8 @@ class Cache:
                         raise ValueError("HIRA 텍스트 응답의 문자 인코딩을 해석할 수 없습니다") from exc
                 text = decode_cache_text(body, charset)
                 validate_credential_urls(text)
+            else:
+                validate_attachment_urls(body)
             write_bytes(path, body)
             if is_text and charset:
                 write_checked_json(path.with_suffix(path.suffix + ".charset.json"), charset)
@@ -192,7 +195,7 @@ class Cache:
 def format_of(body):
     if body.startswith(b"%PDF-"):
         return "pdf"
-    if body.startswith((bytes.fromhex("d0cf11e0a1b11ae1"), b"HWP Document File V3.00 ")):
+    if body.startswith((OLE_SIGNATURE, b"HWP Document File V3.00 ")):
         return "hwp"
     if body.startswith(b"PK\x03\x04"):
         from io import BytesIO
