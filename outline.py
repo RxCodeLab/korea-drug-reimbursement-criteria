@@ -1,0 +1,190 @@
+KOREAN_MARKERS = "가나다라마바사아자차카타파하"
+SPECIAL_MARKERS = "□○-ㆍ·※"
+
+
+def _is_separator(line):
+    return "".join(line.split()) in ("-다음-", "-아래-")
+
+
+def _marker(line):
+    if not line:
+        return None
+    first = line[0]
+    if first in SPECIAL_MARKERS:
+        if first == "-" and _is_separator(line):
+            return None
+        return first, None, None
+    if "①" <= first <= "⑳":
+        return first, 6, ord(first) - ord("①") + 1
+    if "㉮" <= first <= "㉻":
+        return first, 7, ord(first) - ord("㉮") + 1
+
+    opening = first in "(（"
+    token = line[1:] if opening else line
+    end = 0
+    if token and token[0] in KOREAN_MARKERS:
+        end = 1
+        index = KOREAN_MARKERS.index(token[0]) + 1
+        korean = True
+    else:
+        while end < len(token) and "0" <= token[end] <= "9":
+            end += 1
+        if not end:
+            return None
+        index = int(token[:end])
+        korean = False
+    punctuation = token[end:end + 1]
+    if punctuation in (")", "）"):
+        rank = (4 if opening else 2) + korean
+    elif punctuation in (".", "．") and not opening:
+        if not korean and token[end + 1:end + 2].isdigit():
+            return None
+        rank = int(korean)
+    else:
+        return None
+    return line[:end + 1 + opening], rank, index
+
+
+def table_block(lines):
+    return {"kind": "table", "text": "\n".join(lines)}
+
+
+def _node_id(parent_id, segment):
+    return f"{parent_id}/{segment}" if parent_id else segment
+
+
+def parse(body, tables=None, *, front_matter=None, entry_id=None):
+    metadata = {} if front_matter is None else dict(front_matter)
+    identity = metadata.get("block_identity", "") if entry_id is None else entry_id
+    tree = {"id": identity, "front_matter": metadata, "children": [], "warnings": []}
+    lines = body.split("\n") if body else []
+    stripped = [line.strip() for line in lines]
+    markers = [_marker(line) for line in stripped]
+    stack = []
+    sibling_counts = {}
+    last_numbers = {}
+    special = None
+    position = 0
+
+    while position < len(lines):
+        start = position
+        position += 1
+        line = stripped[start]
+        marker, rank, number = markers[start] or ("", None, None)
+        if rank is not None:
+            for depth, (active_rank, _) in enumerate(stack):
+                if active_rank == rank:
+                    del stack[depth:]
+                    break
+            special = None
+
+        parent = stack[-1][1] if stack else tree
+        if marker:
+            kind = "item" if rank is not None else "special"
+            node = {"kind": kind, "text": lines[start]}
+            segment = marker
+        elif line == "[표]":
+            if special is not None:
+                parent = special
+            while position < len(lines) and stripped[position] and markers[position] is None:
+                position += 1
+            node = table_block(lines[start:position])
+            segment = f"@table-{start + 1}"
+        else:
+            if not line or _is_separator(line):
+                special = None
+            if special is not None:
+                parent = special
+            node = {"kind": "text", "text": lines[start]}
+            segment = f"@text-{start + 1}"
+
+        parent_id = parent["id"]
+        if marker:
+            key = parent_id, segment
+            count = sibling_counts.get(key, 0) + 1
+            sibling_counts[key] = count
+            if count > 1:
+                segment = f"{segment}~{count}"
+        node.update(
+            id=_node_id(parent_id, segment),
+            marker=marker,
+            level=parent.get("level", 0) + 1,
+            children=[],
+            source_lines=[start + 1, position],
+        )
+        parent["children"].append(node)
+
+        if rank is not None:
+            key = parent_id, rank
+            previous = last_numbers.get(key)
+            if previous is not None and number > previous[0] + 1:
+                tree["warnings"].append({
+                    "type": "marker_skip",
+                    "previous_marker": previous[1],
+                    "previous_line": previous[2],
+                    "marker": marker,
+                    "line": start + 1,
+                    "id": node["id"],
+                })
+            last_numbers[key] = number, marker, start + 1
+            stack.append((rank, node))
+        elif marker:
+            special = node
+
+    return tree
+
+
+def walk_nodes(tree):
+    for child in tree["children"]:
+        yield child
+        yield from walk_nodes(child)
+
+
+def render_text(tree):
+    return "\n".join(node["text"] for node in walk_nodes(tree))
+
+
+def _markdown_line(line):
+    line = line.strip()
+    marker = _marker(line)
+    if marker and marker[1] in (0, 2):
+        position = len(marker[0]) - 1
+        line = line[:position] + "\\" + line[position:]
+    elif line.startswith(("-", "+", "*", "#", ">")):
+        line = "\\" + line
+    return line
+
+
+def render_markdown(tree):
+    metadata = tree["front_matter"]
+    title = metadata.get("title", "본문")
+    if metadata.get("class"):
+        title = f"[{metadata['class']}] {title}"
+    lines = [f"## {title}", ""]
+    for node in walk_nodes(tree):
+        prefix = "  " * (node["level"] - 1) + "- "
+        body = node.get("llm_lines", node["text"].split("\n"))
+        lines.extend(prefix + _markdown_line(line) if line.strip() else "" for line in body)
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def entry_trees(document):
+    counts = {}
+    for entry in document["entries"]:
+        identity = entry["block_identity"]
+        counts[identity] = counts.get(identity, 0) + 1
+    version = document["version"]
+    for entry in document["entries"]:
+        identity = entry["block_identity"]
+        ordinal = entry["attachment_ordinal"]
+        entry_id = f"{identity}::attachment-{ordinal}" if counts[identity] > 1 else identity
+        metadata = {
+            "block_identity": identity,
+            "class": entry["class_no"],
+            "title": entry["title"],
+            "notice_number": version["발령번호"],
+            "effective_date": version["시행일자"],
+            "attachment_ordinal": ordinal,
+            "attachment_sha256": entry["attachment_sha256"],
+        }
+        yield entry, parse(entry["body"], front_matter=metadata, entry_id=entry_id)
