@@ -21,7 +21,6 @@ CLI_MODULES = {
 }
 IMPLEMENTATION_ENTRIES = {
     "ingest.drug", "search.local", "site.build", "sources.law.drug", "storage.outline_export",
-    "verify.runner",
 }
 PURE_MODULES = {
     "contracts.criteria_constants", "contracts.text_normalization", "parsing.outline",
@@ -361,4 +360,15 @@ def test_build_site_import_does_not_load_other_cli_dependencies():
          "assert all(not name.startswith('drug_criteria.cli.') for name in sys.modules)"],
         cwd=ROOT,
         check=True,
+    )
+
+
+@pytest.mark.parametrize("name", ["build_mfds_db", "build_site", "fetch_law", "fetch_mfds", "hira_drug", "search"])
+def test_public_cli_help_uses_public_module_name(name):
+    module = f"{PACKAGE}.cli.{name}"
+    result = subprocess.run(
+        [sys.executable, "-m", module, "--help"], cwd=ROOT, capture_output=True, text=True, check=True,
+    )
+    assert result.stdout.splitlines()[0].removeprefix("사용법: ").removeprefix("usage: ").startswith(
+        f"python -m {module} "
     )

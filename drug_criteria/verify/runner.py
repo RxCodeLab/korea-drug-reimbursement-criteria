@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 from drug_criteria.verify import db as verify_db
@@ -59,22 +58,3 @@ def validate(*, outline_warnings: list[str] | None = None, outline_infos: list[s
 
 def validate_hira_baselines(documents, data: Path | None = None, *, required: bool = False) -> list[str]:
     return _published_hira_rows(documents, DATA if data is None else data, required=required)[1]
-
-
-def main() -> None:
-    warnings: list[str] = []
-    infos: list[str] = []
-    errors = validate(outline_warnings=warnings, outline_infos=infos)
-    for info in infos:
-        print(f"[정보] {info}")
-    for warning in warnings:
-        print(f"[경고] {warning}", file=sys.stderr)
-    if errors:
-        for error in errors:
-            print(f"[오류] {error}", file=sys.stderr)
-        raise SystemExit(f"검증에서 오류 {len(errors)}건이 발생했습니다")
-    print("검증을 통과했습니다")
-
-
-if __name__ == "__main__":
-    main()
