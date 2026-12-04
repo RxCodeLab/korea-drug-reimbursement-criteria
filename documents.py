@@ -24,7 +24,7 @@ from tables import (
 )
 from text_normalization import normalize_punctuation
 
-PARSER_VERSION = "documents-31-cell-positions-rhwp-0.8.4"
+PARSER_VERSION = "documents-32-cell-positions-rhwp-0.8.4"
 RHWP_VERSION = "0.8.4"
 _MAX_RHWP_OUTPUT = 128 * 1024 * 1024
 _MAX_STDERR = 8 * 1024
@@ -304,7 +304,7 @@ def _render_table_cells(table, path, cells, originals):
     return grid, nested
 
 
-def _rendered_line_cells(pages, tables, cells, source, target, positions):
+def _rendered_line_cells(pages, tables, cells, source, target, positions, numbered_paragraphs):
     if not pages:
         return positions
     originals = defaultdict(set)
@@ -346,21 +346,29 @@ def _rendered_line_cells(pages, tables, cells, source, target, positions):
                     yield from walk(child, ({}, {}), child_address, -1)
             return
         if kind == "TextLine" and (line := _render_line(node)):
-            yield line, cell
+            paragraph = numbered_paragraphs.get((cell, node.get("pi")))
+            source_line = line
+            if paragraph:
+                runs = [child.get("text", "") for child in children if child["type"] == "TextRun"]
+                remainder = "".join(_compact_lines("".join(runs[1:])))
+                if remainder and paragraph.startswith(remainder) and not paragraph.startswith(line):
+                    source_line = remainder
+            yield line, cell, source_line
         for child in children:
             yield from walk(child, enclosing, address, cell)
 
     rendered = [row for page in pages for row in walk(page)]
     target_rows = [(index, line) for index, line in enumerate(_compact_lines(target)) if line]
-    observed = [line.replace("\uf0fc", "✔") for line, _ in rendered]
+    observed = [line.replace("\uf0fc", "✔") for line, _, _ in rendered]
     expected = [line for _, line in target_rows]
     for right, left in _paired_lines(observed, expected).items():
         index, line = target_rows[right]
-        rendered_line, origin = rendered[left]
+        rendered_line, origin, source_line = rendered[left]
         if origin is None and positions[index] is not None and positions[index] >= 0:
             positions[index] = None
         elif origin is not None and origin >= 0 and not _PAGE_NUMBER.fullmatch(line):
-            positions[index] = origin if line == rendered_line and any(line in text for text in originals[origin]) else -1
+            positions[index] = (origin if line == rendered_line and any(source_line in text for text in originals[origin])
+                                else -1)
     return positions
 
 
@@ -383,9 +391,15 @@ def _inline_text(element):
     )
 
 
-def _source_cell_text(path, tables, cells):
+def _source_cell_text(path, tables, cells, numbered_paragraphs):
     by_position = _tables_at_positions(tables)
     blocks = count(-2, -1)
+    with ZipFile(path) as archive:
+        header = ET.fromstring(archive.read("Contents/header.xml")) if "Contents/header.xml" in archive.namelist() else None
+    numbered_styles = {
+        style.get("id") for style in header.findall(".//{*}paraPr")
+        if (heading := style.find("./{*}heading")) is not None and heading.get("type") in {"BULLET", "NUMBER", "OUTLINE"}
+    } if header is not None else set()
 
     def shape_text(element, origin):
         for paragraph in element.findall(".//{*}drawText/{*}subList/{*}p"):
@@ -404,7 +418,10 @@ def _source_cell_text(path, tables, cells):
                 source_cell = grid.get(coordinates, {})
                 nested = iter(source_cell.get("nested", []))
                 origin = cells.get((*path, *coordinates), -1)
-                for paragraph in cell.findall("./{*}subList/{*}p"):
+                for index, paragraph in enumerate(cell.findall("./{*}subList/{*}p")):
+                    if origin >= 0 and paragraph.get("paraPrIDRef") in numbered_styles:
+                        text = "".join(_inline_text(child) for child in paragraph.findall("./{*}run/{*}t"))
+                        numbered_paragraphs[origin, index] = "".join(_compact_lines(text))
                     for child in paragraph.findall("./{*}run/*"):
                         name = child.tag.rsplit("}", 1)[-1]
                         if name == "t":
@@ -618,13 +635,15 @@ def _position_rhwp_text(path, tables, result):
         return result
     try:
         catalog, cells = _cell_catalog(tables)
-        source = _document_events(path, lambda xml: list(_source_cell_text(xml, tables, cells)))
+        numbered_paragraphs = {}
+        source = _document_events(path, lambda xml: list(_source_cell_text(xml, tables, cells, numbered_paragraphs)))
     except (BadZipFile, ET.ParseError, KeyError, OSError, TypeError, ValueError) as exc:
         raise ExtractionError(f"원본 표의 셀 위치를 읽지 못했습니다: {path.name} ({exc})") from exc
     result.cell_tables = catalog
     target = result.page_text or result
     positions = align_line_cells(source, target)
-    positions = _rendered_line_cells(_render_tree_pages(path), tables, cells, source, target, positions)
+    positions = _rendered_line_cells(_render_tree_pages(path), tables, cells, source, target, positions,
+                                     numbered_paragraphs)
     if result.page_text:
         result.page_line_cells = positions
     else:

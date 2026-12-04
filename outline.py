@@ -9,7 +9,8 @@ KOREAN_MARKERS = "가나다라마바사아자차카타파하"
 SPECIAL_MARKERS = "□○-ㆍ·※"
 FORM_FIELD_RANK = 8
 _REFERENCE_PAGES = re.compile(r"\b(?:19|20)\d{2};\s*\d+(?:\(\d+\))?:\s*\d+\s*[-–]\s*\d*$")
-_COMPARISON_END = re.compile(r"(?:[<>≤≥]|[<>]=)$")
+_INEQUALITY_CONTINUATION = re.compile(r"\d+\)이\s")
+_PAGE_NUMBER = re.compile(r"-\s*\d+\s*-")
 _RANGE_SEPARATOR = re.compile(r"\s*(?:[.．]?\s*[~〜～∼–-]|,)\s*")
 
 
@@ -171,7 +172,29 @@ class _OutlineScope:
     special: dict | None = None
     after_table: int = 0
     previous_text: str = ""
-    previous_indent: int = 0
+    previous_line: int = -1
+
+
+def _editorial_gap(lines, markers, indents, scopes, previous, editorial, current):
+    cell = scopes[current]
+    if not isinstance(cell, int) or cell < 0:
+        return None
+    label = "".join(lines[editorial].split())
+    if (label not in {"(중략)", "(현행과같음)"}
+            or not indents[previous] == indents[editorial] == indents[current]
+            or any(lines[editorial + 1:current])):
+        return None
+    if not any(lines[previous + 1:editorial]):
+        return label
+    resumed = False
+    for index in range(editorial - 1, previous, -1):
+        if _PAGE_NUMBER.fullmatch(lines[index]):
+            return label if resumed else None
+        if scopes[index] == cell and lines[index]:
+            if markers[index] and markers[index][1] is not None:
+                return None
+            resumed = True
+    return None
 
 
 def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_role=None, line_cells=None):
@@ -224,12 +247,14 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
         indent = indents[start]
         state = states[scopes[start]]
         stack = state.stack
-        previous_text, previous_indent = state.previous_text, state.previous_indent
+        previous_text, previous_content = state.previous_text, state.previous_line
         if line:
-            state.previous_text, state.previous_indent = line, indent
+            state.previous_text, state.previous_line = line, start
         if line_cells is not None and (
             (rank == 0 and line == marker and _REFERENCE_PAGES.search(previous_text))
-            or (rank == 2 and not line[len(marker):len(marker) + 1].isspace() and _COMPARISON_END.search(previous_text))
+            or (rank == 2 and isinstance(scopes[start], int) and scopes[start] >= 0
+                and previous_content == start - 1 and previous_text.endswith("≥")
+                and _INEQUALITY_CONTINUATION.match(line))
         ):
             marker, rank, number = "", None, None
         if start in form_fields:
@@ -294,8 +319,8 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
                 if number > previous_number + 1 and not deleted:
                     if previous_line <= state.after_table:
                         previous_range = None
-                    editorial = "".join(previous_text.split()) if previous_indent == indent else ""
-                    if line_cells is not None and editorial in {"(중략)", "(현행과같음)"}:
+                    elif editorial := _editorial_gap(stripped, markers, indents, scopes, previous_line - 1,
+                                                     previous_content, start):
                         previous_range = number - 1, previous_marker, editorial == "(중략)"
                     end_number, end_marker, omitted = previous_range or (previous_number, previous_marker, False)
                     diagnostic = {

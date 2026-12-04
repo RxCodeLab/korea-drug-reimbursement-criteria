@@ -1359,3 +1359,33 @@ def test_line_alignment_leaves_unsupported_and_ambiguous_cells_unassigned():
     source = [("고유 머리말", 0), ("같은 문구", 1), ("같은 문구", 2)]
     assert documents.align_line_cells(source, "고유 머리말\n같은 문구\n없는 문구") == [0, -1, -1]
     assert documents.align_line_cells(source, "고유 머리말 같은 문구") == [-1]
+
+
+def test_rendered_list_prefix_requires_a_numbered_source_paragraph(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    path = tmp_path / "source.hwpx"
+    table = _table([(False, "투여대상\n원문 글머리표\n- 직접 입력한 글머리표")])
+    table.update(index=0, section=0, paragraph=0, control=0)
+    with ZipFile(path, "w") as output:
+        output.writestr("Contents/header.xml", '<head><paraPr id="1"><heading type="NUMBER"/></paraPr></head>')
+        output.writestr("Contents/section0.xml", """
+            <section><p><run><tbl><tr><tc><cellAddr rowAddr="0" colAddr="0"/><subList>
+            <p paraPrIDRef="1"><run><t>투여대상</t></run></p>
+            <p><run><t>원문 글머리표</t></run></p>
+            <p><run><t>- 직접 입력한 글머리표</t></run></p>
+            </subList></tc></tr></tbl></run></p></section>
+        """)
+    rendered = [("1) ", "투여대상"), ("- ", "원문 글머리표"), ("- ", "직접 입력한 글머리표")]
+    body = "\n".join("".join(runs) for runs in rendered)
+    lines = [{"type": "TextLine", "pi": index,
+              "children": [{"type": "TextRun", "text": text} for text in runs]}
+             for index, runs in enumerate(rendered)]
+    cell = {"type": "Cell", "row": 0, "col": 0, "children": lines}
+    page = {"type": "Table", "pi": 0, "ci": 0, "rows": 1, "cols": 1, "children": [cell]}
+    monkeypatch.setattr(documents, "_extract_text_payload", lambda _: body)
+    monkeypatch.setattr(documents, "_rhwp_json", lambda *_: {"tableCount": 1, "tables": [table]})
+    monkeypatch.setattr(documents, "_render_tree_pages", lambda _: [page])
+    result = documents.extract_document(path, "hwpx", annex=False)
+    assert result == body
+    assert result.line_cells == [0, -1, 0]

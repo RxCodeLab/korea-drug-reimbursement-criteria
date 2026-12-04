@@ -378,3 +378,45 @@ def test_listed_editorial_markers_cover_the_next_number_in_the_same_cell():
     tree = parse(body, attachment_role="notice", line_cells=[0, 1, 0])
     assert not tree["warnings"]
     assert not tree.get("infos")
+
+
+@pytest.mark.parametrize(("body", "cells", "last"), [
+    ("1. 첫 항목\n3. <삭 제>\n4. 다음", [0, 0, 0], 3),
+    ("1) 첫 항목\n용량은 >\n3)셋째 항목", [0, 0, 0], 3),
+    ("1. 첫 항목\n  가. 하위 항목\n(중략)\n5. 다음 항목", [0, 0, 0, 0], 4),
+    ("1. 첫 항목\n(중략)\n5. 다음 항목", [0, 1, 0], 3),
+    ("1. 첫 항목\n  (중략)\n5. 다음 항목", [0, 0, 0], 3),
+    ("1. 첫 항목\n(중략)\n다른 줄\n5. 다음 항목", [0, 0, 1, 0], 4),
+])
+def test_number_gap_requires_evidence(body, cells, last):
+    tree = parse(body, line_cells=cells)
+    warning, = tree["warnings"]
+    assert (warning["previous_line"], warning["line"]) == (1, last)
+    assert not tree.get("infos")
+
+
+def test_adjacent_omission_accounts_for_the_gap_in_the_same_cell():
+    tree = parse("1. 첫 항목\n\n(중략)\n5. 다음 항목", line_cells=[0, 0, 0, 0])
+    assert not tree["warnings"]
+    info, = tree["infos"]
+    assert (info["previous_line"], info["line"]) == (1, 4)
+
+
+@pytest.mark.parametrize("label", ["(중략)", "(현행과 같음)"])
+def test_2023_197_editorial_paragraph_follows_same_cell_text_resumed_after_page_break(label):
+    body = f"2. 허가사항\n 가. 대상\n- 29 -\n표 제목\n대상 문장의 끝\n\n{label}\n\n6. 다음 항목"
+    tree = parse(body, line_cells=[0, 0, -1, 1, 0, 0, 0, 0, 0])
+    assert not tree["warnings"]
+    if label == "(중략)":
+        info, = tree["infos"]
+        assert (info["previous_line"], info["line"]) == (1, 9)
+    else:
+        assert not tree.get("infos")
+
+
+def test_2025_177_threshold_and_closing_parenthesis_continue_the_previous_line():
+    body = "1) 투여 대상\n   가) 기준\nDisability Status Scale, EDSS) 점수 ≥\n6)이 있어야 함.\n2) 평가 방법"
+    tree = parse(body, line_cells=[0] * 5)
+    assert not tree["warnings"]
+    continuation = next(node for node in walk_nodes(tree) if node["source_lines"][0] == 4)
+    assert continuation["id"] == "1)/가)/@text-4"
