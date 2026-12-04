@@ -16,6 +16,7 @@ _SEARCH_WHITESPACE = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2
 PUBLIC = BASE / "public"
 
 _ROLE_RANK = {role: rank for rank, role in enumerate(ROLE_ORDER)}
+_TRUNCATED = "\n\n[검색 색인에는 본문 일부만 표시됩니다. 전체 내용은 DB에서 확인하세요.]"
 
 SITE_URL = "https://rxcodelab.github.io/korea-drug-reimbursement-criteria/"
 FOOTER_URL = "https://github.com/RxCodeLab/korea-drug-reimbursement-criteria"
@@ -107,37 +108,57 @@ def matches(record: dict, phrase: str) -> bool:
     return any(phrase in normalize_search_text(field or "") for field in fields)
 
 
+def indexes_match_database(criteria: list[dict], documents: list[dict]) -> bool:
+    sequences = {row["sequence"] for row in criteria
+                 if not (row["sequence"].startswith("hira-") and row.get("hira_url"))}
+    document_ids = {(row["sequence"], row["ordinal"], row["role"], row["title"]) for row in documents}
+    sequences.update(sequence for sequence, _, _, _ in document_ids)
+    try:
+        DB_PATH.stat()
+    except FileNotFoundError:
+        return True
+    with closing(sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True)) as con:
+        con.execute("BEGIN")
+        database_sequences = {sequence for sequence, in con.execute("SELECT 일련번호 FROM versions")}
+        if sequences != database_sequences:
+            return False
+        database_documents = set(con.execute("""
+            SELECT v.일련번호, a.ordinal, a.role, e.title
+            FROM entries e JOIN versions v USING (ver_id) JOIN attachments a USING (attachment_id)
+            WHERE e.class_no = ''
+        """))
+    return document_ids == database_documents
+
+
 def read_published_indexes() -> list[dict] | None:
     try:
-        try:
-            database_mtime = DB_PATH.stat().st_mtime_ns
-        except FileNotFoundError:
-            database_mtime = 0
         directory = PUBLIC.stat()
-        records = []
-        for filename, text_fields in (
-            ("search-index.json", ("key", "action")),
-            ("documents-index.json", ("role",)),
+        indexes = []
+        for filename, is_document in (
+            ("search-index.json", False),
+            ("documents-index.json", True),
         ):
-            path = PUBLIC / filename
-            if path.stat().st_mtime_ns < database_mtime:
-                return None
-            rows = json.loads(path.read_text(encoding="utf-8"))
+            rows = json.loads((PUBLIC / filename).read_text(encoding="utf-8"))
+            text_fields = ("role",) if is_document else ("key", "action")
             required = ("title", "body", "effective_date", "notice_number", "sequence", *text_fields)
             if not isinstance(rows, list) or any(
                 not isinstance(row, dict)
                 or any(not isinstance(row.get(key), str) for key in required)
                 or any(row.get(key) is not None and not isinstance(row[key], str)
                        for key in ("class_header", "aliases", "hira_url", "source_name"))
-                or ("role" in text_fields and type(row.get("ordinal")) is not int)
+                or (is_document and (row["role"] not in _ROLE_RANK or type(row.get("ordinal")) is not int))
+                or (not is_document and row.get("role", "") != "")
                 for row in rows
             ):
                 return None
-            records.extend(rows)
+            indexes.append(rows)
         current_directory = PUBLIC.stat()
-        if (directory.st_dev, directory.st_ino) == (current_directory.st_dev, current_directory.st_ino):
-            return records
-    except (OSError, ValueError):
+        if (directory.st_dev, directory.st_ino) != (current_directory.st_dev, current_directory.st_ino):
+            return None
+        criteria, documents = indexes
+        if indexes_match_database(criteria, documents):
+            return criteria + documents
+    except (OSError, ValueError, sqlite3.DatabaseError):
         return None
     return None
 
@@ -203,8 +224,41 @@ def highlight(text: str, terms: list[str]) -> str:
     return out
 
 
+def restore_truncated_bodies(records: list[dict]) -> list[dict]:
+    if not any(record.get("truncated") for record in records):
+        return records
+    restored = records.copy()
+    try:
+        with closing(sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True)) as con:
+            for index, record in enumerate(records):
+                if not record.get("truncated"):
+                    continue
+                rows = con.execute("""
+                    SELECT e.body
+                    FROM entries e JOIN versions v USING (ver_id) JOIN attachments a USING (attachment_id)
+                    WHERE v.일련번호 = :sequence AND e.title = :title AND (
+                        (e.class_no = '' AND a.role = :role AND a.ordinal = :ordinal) OR
+                        (e.class_no != '' AND e.block_identity = :key AND e.action = :action
+                         AND a.original_name = :source_name)
+                    )
+                """, {field: record.get(field) for field in
+                      ("sequence", "title", "role", "ordinal", "key", "action", "source_name")})
+                prefix = record["body"]
+                bodies = {body for body, in rows if len(body) > len(prefix) and body.startswith(prefix)}
+                if len(bodies) == 1:
+                    restored[index] = {**record, "body": bodies.pop(), "truncated": False}
+    except sqlite3.DatabaseError:
+        pass
+    return restored
+
+
+def report_body(record: dict, terms: list[str]) -> str:
+    return highlight(record["body"], terms) + (_TRUNCATED if record.get("truncated") else "")
+
+
 def build_html_report(terms: list[str], records: list[dict],
                       latest: tuple[str, str] | None = None) -> str:
+    records = restore_truncated_bodies(records)
     criteria = [record for record in records if not record.get("role")]
     documents = [record for record in records if record.get("role")]
     parts = [f"""<!doctype html><meta charset="utf-8">
@@ -241,7 +295,7 @@ def build_html_report(terms: list[str], records: list[dict],
                 f"<span class='act'>{html.escape(label)}</span></summary>"
                 f"<p><a href='{html.escape(record.get('hira_url') or notice_url(record['sequence']), quote=True)}' target='_blank' rel='noopener'>"
                 f"{'건강보험심사평가원' if record.get('hira_url') else '국가법령정보센터'} 원문 보기</a></p>"
-                f"<pre>{highlight(record['body'], terms)}</pre></details>")
+                f"<pre>{report_body(record, terms)}</pre></details>")
 
     if documents:
         parts.append(f"<h2>관련 고시문 및 첨부자료 {len(documents)}건</h2>")
@@ -257,7 +311,7 @@ def build_html_report(terms: list[str], records: list[dict],
                 parts.append(
                     f"<details><summary><span class='act'>{html.escape(action_label(record['role']))}</span> "
                     f"{html.escape(record.get('source_name') or record['title'])}</summary>"
-                    f"<pre>{highlight(record['body'], terms)}</pre></details>")
+                    f"<pre>{report_body(record, terms)}</pre></details>")
 
     parts.append(footer_html(latest))
     return "\n".join(parts)
@@ -268,10 +322,19 @@ class SearchArgumentParser(argparse.ArgumentParser):
         self.exit(2, "오류: 명령줄 인수가 올바르지 않습니다. 사용법은 `python search.py --help`로 확인하세요.\n")
 
 
+class KoreanHelpFormatter(argparse.HelpFormatter):
+    def add_usage(self, usage, actions, groups, prefix=None):
+        super().add_usage(usage, actions, groups, "사용법: ")
+
+
 def main() -> None:
-    parser = SearchArgumentParser(description="약제 급여기준 변경 이력을 검색합니다.")
-    parser.add_argument("terms", nargs="*", help="검색할 성분명 또는 약제명")
-    parser.add_argument("--no-open", action="store_true", help="HTML 보고서를 브라우저에서 열지 않음")
+    parser = SearchArgumentParser(description="약제 급여기준 변경 이력을 검색합니다.",
+                                  add_help=False, formatter_class=KoreanHelpFormatter)
+    parser.add_argument_group("위치 인수").add_argument(
+        "terms", metavar="검색어", nargs="*", help="검색할 성분명 또는 약제명")
+    options = parser.add_argument_group("선택 인수")
+    options.add_argument("-h", "--help", action="help", help="도움말을 표시하고 종료")
+    options.add_argument("--no-open", action="store_true", help="HTML 보고서를 브라우저에서 열지 않음")
     args = parser.parse_args()
     terms = [_SEARCH_WHITESPACE.sub(" ", " ".join(args.terms)).strip(" ")]
     if not search_phrase(terms):

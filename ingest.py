@@ -20,6 +20,10 @@ from text_normalization import normalize_punctuation
 _REQUIRED_ROLES = {"annex", "notice"}
 
 
+class InvalidNoticeSequence(RuntimeError):
+    pass
+
+
 def _validate_meta(path: Path) -> dict[str, Any]:
     try:
         meta = json.loads(path.read_text(encoding="utf-8"))
@@ -30,6 +34,8 @@ def _validate_meta(path: Path) -> dict[str, Any]:
     version = meta.get("version")
     attachments = meta.get("attachments")
     required_version = {"행정규칙일련번호", "시행일자", "발령일자", "발령번호", "행정규칙명"}
+    if isinstance(version, dict) and "행정규칙일련번호" in version and not isinstance(version["행정규칙일련번호"], str):
+        raise InvalidNoticeSequence(f"고시 일련번호는 문자열이어야 합니다: {path}")
     if not isinstance(version, dict) or not required_version <= version.keys() or not isinstance(attachments, list):
         raise RuntimeError(f"메타데이터가 표준 구조에 맞지 않습니다: {path}")
     try:
@@ -194,11 +200,35 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
     return versions, entries
 
 
-def parse_notices() -> list[dict[str, Any]]:
+def _notice_metadata() -> tuple[list[tuple[Path, dict[str, Any]]], Exception | None]:
+    notices = []
+    first_error = None
+    for version_dir in sorted(RAW.iterdir()):
+        meta_path = version_dir / "meta.json"
+        try:
+            if version_dir.is_dir() and meta_path.is_file():
+                meta = _validate_meta(meta_path)
+                if first_error is None:
+                    notices.append((version_dir, meta))
+        except InvalidNoticeSequence:
+            raise
+        except Exception as exc:
+            if first_error is None:
+                first_error = exc
+    return notices, first_error
+
+
+def parse_notices(workers: int = 4) -> list[dict[str, Any]]:
+    notices, metadata_error = _notice_metadata()
+    if workers == 1:
+        documents = [_parse_version(version_dir, meta) for version_dir, meta in notices]
+        if metadata_error is not None:
+            raise metadata_error
+        return documents
+
     documents = []
     seen_sequences = set()
     pending = deque()
-    workers = 4
 
     def consume_next() -> None:
         normalized, needs_write = pending.popleft().result()
@@ -207,19 +237,9 @@ def parse_notices() -> list[dict[str, Any]]:
         documents.append(normalized)
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for version_dir in sorted(RAW.iterdir()):
-            meta_path = version_dir / "meta.json"
-            try:
-                if not version_dir.is_dir() or not meta_path.is_file():
-                    continue
-                meta = _validate_meta(meta_path)
-                sequence = meta["version"]["행정규칙일련번호"]
-                repeated = sequence in seen_sequences
-            except Exception:
-                while pending:
-                    consume_next()
-                raise
-            if repeated:
+        for version_dir, meta in notices:
+            sequence = meta["version"]["행정규칙일련번호"]
+            if sequence in seen_sequences:
                 while pending:
                     consume_next()
                 documents.append(_parse_version(version_dir, meta))
@@ -230,6 +250,8 @@ def parse_notices() -> list[dict[str, Any]]:
                     consume_next()
         while pending:
             consume_next()
+    if metadata_error is not None:
+        raise metadata_error
     return documents
 
 

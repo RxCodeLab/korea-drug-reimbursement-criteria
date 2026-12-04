@@ -170,7 +170,7 @@ def test_query_matches_effective_date_and_notice_number(tmp_path, monkeypatch):
     assert search.query(["없는약제", "2026-04-01"]) == []
 
 
-@pytest.mark.parametrize("unavailable", ["missing", "stale", "invalid"])
+@pytest.mark.parametrize("unavailable", ["missing", "wrong-sequence", "wrong-document", "invalid"])
 def test_query_uses_full_database_body_when_an_index_is_unavailable(tmp_path, monkeypatch, unavailable):
     import ingest
 
@@ -189,16 +189,127 @@ def test_query_uses_full_database_body_when_an_index_is_unavailable(tmp_path, mo
     documents_index = public / "documents-index.json"
     if unavailable == "missing":
         documents_index.unlink()
-    elif unavailable == "stale":
-        before_database = database.stat().st_mtime_ns - 1
-        os.utime(documents_index, ns=(before_database, before_database))
-    else:
+    elif unavailable == "invalid":
         documents_index.write_text("{", encoding="utf-8")
+    else:
+        rows = json.loads(documents_index.read_text(encoding="utf-8"))
+        field = "sequence" if unavailable == "wrong-sequence" else "ordinal"
+        rows[0][field] = "stale-sequence" if unavailable == "wrong-sequence" else 2
+        documents_index.write_text(json.dumps(rows), encoding="utf-8")
 
     source, _ = search.search_records()
     assert source == "SQLite 검색 DB"
     (record,) = search.query(["섬유모세포배양을"])
     assert record["body"] == body
+
+
+def test_query_keeps_published_aliases_after_database_rebuild(tmp_path, monkeypatch):
+    import ingest
+
+    database = tmp_path / "criteria.db"
+    monkeypatch.setattr(ingest, "DB_PATH", database)
+    monkeypatch.setattr(search, "DB_PATH", database)
+    search.PUBLIC.mkdir()
+    document = _search_db_document()
+    hira_document = _search_db_document()
+    hira_document["version"]["행정규칙일련번호"] = "hira-example"
+    hira_document["attachments"][0]["hira_url"] = "https://www.hira.or.kr/"
+    hira_document["entries"][0].update(block_identity="other", title="다른 약제")
+    key = document["entries"][0]["block_identity"]
+    names = {key: {"ingredient": "다파글리플로진", "brands": [("포시가정", "")]}}
+    ingest._rebuild_database([document])
+    build_site.site_indexes.write_search_indexes(
+        search.PUBLIC, build_site.build_index([document, hira_document], names))
+
+    def assert_published_aliases():
+        source, rows = search.search_records()
+        assert source == "게시 색인"
+        for term in ("다파글리플로진", "포시가"):
+            assert [row["key"] for row in search.query([term], rows)] == [key]
+
+    assert_published_aliases()
+    ingest._rebuild_database([document])
+    newer = max(path.stat().st_mtime_ns for path in search.PUBLIC.iterdir()) + 1_000_000_000
+    os.utime(database, ns=(newer, newer))
+    assert_published_aliases()
+
+
+@pytest.mark.parametrize("database_state", ["matching", "missing", "different-body"])
+def test_report_restores_truncated_document_or_shows_web_omission_notice(tmp_path, monkeypatch, database_state):
+    import ingest
+
+    database = tmp_path / "criteria.db"
+    monkeypatch.setattr(ingest, "DB_PATH", database)
+    monkeypatch.setattr(search, "DB_PATH", database)
+    search.PUBLIC.mkdir()
+    document = _search_db_document()
+    document["version"]["발령번호"] = "2019-21"
+    body = "가" * 50_001 + "섬유모세포배양을"
+    entry = document["entries"][0]
+    entry.update(title="변경대비표", body=body, class_no="", class_header="", action="comparison")
+    document["attachments"][0]["role"] = "comparison"
+    build_site.site_indexes.write_search_indexes(search.PUBLIC, build_site.build_index([document]))
+    if database_state != "missing":
+        if database_state == "different-body":
+            entry["body"] = "나" + body
+        ingest._rebuild_database([document])
+
+    terms = ["고시 제2019-21호"]
+    source, records = search.search_records()
+    assert source == "게시 색인"
+    matches = search.query(terms, records)
+    assert len(matches) == 1 and matches[0]["truncated"]
+    report = search.build_html_report(terms, matches)
+    omission = "[검색 색인에는 본문 일부만 표시됩니다. 전체 내용은 DB에서 확인하세요.]"
+    if database_state == "matching":
+        assert f"<pre>{body}</pre>" in report
+        assert omission not in report
+    else:
+        assert f"<pre>{matches[0]['body']}\n\n{omission}</pre>" in report
+        assert "섬유모세포배양을" not in report
+
+
+@pytest.mark.parametrize(("filename", "role"), [
+    ("documents-index.json", ""), ("documents-index.json", "unknown"), ("search-index.json", "notice"),
+])
+def test_invalid_index_role_falls_back_to_database(tmp_path, monkeypatch, filename, role):
+    import ingest
+
+    database = tmp_path / "criteria.db"
+    monkeypatch.setattr(ingest, "DB_PATH", database)
+    monkeypatch.setattr(search, "DB_PATH", database)
+    search.PUBLIC.mkdir()
+    document = _search_db_document()
+    document["entries"].append({
+        **document["entries"][0], "class_no": "", "class_header": "", "title": "별지.hwpx",
+        "action": "annex", "block_identity": "__annex__",
+    })
+    ingest._rebuild_database([document])
+    build_site.site_indexes.write_search_indexes(search.PUBLIC, build_site.build_index([document]))
+    path = search.PUBLIC / filename
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    rows[0]["role"] = role
+    path.write_text(json.dumps(rows), encoding="utf-8")
+
+    source, records = search.search_records()
+    assert source == "SQLite 검색 DB"
+    assert {record["role"] for record in records} == {"", "annex"}
+
+
+def test_search_help_is_korean(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["search.py", "--help"])
+    with pytest.raises(SystemExit) as error:
+        search.main()
+
+    assert error.value.code == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out.startswith("사용법: search.py")
+    assert "위치 인수:" in captured.out
+    assert "선택 인수:" in captured.out
+    assert re.search(r"-h, --help\s+도움말을 표시하고 종료", captured.out)
+    assert "positional arguments" not in captured.out
+    assert "show this help message and exit" not in captured.out
 
 
 def test_query_reports_missing_database(tmp_path, monkeypatch):

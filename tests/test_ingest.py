@@ -1317,3 +1317,29 @@ def test_duplicate_notice_sequence_keeps_serial_writes(tmp_path, monkeypatch):
     assert first["version"]["행정규칙명"] == "약제"
     assert second["version"]["행정규칙명"] == "두 번째 약제"
     assert json.loads((ingest.NORMALIZED / "1.json").read_text(encoding="utf-8")) == second
+
+
+@pytest.mark.parametrize("invalid_sequence", [["2"], 2, None])
+def test_invalid_notice_sequence_fails_before_serial_or_parallel_writes(tmp_path, monkeypatch, invalid_sequence):
+    raw = tmp_path / "raw"
+    normalized = tmp_path / "normalized"
+    monkeypatch.setattr(ingest, "RAW", raw)
+    monkeypatch.setattr(ingest, "NORMALIZED", normalized)
+    for number in range(1, 7):
+        notice_dir = raw / f"202512{number:02d}_2025-{number}"
+        notice_dir.mkdir(parents=True)
+        meta = {
+            "schema_version": ingest._SCHEMA_VERSION,
+            "complete": True,
+            "version": {"행정규칙일련번호": invalid_sequence if number == 6 else str(number),
+                        "시행일자": "20260101", "발령일자": f"202512{number:02d}",
+                        "발령번호": f"2025-{number}", "행정규칙명": "약제"},
+            "attachments": [],
+        }
+        (notice_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    for workers in (1, 4):
+        with pytest.raises(RuntimeError) as error:
+            ingest.parse_notices(workers=workers)
+        assert str(error.value) == f"고시 일련번호는 문자열이어야 합니다: {raw / '20251206_2025-6' / 'meta.json'}"
+        assert not normalized.exists()
