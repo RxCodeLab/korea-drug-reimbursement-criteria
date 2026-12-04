@@ -1293,7 +1293,7 @@ def test_pdf_page_fallback_keeps_uncertain_product_boundary() -> None:
     assert item["title"] == "A 주사제 (품명: 심퍼니프리필드시 린지주)"
 
 
-def test_duplicate_notice_sequence_is_rejected_before_parsing(tmp_path, monkeypatch):
+def test_duplicate_notice_sequence_keeps_serial_writes(tmp_path, monkeypatch):
     raw = tmp_path / "raw"
     monkeypatch.setattr(ingest, "RAW", raw)
     monkeypatch.setattr(ingest, "NORMALIZED", tmp_path / "normalized")
@@ -1309,6 +1309,11 @@ def test_duplicate_notice_sequence_is_rejected_before_parsing(tmp_path, monkeypa
         folder.mkdir(parents=True)
         (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
 
-    with pytest.raises(RuntimeError, match=r"고시 일련번호가 중복되었습니다: 1 \(first, second\)"):
-        ingest.parse_notices()
-    assert not ingest.NORMALIZED.exists()
+    second_meta = raw / "second" / "meta.json"
+    meta["version"]["행정규칙명"] = "두 번째 약제"
+    second_meta.write_text(json.dumps(meta), encoding="utf-8")
+
+    first, second = ingest.parse_notices()
+    assert first["version"]["행정규칙명"] == "약제"
+    assert second["version"]["행정규칙명"] == "두 번째 약제"
+    assert json.loads((ingest.NORMALIZED / "1.json").read_text(encoding="utf-8")) == second

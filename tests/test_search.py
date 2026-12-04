@@ -1,5 +1,6 @@
 import collections
 import json
+import os
 import re
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import search
 def isolated_mfds_items(monkeypatch, tmp_path):
     """실데이터(data/mfds/items 1만4천 파일)를 읽지 않도록 격리한다."""
     monkeypatch.setattr(build_site, "MFDS_ITEMS", tmp_path / "no-mfds-items")
+    monkeypatch.setattr(search, "PUBLIC", tmp_path / "public")
 
 
 def normalized_document():
@@ -166,6 +168,37 @@ def test_query_matches_effective_date_and_notice_number(tmp_path, monkeypatch):
         assert [row["title"] for row in rows] == ["Dapagliflozin 경구제"], terms
     assert search.query(["2026-05-01"]) == []
     assert search.query(["없는약제", "2026-04-01"]) == []
+
+
+@pytest.mark.parametrize("unavailable", ["missing", "stale", "invalid"])
+def test_query_uses_full_database_body_when_an_index_is_unavailable(tmp_path, monkeypatch, unavailable):
+    import ingest
+
+    database = tmp_path / "criteria.db"
+    public = tmp_path / "public"
+    public.mkdir()
+    monkeypatch.setattr(ingest, "DB_PATH", database)
+    monkeypatch.setattr(search, "DB_PATH", database)
+    monkeypatch.setattr(search, "PUBLIC", public)
+    document = _search_db_document()
+    body = "가" * 50_001 + "섬유모세포배양을"
+    document["entries"][0].update(title="변경대비표", body=body, class_no="", class_header="", action="comparison")
+    document["attachments"][0]["role"] = "comparison"
+    ingest._rebuild_database([document])
+    build_site.site_indexes.write_search_indexes(public, build_site.build_index([document]))
+    documents_index = public / "documents-index.json"
+    if unavailable == "missing":
+        documents_index.unlink()
+    elif unavailable == "stale":
+        before_database = database.stat().st_mtime_ns - 1
+        os.utime(documents_index, ns=(before_database, before_database))
+    else:
+        documents_index.write_text("{", encoding="utf-8")
+
+    source, _ = search.search_records()
+    assert source == "SQLite 검색 DB"
+    (record,) = search.query(["섬유모세포배양을"])
+    assert record["body"] == body
 
 
 def test_query_reports_missing_database(tmp_path, monkeypatch):

@@ -4,7 +4,7 @@ import json
 import os
 import sqlite3
 import tempfile
-from collections import defaultdict
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -51,7 +51,7 @@ def _validate_meta(path: Path) -> dict[str, Any]:
     return meta
 
 
-def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
+def _prepare_version(version_dir: Path, meta: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     fingerprint = _fingerprint(meta)
     output_path = NORMALIZED / f"{meta['version']['행정규칙일련번호']}.json"
     cached_attachments: dict[int, dict] = {}
@@ -66,7 +66,7 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
                     and isinstance(existing.get("attachments"), list)
                     and isinstance(existing.get("entries"), list)):
                 if all(item.get("parser_status") in ("complete", "not_selected") for item in existing["attachments"]):
-                    return existing
+                    return existing, False
                 cached_attachments = {item["ordinal"]: item for item in existing["attachments"]
                                       if item.get("parser_status") == "complete"}
                 for entry in existing["entries"]:
@@ -120,12 +120,23 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
     normalized = {"schema_version": _SCHEMA_VERSION, "complete": True, "input_fingerprint": fingerprint,
                   "parser_version": PARSER_VERSION, "version": meta["version"],
                   "attachments": output_attachments, "entries": entries}
+    return normalized, True
+
+
+def _write_version(normalized: dict[str, Any]) -> None:
+    output_path = NORMALIZED / f"{normalized['version']['행정규칙일련번호']}.json"
     NORMALIZED.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("wb", dir=NORMALIZED, prefix=".normalized-",
                                      suffix=".tmp", delete=False) as tmp:
         tmp.write(_canonical(normalized) + b"\n")
         temp_name = tmp.name
     os.replace(temp_name, output_path)
+
+
+def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
+    normalized, needs_write = _prepare_version(version_dir, meta)
+    if needs_write:
+        _write_version(normalized)
     return normalized
 
 
@@ -184,20 +195,42 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
 
 
 def parse_notices() -> list[dict[str, Any]]:
-    sources: dict[str, tuple[Path, dict[str, Any]]] = {}
-    for version_dir in sorted(RAW.iterdir()):
-        meta_path = version_dir / "meta.json"
-        if version_dir.is_dir() and meta_path.is_file():
-            meta = _validate_meta(meta_path)
-            sequence = meta["version"]["행정규칙일련번호"]
-            if sequence in sources:
-                previous_dir, _ = sources[sequence]
-                raise RuntimeError(f"고시 일련번호가 중복되었습니다: {sequence} ({previous_dir.name}, {version_dir.name})")
-            sources[sequence] = (version_dir, meta)
+    documents = []
+    seen_sequences = set()
+    pending = deque()
+    workers = 4
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        pending = [pool.submit(_parse_version, version_dir, meta) for version_dir, meta in sources.values()]
-        return [result.result() for result in pending]
+    def consume_next() -> None:
+        normalized, needs_write = pending.popleft().result()
+        if needs_write:
+            _write_version(normalized)
+        documents.append(normalized)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for version_dir in sorted(RAW.iterdir()):
+            meta_path = version_dir / "meta.json"
+            try:
+                if not version_dir.is_dir() or not meta_path.is_file():
+                    continue
+                meta = _validate_meta(meta_path)
+                sequence = meta["version"]["행정규칙일련번호"]
+                repeated = sequence in seen_sequences
+            except Exception:
+                while pending:
+                    consume_next()
+                raise
+            if repeated:
+                while pending:
+                    consume_next()
+                documents.append(_parse_version(version_dir, meta))
+            else:
+                seen_sequences.add(sequence)
+                pending.append(pool.submit(_prepare_version, version_dir, meta))
+                if len(pending) == workers:
+                    consume_next()
+        while pending:
+            consume_next()
+    return documents
 
 
 def main() -> None:

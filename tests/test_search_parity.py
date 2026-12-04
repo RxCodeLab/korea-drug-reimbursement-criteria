@@ -11,9 +11,12 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
     normalized = tmp_path / "normalized"
     normalized.mkdir()
     database = tmp_path / "criteria.db"
+    public = tmp_path / "public"
+    public.mkdir()
     monkeypatch.setattr(ingest, "DB_PATH", database)
     monkeypatch.setattr(search, "DB_PATH", database)
     monkeypatch.setattr(search, "DATA", tmp_path)
+    monkeypatch.setattr(search, "PUBLIC", public)
     documents = []
     cases = [
         ("alpha", "Dapagliflozin\t경구제", "급여 기준", "20250101"),
@@ -43,6 +46,15 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
             "block_identity": key, "title": title, "body": body, "action": "변경", "class_no": "219",
             "class_header": "[219] 기타", "attachment_ordinal": 1, "attachment_sha256": "a" * 64,
         })
+    documents[0]["attachments"].append({
+        **documents[0]["attachments"][0], "ordinal": 2, "sha256": "b" * 64,
+        "role": "notice", "original_name": "고시문.hwpx",
+    })
+    documents[0]["entries"].append({
+        "block_identity": "__notice__1", "title": "고시문.hwpx", "body": "Dapagliflozin 경구제",
+        "action": "notice", "class_no": "", "class_header": "", "attachment_ordinal": 2,
+        "attachment_sha256": "b" * 64,
+    })
     for document in documents:
         sequence = document["version"]["행정규칙일련번호"]
         (normalized / f"{sequence}.json").write_text(json.dumps(document), encoding="utf-8")
@@ -54,14 +66,11 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
         "permit_date": "20200101", "source_url": "https://nedrug.mfds.go.kr/",
         "revisions": [{"ee_text": "시험", "content_sha256": "a" * 64}],
     }
-    items = tmp_path / "mfds" / "items"
-    items.mkdir(parents=True)
-    (items / "202600001.json").write_text(json.dumps(product), encoding="utf-8")
     monkeypatch.setattr(build_site, "NORMALIZED", normalized)
     loaded = build_site.load_normalized()
     groups = build_site.criteria_groups(loaded)
     names = build_site.criteria_names(groups, [product])
-    build_site.site_indexes.write_search_indexes(tmp_path, build_site.build_index(loaded, names))
+    build_site.site_indexes.write_search_indexes(public, build_site.build_index(loaded, names))
 
     queries = [
         ["\ufeffDAPAGLIFLOZIN", "\t경구제\u00a0"], ["다파글리플로진"], ["포시가정"], ["2025-01-01"],
@@ -71,31 +80,45 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
     result = subprocess.run(
         ["node", "-e", """
 const {readFileSync} = require('node:fs');
-const [corePath, index, queries] = process.argv.slice(1);
+const [corePath, index, documentsIndex, queries] = process.argv.slice(1);
 const core = require(corePath);
 const rows = JSON.parse(readFileSync(index, 'utf8')).map(core.searchableCriterion);
+const documents = JSON.parse(readFileSync(documentsIndex, 'utf8')).map(core.searchableCriterion);
 const results = JSON.parse(queries).map(args => {
   const terms = core.searchTerms(args.join(' '));
-  return core.groupCriteria(rows.filter(row => terms.some(term =>
-    row.searchFields.some(field => field.includes(term)))), terms)
-    .map(group => group.map(row => [row.key, row.sequence]));
+  const matching = row => terms.some(term => row.searchFields.some(field => field.includes(term)));
+  return {
+    criteria: core.groupCriteria(rows.filter(matching), terms)
+      .map(group => group.map(row => [row.key, row.sequence])),
+    documents: documents.filter(matching).map(row => [row.title, row.sequence]),
+  };
 });
 console.log(JSON.stringify(results));
-""", str(core), str(tmp_path / "search-index.json"), json.dumps(queries)],
+""", str(core), str(public / "search-index.json"), str(public / "documents-index.json"), json.dumps(queries)],
         check=True, capture_output=True, text=True,
     )
     browser = json.loads(result.stdout)
-    assert browser[0] == [[["alias", "501"]], [["alpha", "501"], ["alpha", "502"]],
+    assert browser[0]["criteria"] == [[["alias", "501"]], [["alpha", "501"], ["alpha", "502"]],
                           [["beta", "501"]], [["recent", "505"]]]
-    assert browser[1] and browser[2]
+    assert browser[1]["criteria"] and browser[2]["criteria"]
+    assert browser[0]["documents"] == [["고시문.hwpx", "501"]]
     for args, expected in zip(queries, browser, strict=True):
-        groups = search.group_criteria(search.query(args), search.search_phrase(args))
-        assert [[[row["key"], row["sequence"]] for row in group] for group in groups] == expected
+        records = search.query(args)
+        criteria = [row for row in records if "key" in row]
+        documents = [row for row in records if row.get("role")]
+        groups = search.group_criteria(criteria, search.search_phrase(args))
+        assert [[[row["key"], row["sequence"]] for row in group] for group in groups] == expected["criteria"]
+        assert [[row["title"], row["sequence"]] for row in documents] == expected["documents"]
 
     monkeypatch.setattr("sys.argv", ["search.py", *queries[0], "--no-open"])
     search.main()
     console = capsys.readouterr().out
-    assert "급여기준 4개 · 개정 이력 5건" in console
+    assert console.splitlines()[0] == "검색 출처: 게시 색인"
+    assert "급여기준 4개 · 개정 이력 5건 · 관련 문서 1건" in console
     assert [line[3:] for line in console.splitlines() if line.startswith("== ")] == [
         "Dapagliflozin 경구제 (품명: 포시가정)", "Dapagliflozin\t경구제", "Dapagliflozin\t경구제", "최근 항목",
     ]
+
+    database.unlink()
+    assert search.query(["다파글리플로진"])
+    assert not database.exists()

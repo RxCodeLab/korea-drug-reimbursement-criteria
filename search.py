@@ -6,16 +6,14 @@ import sqlite3
 import unicodedata
 import urllib.parse
 import webbrowser
+from contextlib import closing
 
-from class_names import resolve_class_headings
-from common import DB_PATH, DATA
+from common import BASE, DATA, DB_PATH
 from criteria_constants import ACTION_LABELS, ROLE_ORDER
-from criteria_source import load_normalized
-from hira_drug_site import ingest_site_baselines
-from site_data import criteria_groups, criteria_names
-from site_indexes import MAX_BODY_CHARS, build_index, iter_mfds_records, product_summary
 
 _SEARCH_WHITESPACE = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
+
+PUBLIC = BASE / "public"
 
 _ROLE_RANK = {role: rank for rank, role in enumerate(ROLE_ORDER)}
 
@@ -37,13 +35,13 @@ def notice_url(sequence: str) -> str:
 
 def latest_notice() -> tuple[str, str] | None:
     """DB에 수록된 가장 최근 발령 고시의 (발령일자, 발령번호)."""
-    con = sqlite3.connect(DB_PATH)
     try:
-        row = con.execute(
-            "SELECT 발령일자, 발령번호 FROM versions ORDER BY 발령일자 DESC, 일련번호 DESC LIMIT 1"
-        ).fetchone()
-    finally:
-        con.close()
+        with closing(sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True)) as con:
+            row = con.execute(
+                "SELECT 발령일자, 발령번호 FROM versions ORDER BY 발령일자 DESC, 일련번호 DESC LIMIT 1"
+            ).fetchone()
+    except sqlite3.DatabaseError:
+        return None
     return (row[0], row[1]) if row else None
 
 
@@ -74,7 +72,7 @@ def group_criteria(records: list[dict], phrase: str = "") -> list[list[dict]]:
         groups.setdefault(record["key"], []).append(record)
     ordered = [sort_newest_first(items) for items in groups.values()]
     ordered.sort(key=lambda items: (
-        bool(phrase) and any(phrase in normalize_search_text(field)
+        bool(phrase) and any(phrase in normalize_search_text(field or "")
                              for record in items for field in (record["title"], record.get("aliases", ""))),
         items[0]["effective_date"],
         items[0]["sequence"],
@@ -103,28 +101,53 @@ def search_phrase(terms: list[str]) -> str:
 
 def matches(record: dict, phrase: str) -> bool:
     fields = (
-        record["title"], record["body"], record["class_header"], date_label(record["effective_date"]),
+        record["title"], record["body"], record.get("class_header", ""), date_label(record["effective_date"]),
         record["effective_date"], f"고시 제{record['notice_number']}호", record.get("aliases", ""),
     )
-    return any(phrase in normalize_search_text(field) for field in fields)
+    return any(phrase in normalize_search_text(field or "") for field in fields)
 
 
-def search_records() -> list[dict]:
-    data = DB_PATH.parent
-    documents = load_normalized(data / "normalized")
-    if documents:
-        class_names = data / "drug_class_names.json"
-        table_names = json.loads(class_names.read_text(encoding="utf-8"))["names"] if class_names.is_file() else {}
-        headings = resolve_class_headings(documents, table_names)
-        documents += ingest_site_baselines(documents, data, report_exclusions=False)
-        products = [product_summary(record) for _, record in iter_mfds_records(data / "mfds" / "items")]
-        aliases = criteria_names(criteria_groups(documents), products)
-        return build_index(documents, aliases, class_headings=headings, for_report=True)
-
-    con = sqlite3.connect(DB_PATH)
-    con.row_factory = sqlite3.Row
+def read_published_indexes() -> list[dict] | None:
     try:
         try:
+            database_mtime = DB_PATH.stat().st_mtime_ns
+        except FileNotFoundError:
+            database_mtime = 0
+        directory = PUBLIC.stat()
+        records = []
+        for filename, text_fields in (
+            ("search-index.json", ("key", "action")),
+            ("documents-index.json", ("role",)),
+        ):
+            path = PUBLIC / filename
+            if path.stat().st_mtime_ns < database_mtime:
+                return None
+            rows = json.loads(path.read_text(encoding="utf-8"))
+            required = ("title", "body", "effective_date", "notice_number", "sequence", *text_fields)
+            if not isinstance(rows, list) or any(
+                not isinstance(row, dict)
+                or any(not isinstance(row.get(key), str) for key in required)
+                or any(row.get(key) is not None and not isinstance(row[key], str)
+                       for key in ("class_header", "aliases", "hira_url", "source_name"))
+                or ("role" in text_fields and type(row.get("ordinal")) is not int)
+                for row in rows
+            ):
+                return None
+            records.extend(rows)
+        current_directory = PUBLIC.stat()
+        if (directory.st_dev, directory.st_ino) == (current_directory.st_dev, current_directory.st_ino):
+            return records
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def read_database() -> list[dict]:
+    if not DB_PATH.is_file():
+        raise RuntimeError(f"검색 DB가 없습니다: {DB_PATH} (`python ingest.py`를 먼저 실행하세요)")
+    try:
+        with closing(sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True)) as con:
+            con.row_factory = sqlite3.Row
             rows = con.execute("""
                 SELECT e.*, v.효력일, v.발령번호, v.일련번호,
                        a.original_name AS source_name, a.sha256 AS source_sha256,
@@ -133,27 +156,33 @@ def search_records() -> list[dict]:
                 JOIN versions v ON v.ver_id = e.ver_id
                 JOIN attachments a ON a.attachment_id = e.attachment_id
                 ORDER BY e.block_identity, v.효력일, v.일련번호, a.sha256, e.id
-            """).fetchall()
+            """)
             return [record_from_row(row) for row in rows]
-        except sqlite3.DatabaseError as exc:
-            raise RuntimeError("검색 DB 스키마가 오래됐거나 손상됐습니다. `python ingest.py`로 다시 생성하세요") from exc
-    finally:
-        con.close()
+    except sqlite3.DatabaseError as exc:
+        raise RuntimeError("검색 DB를 읽을 수 없습니다. `python ingest.py`로 다시 생성하세요") from exc
 
 
-def query(terms: list[str]) -> list[dict]:
-    if not DB_PATH.is_file():
-        raise RuntimeError(f"검색 DB가 없습니다: {DB_PATH} (`python ingest.py`를 먼저 실행하세요)")
+def search_records() -> tuple[str, list[dict]]:
+    records = read_published_indexes()
+    if records is not None:
+        return "게시 색인", records
+    return "SQLite 검색 DB", read_database()
+
+
+def query(terms: list[str], records: list[dict] | None = None) -> list[dict]:
     phrase = search_phrase(terms)
-    return [record for record in search_records() if matches(record, phrase)] if phrase else []
+    if not phrase:
+        return []
+    if records is None:
+        _, records = search_records()
+    return [record for record in records if matches(record, phrase)]
 
 
 def record_from_row(row: sqlite3.Row) -> dict:
     return {
         "key": row["block_identity"],
         "title": row["title"],
-        "body": row["body"][:MAX_BODY_CHARS],
-        "report_body": row["body"],
+        "body": row["body"],
         "action": row["action"],
         "class_no": row["class_no"],
         "class_header": row["class_header"],
@@ -176,8 +205,8 @@ def highlight(text: str, terms: list[str]) -> str:
 
 def build_html_report(terms: list[str], records: list[dict],
                       latest: tuple[str, str] | None = None) -> str:
-    criteria = [record for record in records if record["class_no"]]
-    documents = [record for record in records if not record["class_no"]]
+    criteria = [record for record in records if not record.get("role")]
+    documents = [record for record in records if record.get("role")]
     parts = [f"""<!doctype html><meta charset="utf-8">
 <title>급여기준 이력: {html.escape(' '.join(terms))}</title>
 <style>
@@ -202,7 +231,7 @@ def build_html_report(terms: list[str], records: list[dict],
     for items in group_criteria(criteria, search_phrase(terms)):
         newest = items[0]
         parts.append(f"<h2>{highlight(newest['title'], terms)}</h2>")
-        if newest["class_header"]:
+        if newest.get("class_header"):
             parts.append(f"<p><i>{html.escape(newest['class_header'])}</i></p>")
         for record in items:
             label = action_label(record["action"])
@@ -212,7 +241,7 @@ def build_html_report(terms: list[str], records: list[dict],
                 f"<span class='act'>{html.escape(label)}</span></summary>"
                 f"<p><a href='{html.escape(record.get('hira_url') or notice_url(record['sequence']), quote=True)}' target='_blank' rel='noopener'>"
                 f"{'건강보험심사평가원' if record.get('hira_url') else '국가법령정보센터'} 원문 보기</a></p>"
-                f"<pre>{highlight(record.get('report_body', record['body']), terms)}</pre></details>")
+                f"<pre>{highlight(record['body'], terms)}</pre></details>")
 
     if documents:
         parts.append(f"<h2>관련 고시문 및 첨부자료 {len(documents)}건</h2>")
@@ -227,30 +256,37 @@ def build_html_report(terms: list[str], records: list[dict],
             for record in items:
                 parts.append(
                     f"<details><summary><span class='act'>{html.escape(action_label(record['role']))}</span> "
-                    f"{html.escape(record['source_name'])}</summary>"
-                    f"<pre>{highlight(record.get('report_body', record['body']), terms)}</pre></details>")
+                    f"{html.escape(record.get('source_name') or record['title'])}</summary>"
+                    f"<pre>{highlight(record['body'], terms)}</pre></details>")
 
     parts.append(footer_html(latest))
     return "\n".join(parts)
 
 
+class SearchArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        self.exit(2, "오류: 명령줄 인수가 올바르지 않습니다. 사용법은 `python search.py --help`로 확인하세요.\n")
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="약제 급여기준 변경 이력을 검색합니다.")
-    parser.add_argument("terms", nargs="+", help="검색할 성분명 또는 약제명")
+    parser = SearchArgumentParser(description="약제 급여기준 변경 이력을 검색합니다.")
+    parser.add_argument("terms", nargs="*", help="검색할 성분명 또는 약제명")
     parser.add_argument("--no-open", action="store_true", help="HTML 보고서를 브라우저에서 열지 않음")
     args = parser.parse_args()
     terms = [_SEARCH_WHITESPACE.sub(" ", " ".join(args.terms)).strip(" ")]
     if not search_phrase(terms):
-        parser.error("검색어가 필요합니다")
+        parser.exit(2, "오류: 검색어가 필요합니다.\n")
     try:
-        records = query(terms)
+        source, records = search_records()
+        records = query(terms, records)
     except RuntimeError as exc:
         parser.exit(2, f"오류: {exc}\n")
-    criteria = [record for record in records if record["class_no"]]
-    documents = [record for record in records if not record["class_no"]]
+    criteria = [record for record in records if not record.get("role")]
+    documents = [record for record in records if record.get("role")]
     criterion_groups = group_criteria(criteria, search_phrase(terms))
     document_groups = group_documents(documents)
 
+    print(f"검색 출처: {source}")
     print(f"검색어: {terms} — 급여기준 {len(criterion_groups)}개 · 개정 이력 {len(criteria)}건 · 관련 문서 {len(documents)}건")
     for items in criterion_groups:
         newest = items[0]
@@ -265,10 +301,13 @@ def main() -> None:
             roles = " ".join(action_label(role) for role in sorted({record["role"] for record in items}, key=role_rank))
             print(f"\n  {revision_header(head['effective_date'], head['notice_number'])} · {roles}")
             for record in items:
-                print(f"    [{action_label(record['role'])}] {record['source_name']}")
+                print(f"    [{action_label(record['role'])}] {record.get('source_name') or record['title']}")
 
     out = DATA / f"report_{re.sub(r'[^A-Za-z0-9가-힣]+', '_', '_'.join(terms))[:50]}.html"
-    out.write_text(build_html_report(terms, records, latest_notice()), encoding="utf-8")
+    try:
+        out.write_text(build_html_report(terms, records, latest_notice()), encoding="utf-8")
+    except OSError:
+        parser.exit(2, f"오류: HTML 보고서를 저장할 수 없습니다: {out}\n")
     print(f"\nHTML 보고서: {out}")
     if not args.no_open:
         try:

@@ -54,7 +54,7 @@ def name_aliases(names: dict | None) -> str:
 
 
 def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
-                class_headings: dict[str, str] | None = None, for_report: bool = False) -> list[dict]:
+                class_headings: dict[str, str] | None = None) -> list[dict]:
     names = names or {}
     class_headings = class_headings or {}
     records: list[dict] = []
@@ -65,7 +65,7 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
             source = attachments[entry["attachment_ordinal"]]
             source_body = entry.get("source_body", entry["body"])
             body = source_body[:MAX_BODY_CHARS]
-            table_views = None if for_report else browser_table_views(body, entry.get("tables", ()), entry["title"])
+            table_views = browser_table_views(body, entry.get("tables", ()), entry["title"])
             class_no = entry["class_no"]
             class_header = entry["class_header"]
             if class_header.strip() == f"[{class_no}]":
@@ -74,7 +74,6 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
                 "key": entry["block_identity"],
                 "title": entry["title"],
                 "body": body,
-                **({"report_body": entry["body"]} if for_report else {}),
                 **({"table_views": table_views} if table_views else {}),
                 **({"annex_path": annex_page_path(entry)} if not class_no and entry.get("tables") else {}),
                 "truncated": len(source_body) > len(body),
