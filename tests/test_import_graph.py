@@ -18,12 +18,15 @@ CLI_MODULES = {
         "audit_hira_drug",
         "build_mfds_db",
         "build_site",
+        "consolidate_benefit",
         "consolidate_drug",
         "fetch_law",
+        "fetch_law_benefit",
         "fetch_mfds",
         "hira_drug",
         "ingest",
         "outline_export",
+        "parse_benefit",
         "search",
         "verify",
     )
@@ -67,10 +70,16 @@ ALLOWED_IMPORTS = {
         "site.inputs", "site.publish", "storage.criteria_db", "storage.fingerprints", "storage.normalized",
         "l1.drug_evidence", "verify.hira_snapshot",
     },
+    "cli.consolidate_benefit": {
+        "contracts.paths", "contracts.research_paths", "l1.benefit_audit", "sources.law.benefit",
+    },
     "cli.consolidate_drug": {
         "infra.common", "l1.drug_evidence", "l1.mohw_drug", "parsing.hira_drug", "storage.l1",
     },
     "cli.fetch_law": {"sources.law.drug"},
+    "cli.fetch_law_benefit": {
+        "contracts.research_paths", "infra.checked_files", "sources.law.benefit", "storage.l1",
+    },
     "cli.fetch_mfds": {"infra.common", "sources.mfds.collector", "storage.mfds_state"},
     "cli.hira_drug": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "l1.drug_evidence",
@@ -79,6 +88,10 @@ ALLOWED_IMPORTS = {
     },
     "cli.ingest": {"contracts.publication", "ingest.drug", "parsing.documents", "verify.hira_snapshot"},
     "cli.outline_export": {"ingest.outline_export"},
+    "cli.parse_benefit": {
+        "contracts.research_paths", "infra.checked_files", "infra.common", "l1.benefit_inputs",
+        "parsing.benefit", "sources.law.benefit",
+    },
     "cli.search": {"search.local"},
     "cli.verify": {"verify.runner"},
     "contracts.criteria_constants": set(),
@@ -92,6 +105,7 @@ ALLOWED_IMPORTS = {
     "contracts.product_names": set(),
     "contracts.public_paths": set(),
     "contracts.publication": set(),
+    "contracts.research_paths": {"contracts.paths"},
     "contracts.table_records": set(),
     "contracts.table_text": {"contracts.table_records"},
     "contracts.text_normalization": set(),
@@ -114,10 +128,28 @@ ALLOWED_IMPORTS = {
     "ingest.publication": {
         "contracts.criterion_text", "ingest.paragraphs",
     },
+    "l1.benefit_audit": {
+        "infra.checked_files", "l1.benefit_inputs", "l1.benefit_portal", "l1.benefit_records",
+        "l1.mohw_benefit", "sources.law.benefit", "storage.l1",
+    },
+    "l1.benefit_effective": {"l1.benefit_patch", "l1.benefit_records", "parsing.benefit"},
+    "l1.benefit_inputs": {
+        "infra.common", "parsing.benefit", "parsing.documents", "sources.law.benefit",
+        "sources.law.renditions",
+    },
+    "l1.benefit_patch": {"l1.benefit_records", "parsing.benefit"},
+    "l1.benefit_portal": {
+        "infra.common", "l1.benefit_patch", "l1.benefit_records", "parsing.benefit", "parsing.hira_drug",
+    },
+    "l1.benefit_records": {"contracts.text_normalization", "infra.common"},
     "l1.drug_evidence": {
         "contracts.criteria_constants", "contracts.drug_l1", "contracts.law_fields", "contracts.publication",
         "contracts.text_normalization", "infra.common", "l1.mohw_drug", "parsing.hira_drug",
         "sources.hira.cache", "sources.hira.drug_portal", "storage.l1",
+    },
+    "l1.mohw_benefit": {
+        "infra.common", "l1.benefit_effective", "l1.benefit_patch", "l1.benefit_portal", "l1.benefit_records",
+        "parsing.benefit", "sources.law.benefit",
     },
     "l1.mohw_drug": {
         "contracts.criteria_constants", "contracts.drug_l1", "contracts.law_fields",
@@ -129,6 +161,7 @@ ALLOWED_IMPORTS = {
         "parsing.table_ownership", "parsing.table_placement",
     },
     "parsing.annex_titles": {"contracts.criteria_constants"},
+    "parsing.benefit": {"contracts.text_normalization", "parsing.documents", "parsing.table_placement"},
     "parsing.criteria_annex": {
         "contracts.criteria_constants", "contracts.table_records", "contracts.text_normalization",
         "parsing.annex_boundaries", "parsing.documents", "parsing.outline", "parsing.shared_qa",
@@ -180,6 +213,10 @@ ALLOWED_IMPORTS = {
     "sources.hira.cache": {"contracts.criteria_constants", "contracts.text_normalization", "parsing.hira_drug"},
     "sources.hira.drug_portal": {
         "contracts.law_fields", "infra.checked_files", "infra.common", "parsing.hira_drug", "sources.law.drug",
+    },
+    "sources.law.benefit": {
+        "contracts.research_paths", "infra.checked_files", "infra.common", "parsing.hira_drug",
+        "sources.hira.drug_portal", "sources.law.drug",
     },
     "sources.law.drug": {"infra.common"},
     "sources.law.renditions": {"infra.common"},

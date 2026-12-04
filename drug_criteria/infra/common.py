@@ -113,8 +113,8 @@ def attachment_role(name: str) -> str:
     return next((role for role, terms in checks if any(term in normalized for term in terms)), "other")
 
 
-def supported_attachment_type(attachment: dict) -> bool:
-    return (attachment["format"] in LAW_ATTACHMENT_FORMAT_RANK
+def supported_attachment_type(attachment: dict, *, extra_formats=()) -> bool:
+    return ((attachment["format"] in LAW_ATTACHMENT_FORMAT_RANK or attachment["format"] in extra_formats)
             and isinstance(attachment["original_name"], str)
             and attachment["role"] == attachment_role(attachment["original_name"]))
 

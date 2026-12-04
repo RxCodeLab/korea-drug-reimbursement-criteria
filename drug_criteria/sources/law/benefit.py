@@ -1,0 +1,226 @@
+import json
+import os
+import re
+import time
+from collections import Counter
+from datetime import datetime
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from drug_criteria.contracts.research_paths import BENEFIT_RAW
+from drug_criteria.infra.common import DATA, api_json, credential_free_url, http_get, require_oc
+from drug_criteria.infra.common import has_credential_query, validate_credential_fields
+from drug_criteria.infra.checked_files import write_bytes, write_checked_json
+from drug_criteria.sources.law.drug import (
+    LIST_URL,
+    SVC_URL,
+    attachment_pairs,
+    completed_meta_valid,
+    download_attachment,
+    version_metadata,
+)
+
+
+STEM = "요양급여의 적용기준 및 방법에 관한 세부사항"
+
+
+RULE_NAME = STEM + "(보험급여)"
+
+
+RULE_ID = "2105208"
+
+
+PAUSE = 0.35
+EXTRA_FORMATS = frozenset({"xlsx"})
+
+
+PORTAL_CACHE = DATA / "hira_portal" / "raw_benefit"
+
+
+def portal_category(row):
+    tags = re.findall(r"\(([^()]+)\)", row["basis"])
+    if tags:
+        return tags[-1]
+    if re.match(r"^\[\s*일반\s*사항\s*]", row["list_title"]):
+        return "일반사항"
+    return "미분류"
+
+
+def portal_inventory():
+    from drug_criteria.sources.hira.drug_portal import PORTAL, collect_list
+    from drug_criteria.parsing.hira_drug import list_drugs
+
+    class LocalList:
+        def get(self, name, url):
+            validate_credential_fields({"url": url})
+            return (PORTAL / "raw" / name).read_bytes()
+
+    rows = collect_list(LocalList())
+    drug_ids = {row["id"] for row in list_drugs(rows)}
+    inventory = [dict(row, category=portal_category(row))
+                 for row in rows if row["id"] not in drug_ids]
+    PORTAL_CACHE.mkdir(parents=True, exist_ok=True)
+    write_checked_json(PORTAL_CACHE / "inventory.json", inventory)
+    return inventory
+
+
+def portal_path(row, cache_dir=None):
+    identity = row["id"]
+    if not re.fullmatch(r"\d{8}/\d+/\d+", identity):
+        raise ValueError("팝업 ID 형식이 올바르지 않습니다")
+    return (PORTAL_CACHE if cache_dir is None else cache_dir) / ("popup-" + identity.replace("/", "-") + ".html")
+
+
+def fetch_portal(*, offline=False):
+    from drug_criteria.parsing.hira_drug import Popup
+
+    rows = portal_inventory()
+    failures = []
+    last_request = 0.0
+    for index, row in enumerate(rows, 1):
+        path = portal_path(row)
+        if not path.exists():
+            if offline:
+                failures.append({"id": row["id"], "reason": "오프라인 팝업 캐시 없음"})
+                continue
+            validate_credential_fields(row)
+            for _ in range(2):
+                try:
+                    time.sleep(max(0, last_request + 1.05 - time.monotonic()))
+                    last_request = time.monotonic()
+                    payload = http_get(row["url"], retries=1)
+                    html = payload.decode("utf-8")
+                    validate_credential_fields(html)
+                    popup = Popup()
+                    popup.feed(html)
+                    title, writer = popup.text("title"), popup.text("writer")
+                    if not title or not (popup.text("view") or popup.fields["files"] or "관련근거" in writer):
+                        raise ValueError("팝업 응답에 제목 또는 내용이 없습니다")
+                    write_bytes(path, payload)
+                    break
+                except RuntimeError:
+                    reason = "팝업 요청 실패"
+                except (OSError, ValueError):
+                    reason = "팝업 응답 또는 캐시 검증 실패"
+            else:
+                failures.append({"id": row["id"], "reason": reason})
+        if index % 100 == 0 or index == len(rows):
+            write_checked_json(PORTAL_CACHE / "failures.json", failures)
+            print(f"팝업 {index}/{len(rows)}건 처리, 실패 {len(failures)}건", flush=True)
+    if failures:
+        raise SystemExit(f"팝업 수집 실패 {len(failures)}건")
+
+
+def notice_order(item):
+    number = re.split(r"(\d+)", item["발령번호"])
+    return (item["시행일자"], item["발령일자"],
+            tuple(int(part) if index % 2 else part for index, part in enumerate(number)),
+            item["행정규칙일련번호"])
+
+
+def version_dir(item, raw_dir=None):
+    for key in ("시행일자", "발령일자"):
+        if not re.fullmatch(r"[0-9]{8}", item[key]):
+            raise ValueError(f"{key} 형식이 올바르지 않습니다")
+        datetime.strptime(item[key], "%Y%m%d")
+    number = item["발령번호"].replace("/", "-")
+    if not re.fullmatch(r"[\w .()\-]+", number):
+        raise ValueError("발령번호 형식이 올바르지 않습니다")
+    if not re.fullmatch(r"[0-9]+", item["행정규칙일련번호"]):
+        raise ValueError("행정규칙일련번호 형식이 올바르지 않습니다")
+    return (BENEFIT_RAW if raw_dir is None else raw_dir) / f"{item['시행일자']}_{number}"
+
+
+def list_versions():
+    oc = require_oc()
+    by_seq = {}
+    related = {}
+    for nw in (1, 2):
+        page = 1
+        while True:
+            payload = api_json(LIST_URL, {
+                "OC": oc, "target": "admrul", "type": "JSON", "nw": nw,
+                "query": STEM, "display": 100, "page": page, "sort": "efdes",
+            })
+            time.sleep(PAUSE)
+            body = payload.get("AdmRulSearch")
+            if not isinstance(body, dict) or "totalCnt" not in body:
+                raise ValueError("법제처 검색 결과 형식이 올바르지 않습니다")
+            items = body.get("admrul", [])
+            if isinstance(items, dict):
+                items = [items]
+            if not items and (page - 1) * 100 < int(body["totalCnt"]):
+                raise ValueError("법제처 검색 결과에 누락된 페이지가 있습니다")
+            for item in items:
+                name, rule_id = item["행정규칙명"], str(item["행정규칙ID"])
+                record = version_metadata(item)
+                seq = record["행정규칙일련번호"]
+                if rule_id == RULE_ID and name == RULE_NAME:
+                    version_dir(record)
+                    if by_seq.setdefault(seq, record) != record:
+                        raise ValueError(f"일련번호 {seq}의 메타데이터가 일치하지 않습니다")
+                elif rule_id == RULE_ID or name in (STEM, RULE_NAME):
+                    related[(rule_id, name, seq)] = dict(record, 행정규칙ID=rule_id)
+            if page * 100 >= int(body["totalCnt"]):
+                break
+            page += 1
+    versions = sorted(by_seq.values(), key=notice_order)
+    if not versions:
+        raise ValueError("보험급여 고시가 검색되지 않았습니다")
+    paths = Counter(map(version_dir, versions))
+    if any(count > 1 for count in paths.values()):
+        raise ValueError("시행일과 발령번호가 모두 같은 고시가 있습니다")
+    return versions, sorted(related.values(), key=notice_order)
+
+
+def completed_benefit_meta_valid(meta_path, item):
+    return completed_meta_valid(meta_path, item, extra_formats=EXTRA_FORMATS)
+
+
+def fetch_version(item, *, offline=False):
+    seq = item["행정규칙일련번호"]
+    directory = version_dir(item)
+    meta_path = directory / "meta.json"
+    if completed_benefit_meta_valid(meta_path, item):
+        cached = json.loads(meta_path.read_text(encoding="utf-8"))["attachments"]
+        if all(clean_attachment_url(a["source_url"]) == a["source_url"] for a in cached):
+            validate_credential_fields(cached)
+            return cached
+    if offline:
+        raise ValueError("보험급여 고시 첨부 캐시가 없거나 검증에 실패했습니다")
+    payload = api_json(SVC_URL, {
+        "OC": require_oc(), "target": "admrul", "ID": seq, "type": "JSON",
+    })
+    time.sleep(PAUSE)
+    service = payload.get("AdmRulService")
+    if not isinstance(service, dict):
+        raise ValueError("법제처 상세 응답에 AdmRulService가 없습니다")
+    attachments = service.get("첨부파일") or {}
+    pairs = attachment_pairs(attachments.get("첨부파일링크"), attachments.get("첨부파일명"))
+    directory.mkdir(parents=True, exist_ok=True)
+    staged = []
+    try:
+        for ordinal, url, name in pairs:
+            attachment, temporary = download_attachment(directory, ordinal, url, name, extra_formats=EXTRA_FORMATS)
+            staged.append((attachment, temporary))
+            attachment["source_url"] = clean_attachment_url(attachment["source_url"])
+            time.sleep(PAUSE)
+        metadata = [attachment for attachment, _ in staged]
+        manifest = {"schema_version": 1, "complete": True, "version": item, "attachments": metadata}
+        validate_credential_fields(manifest)
+        for attachment, temporary in staged:
+            os.replace(temporary, directory / attachment["stored_name"])
+        write_checked_json(meta_path, manifest)
+        return metadata
+    finally:
+        for _, temporary in staged:
+            temporary.unlink(missing_ok=True)
+
+
+def clean_attachment_url(url):
+    parts = urlsplit(credential_free_url(url))
+    query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
+             if key.casefold() != "data_go_key"]
+    safe = urlunsplit(parts._replace(query=urlencode(query)))
+    if has_credential_query(safe):
+        raise ValueError("저장 URL에 인증정보가 있습니다")
+    return safe

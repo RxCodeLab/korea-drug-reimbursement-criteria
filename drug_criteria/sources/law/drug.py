@@ -66,7 +66,7 @@ def validate_payload(path: Path, fmt: str) -> tuple[int, str]:
     return size, digest.hexdigest()
 
 
-def completed_meta_valid(meta_path: Path, item: dict) -> bool:
+def completed_meta_valid(meta_path: Path, item: dict, *, extra_formats=()) -> bool:
     try:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         if meta.get("schema_version") != 1 or meta.get("complete") is not True:
@@ -88,7 +88,7 @@ def completed_meta_valid(meta_path: Path, item: dict) -> bool:
             ordinals.add(ordinal)
             if credential_free_url(attachment["source_url"]) != attachment["source_url"]:
                 return False
-            if not supported_attachment_type(attachment):
+            if not supported_attachment_type(attachment, extra_formats=extra_formats):
                 return False
             stored_name = attachment["stored_name"]
             if not isinstance(stored_name, str) or Path(stored_name).name != stored_name:
@@ -177,9 +177,9 @@ def attachment_pairs(links: object, names: object) -> list[tuple[int, str, str]]
     return unique
 
 
-def download_attachment(vdir: Path, ordinal: int, url: str, name: str) -> tuple[dict, Path]:
+def download_attachment(vdir: Path, ordinal: int, url: str, name: str, *, extra_formats=()) -> tuple[dict, Path]:
     fmt = format_for_name(name)
-    if fmt not in LAW_ATTACHMENT_FORMAT_RANK:
+    if fmt not in LAW_ATTACHMENT_FORMAT_RANK and fmt not in extra_formats:
         raise ValueError("지원하지 않는 첨부파일 형식입니다")
     stored_name = safe_filename(name, ordinal)
     source_url = credential_free_url(url)
