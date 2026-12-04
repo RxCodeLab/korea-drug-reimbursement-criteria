@@ -439,8 +439,7 @@ input{width:100%;box-sizing:border-box;padding:.8rem;font:inherit;color:inherit;
 @media(max-width:600px){.bar{display:contents}.bar-input{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem;border-bottom:1px solid var(--line)}}
 #result-counts a{white-space:nowrap}#status{font-size:.9375rem}#status>p{margin:.35rem 0}.item-status{margin:.4rem 0;font-size:.9375rem}
 .search-failure{margin:.65rem 0;padding:.65rem .8rem;color:var(--fg);background:var(--del-bg);border-inline-start:4px solid var(--del);border-radius:4px}.search-failure strong{color:var(--del);font-size:1rem}.search-failure p{margin:.25rem 0 .55rem}.search-failure a{display:inline-block;margin:.3rem 0 .15rem .65rem}
-.intro{margin:1.15rem 0;color:var(--muted)}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.recent-revisions .examples{margin:.4rem 0 0}
-.recent-revisions h2{margin:0;font-size:1rem;color:var(--fg)}
+.intro{margin:1.15rem 0;color:var(--muted)}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
 #query-help{margin:.4rem 0;font-size:.9375rem}.retry{font:inherit;color:var(--accent);background:var(--bg);border:1px solid var(--control-line);border-radius:6px;padding:.2rem .55rem;cursor:pointer}
 .examples button{font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:.3rem .9rem;cursor:pointer}
 .block{margin:1.8rem 0;scroll-margin-top:7rem}.block>h2,.related>summary>h2{font-size:1.3rem;margin:0 0 .4rem;padding-bottom:.35rem;border-bottom:1px solid var(--line)}
@@ -924,24 +923,20 @@ def search_chips(examples: list[tuple[str, str]]) -> str:
 
 def intro_html(documents: list[dict]) -> str:
     latest_effective = latest_effective_date(documents)
-    recent = ""
-    if latest_effective:
-        actions = ("신설", "변경", "삭제")
-        entries = [entry for document in documents if str(document["version"]["시행일자"]) == latest_effective
-                   for entry in document["entries"] if entry["class_no"]]
-        chips = []
-        for action in actions:
-            for entry in entries:
-                if entry["class_no"] != "일반원칙" and entry["action"] == action:
-                    ingredient = FORM_SUFFIX.sub("", title_head(entry["title"]))
-                    if ingredient:
-                        chips.append((ingredient, f"{action} {ingredient}"))
-        date = iso_date(latest_effective)
-        buttons = search_chips(chips[:6] + [(date, f"{len(entries):,}건 모두 보기")])
-        recent = (f'<div class="recent-revisions"><h2>최근 개정 ({html_escape(date)} 시행)</h2>'
-                  f'<p class="examples">{buttons}</p></div>')
-    fixed = search_chips([("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")])
-    return f'<section id="intro" class="intro">{recent}<p class="examples">예시 {fixed}</p></section>'
+    if not latest_effective:
+        chips = [("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")]
+        return f'<section id="intro" class="intro"><p class="examples">예시 {search_chips(chips)}</p></section>'
+    entries = [entry for document in documents if str(document["version"]["시행일자"]) == latest_effective
+               for entry in document["entries"] if entry["class_no"] and entry["class_no"] != "일반원칙"]
+    ingredients = []
+    for action in ("신설", "변경"):
+        for entry in entries:
+            ingredient = FORM_SUFFIX.sub("", title_head(entry["title"])) if entry["action"] == action else ""
+            if ingredient and ingredient not in ingredients:
+                ingredients.append(ingredient)
+    date = iso_date(latest_effective)
+    chips = [(name, name) for name in ingredients[:4]] + [(date, f"{date} 시행분")]
+    return f'<section id="intro" class="intro"><p class="examples">예시 {search_chips(chips)}</p></section>'
 
 
 INDEX_DESCRIPTION = ("건강보험 약제 급여기준(보건복지부 고시 「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」)의 "

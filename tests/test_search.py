@@ -126,7 +126,7 @@ def test_static_index_is_deterministic_and_contains_provenance(tmp_path, monkeyp
     assert "const list=el('ul')" not in page
     assert "shortProductName(representative.item_name,representative.main_item_ingr),'product-name'" in page
     # Example searches, with the newest effective date from the data.
-    assert 'data-q="다파글리플로진"' in page and 'data-q="2025-01-01"' in page
+    assert 'data-q="2025-01-01"' in page and '2025-01-01 시행분' in page
     # 저장 순서가 현재 개정 우선이므로 클라이언트는 재정렬하지 않는다.
     assert "const revisions=doc.revisions||[];" in page
     assert ".slice().sort" not in page
@@ -1060,7 +1060,7 @@ def test_search_section_heading_uses_the_subtle_divider():
     assert re.search(r"\.block>h2,\.related>summary>h2\{[^}]*border-bottom:1px solid var\(--line\)\}", page)
 
 
-def test_home_recent_chips_use_latest_date_action_order_and_original_ingredients():
+def test_home_examples_come_from_the_latest_revision():
     def document(date, entries):
         return {"version": {"시행일자": date}, "entries": [
             {"class_no": number, "action": action, "title": title} for number, action, title in entries
@@ -1072,30 +1072,21 @@ def test_home_recent_chips_use_latest_date_action_order_and_original_ingredients
         ("119", "변경", "한글 성분 경구제"),
         ("일반원칙", "변경", "일반 기준"),
         ("119", "신설", "[119] A&B 주사제 (품명: 예시)"),
+        ("119", "변경", "A&B 경구제"),
         ("", "notice", "고시문"),
     ])
-    extra = document("20260201", [
-        ("119", "변경", "Second"), ("119", "변경", "Third"), ("119", "변경", "Fourth"),
-        ("119", "변경", "Fifth"),
-    ])
+    extra = document("20260201", [("119", "변경", "Second"), ("119", "변경", "Third"), ("119", "변경", "Fourth")])
 
     def chips(page):
         return re.findall(r'<button type="button" data-q="([^"]+)">([^<]+)</button>', page)
 
-    fixed = [("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")]
     page = build_site.render_index_page([], "", [latest, older])
-    assert "최근 개정 (2026-02-01 시행)" in page
-    assert chips(page) == [
-        ("A&amp;B", "신설 A&amp;B"), ("한글 성분", "변경 한글 성분"),
-        ("Deleted", "삭제 Deleted"), ("2026-02-01", "4건 모두 보기"),
-        *fixed,
-    ]
+    assert "recent-revisions" not in page and not any(label.startswith(("신설", "변경")) for _, label in chips(page))
+    assert chips(page) == [("A&amp;B", "A&amp;B"), ("한글 성분", "한글 성분"), ("2026-02-01", "2026-02-01 시행분")]
     assert chips(build_site.render_index_page([], "", [latest, extra, older])) == [
-        ("A&amp;B", "신설 A&amp;B"), ("한글 성분", "변경 한글 성분"), ("Second", "변경 Second"),
-        ("Third", "변경 Third"), ("Fourth", "변경 Fourth"), ("Fifth", "변경 Fifth"),
-        ("2026-02-01", "8건 모두 보기"), *fixed,
+        ("A&amp;B", "A&amp;B"), ("한글 성분", "한글 성분"), ("Second", "Second"), ("Third", "Third"),
+        ("2026-02-01", "2026-02-01 시행분"),
     ]
-    assert chips(build_site.render_index_page([], "", [older])) == [
-        ("Older", "신설 Older"), ("2026-01-01", "1건 모두 보기"), *fixed,
-    ]
-    assert chips(build_site.render_index_page([], "")) == fixed
+    assert chips(build_site.render_index_page([], "", [])) == [("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")]
+
+
