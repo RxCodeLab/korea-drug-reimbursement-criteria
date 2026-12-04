@@ -19,7 +19,7 @@ from class_names import CLASS_NAMES_PATH, resolve_class_headings
 from common import BASE, DATA, validate_mfds_source
 from fetch_mfds import CLASS_HEADER, FORM_SUFFIX, term_groups_from_titles
 from search import ACTION_LABELS, ROLE_ORDER
-from tables import body_views, browser_table_views, human_view, walk_tables
+from tables import body_views, browser_table_views, cells_in_prose, human_view, walk_tables
 
 ASSETS = BASE / "assets"
 # Static files deployed as-is (e.g. search-engine verification files).
@@ -83,8 +83,9 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
         attachments = {a["ordinal"]: a for a in document["attachments"]}
         for entry in document["entries"]:
             source = attachments[entry["attachment_ordinal"]]
-            body, table_views = browser_table_views(entry.get("source_body", entry["body"]),
-                                                    entry.get("tables", ()), entry["title"])
+            source_body = entry.get("source_body", entry["body"])
+            body = source_body[:MAX_BODY_CHARS]
+            table_views = browser_table_views(body, entry.get("tables", ()), entry["title"])
             class_no = entry["class_no"]
             class_header = entry["class_header"]
             if class_header.strip() == f"[{class_no}]":
@@ -92,10 +93,10 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
             records.append({
                 "key": entry["block_identity"],
                 "title": entry["title"],
-                "body": body if table_views else body[:MAX_BODY_CHARS],
+                "body": body,
                 **({"table_views": table_views} if table_views else {}),
                 **({"annex_path": annex_page_path(entry)} if not class_no and entry.get("tables") else {}),
-                "truncated": not table_views and len(body) > MAX_BODY_CHARS,
+                "truncated": len(source_body) > len(body),
                 "action": entry["action"],
                 "class_no": class_no,
                 "class_header": class_header,
@@ -708,6 +709,8 @@ def notice_body_html(body: str, hira: bool, has_sections: bool | None = None) ->
 
 def table_html(view: dict, anchor: str) -> str:
     parts = [f'<div class="notice-table" id="{anchor}">']
+    if view.get("also_in_prose"):
+        parts.append('<p class="table-overlap">본문에도 같은 서식이 있습니다.</p>')
     if "text" in view:
         parts.extend([
             '<details class="table-toggle"><summary><span class="table-to-list">조합 목록으로 보기</span>'
@@ -726,10 +729,17 @@ def table_html(view: dict, anchor: str) -> str:
             parts.append("<tr>")
             for cell in row:
                 element = "th" if cell["scope"] else "td"
-                scope = f' scope="{cell["scope"]}"' if cell["scope"] else ""
+                attributes = ""
+                if cell["scope"]:
+                    attributes = f' id="{anchor}-h{cell["header_id"]}"'
+                    if cell["scope"] in {"col", "row"}:
+                        attributes += f' scope="{cell["scope"]}"'
+                elif cell.get("headers"):
+                    ids = " ".join(f"{anchor}-h{index}" for index in cell["headers"])
+                    attributes = f' headers="{ids}"'
                 first = " data-first" if cell["first"] else ""
                 check = '<span class="table-check" aria-hidden="true">✓ </span>' if cell["check"] else ""
-                parts.append(f'<{element}{scope}{first} rowspan="{cell["rowSpan"]}" colspan="{cell["colSpan"]}">'
+                parts.append(f'<{element}{attributes}{first} rowspan="{cell["rowSpan"]}" colspan="{cell["colSpan"]}">'
                              f'{check}{html_escape(cell["text"]).replace(chr(13), "&#13;")}</{element}>')
             parts.append("</tr>")
         parts.append(f"</{tag}>")
@@ -753,10 +763,9 @@ def criterion_body_html(record: dict, hira: bool, revision_id: str) -> tuple[str
         else:
             number += 1
             html.append(table_html(part, f"{revision_id}-table-{number}"))
-    original_tables = [
-        human_view(table, record["title"]) for table in walk_tables(record["tables"])
-        if "view" in table and not table["view"]["inline"]
-    ]
+    compact_prose = re.sub(r"\s+", "", "".join(part for part in sections if isinstance(part, str)))
+    original_tables = [{**human_view(table, record["title"]), "also_in_prose": cells_in_prose(table, compact_prose)}
+                       for table in walk_tables(record["tables"]) if "view" in table and not table["view"]["inline"]]
     if original_tables:
         html.append('<details class="table-source"><summary>고시 원문 표</summary>')
         html.extend(table_html(view, f"{revision_id}-table-{index}")

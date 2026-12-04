@@ -455,11 +455,20 @@ def round_trip_error(table: dict, text: str, title: str, heading: str) -> str | 
 
 
 def walk_tables(tables):
-    for table in tables:
+    for table, _ in tables_with_paths(tables):
         yield table
+
+
+def tables_with_paths(tables, parent_path=(), parent_cell=None):
+    for table in tables:
+        position = {"table_index": table["index"]}
+        if parent_cell is not None:
+            position.update(row=parent_cell["row"], column=parent_cell["col"])
+        path = (*parent_path, position)
+        yield table, path
         if not table.get("fallback"):
             for cell in sorted(table["cells"], key=lambda cell: (cell["row"], cell["col"])):
-                yield from walk_tables(cell.get("nested", ()))
+                yield from tables_with_paths(cell.get("nested", ()), path, cell)
 
 
 def matrix_tables(table):
@@ -581,19 +590,38 @@ def human_view(table: dict, title: str) -> dict:
     matrix = table["shape"] == "matrix"
     label_columns = table["cols"] - len(table["column_labels"]) if matrix else 1
     rows = [[] for _ in range(table["rows"])]
-    for cell in sorted(table["cells"], key=lambda cell: (cell["row"], cell["col"])):
+    cells = sorted(table["cells"], key=lambda cell: (cell["row"], cell["col"]))
+    column_headers = [(i, cell) for i, cell in enumerate(cells) if cell["row"] < headers]
+    row_headers = [(i, cell) for i, cell in enumerate(cells)
+                   if cell["row"] >= headers and cell["col"] < label_columns
+                   and (matrix or table["shape"] == "key-value")]
+    explicit_headers = (headers > 1 or any(cell["colSpan"] > 1 for _, cell in column_headers)
+                        or any(cell["rowSpan"] > 1 for _, cell in row_headers))
+    for index, cell in enumerate(cells):
         row, col = cell["row"], cell["col"]
         scope = ""
         if row < headers:
             scope = "colgroup" if cell["colSpan"] > 1 else "col"
         elif (matrix or table["shape"] == "key-value") and col < label_columns:
             scope = "rowgroup" if cell["rowSpan"] > 1 else "row"
-        rows[row].append({
+        rendered = {
             "text": cell["text"], "rowSpan": cell["rowSpan"], "colSpan": cell["colSpan"],
             "scope": scope, "first": col == 0,
             "check": matrix and row >= headers and col >= label_columns
             and _dehyphenate_cell_text(cell["text"]) in {"인정", "○", "◯", "O", "✓", "●"},
-        })
+        }
+        if scope:
+            rendered["header_id"] = index
+        elif explicit_headers:
+            rendered["headers"] = [
+                i for i, header in column_headers
+                if header["col"] < col + cell["colSpan"] and col < header["col"] + header["colSpan"]
+            ] + [
+                i for i, header in row_headers
+                if header["col"] < col and header["row"] < row + cell["rowSpan"]
+                and row < header["row"] + header["rowSpan"]
+            ]
+        rows[row].append(rendered)
     view = table["view"]
     return {"caption": view["heading"] or title, "headers": headers, "rows": rows}
 
@@ -612,26 +640,29 @@ def body_views(body: str, tables, title: str):
 
 
 def browser_table_views(body: str, tables, title: str):
-    pieces = []
     views = []
     offset = units = 0
     scopes = ("", "col", "row", "colgroup", "rowgroup")
     for table in view_ranges(tables):
         start, end = table["view"]["source_start"], table["view"]["source_end"]
-        before = body[offset:start]
-        pieces.append(before)
-        units += len(before.encode("utf-16-le")) // 2
+        if end > len(body):
+            break
+        units += len(body[offset:start].encode("utf-16-le")) // 2
         browser_start = units
         view = human_view(table, title)
-        reading = _flat_source(table) if table["shape"] == "matrix" else body[start:end]
-        pieces.append(reading)
-        units += len(reading.encode("utf-16-le")) // 2
+        units += len(body[start:end].encode("utf-16-le")) // 2
         rows = [
             [[cell["text"], cell["rowSpan"], cell["colSpan"],
-              scopes.index(cell["scope"]) | (8 if cell["first"] else 0) | (16 if cell["check"] else 0)]
+              scopes.index(cell["scope"]) | (8 if cell["first"] else 0) | (16 if cell["check"] else 0),
+              *([cell["headers"]] if cell.get("headers") else ())]
              for cell in row] for row in view["rows"]
         ]
         views.append([browser_start, units, view["caption"], view["headers"], rows])
         offset = end
-    pieces.append(body[offset:])
-    return "".join(pieces), views
+    return views
+
+
+def cells_in_prose(table: dict, compact_prose: str) -> bool:
+    cells = [re.sub(r"\s+", "", normalize_punctuation(cell["text"]))
+             for cell in table["cells"] if cell["text"].strip()]
+    return bool(cells) and all(cell in compact_prose for cell in cells)

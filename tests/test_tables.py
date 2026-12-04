@@ -1,4 +1,8 @@
+import json
+import re
+import subprocess
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -6,7 +10,8 @@ import build_site
 import documents
 import ingest
 import verify
-from outline import entry_trees, walk_nodes
+from outline import entry_trees, render_text, walk_nodes
+from outline_export import export
 from tables import llm_view, parse_llm_view, table_grid, view_ranges
 
 
@@ -83,7 +88,14 @@ def test_diabetes_matrix_golden(parsed_notice, number):
     tree = next(tree for entry, tree in entry_trees(notice) if entry is criterion)
     assert any(node["kind"] == "table" and node["text"] == text for node in walk_nodes(tree))
     html, _ = build_site.criterion_body_html(criterion, False, "revision-1")
-    assert '<th scope="colgroup" data-first rowspan="2" colspan="2">' in html
+    assert re.search(r'<th id="revision-1-table-\d+-h\d+" data-first rowspan="2" colspan="2">', html)
+    assert 'scope="colgroup"' not in html
+    assert 'scope="rowgroup"' not in html
+    header_ids = {key: " ".join(text.split())
+                  for key, text in re.findall(r'<th id="([^"]+)"[^>]*>([^<]*)</th>', html)}
+    marked_cells = re.findall(r'<td headers="([^"]+)"[^>]*><span class="table-check"', html)
+    assert len(marked_cells) == len(EXPECTED_PAIRS)
+    assert any({"SGLT-2 inhibitor", "Metformin"} <= {header_ids[key] for key in ids.split()} for ids in marked_cells)
     assert html.count('class="table-check"') == len(EXPECTED_PAIRS)
     assert not verify.table_errors(notice)
 
@@ -210,6 +222,107 @@ def test_original_table_stays_out_of_body_and_browser_index(parsed_notice):
     assert "[표] " + entry["title"] not in row["body"]
     entry["body"] += "\n\n" + facts
     assert any("같은 셀 내용" in error for error in verify.table_errors(notice))
+
+
+def test_browser_search_recovers_all_pre_b8_phrases():
+    fixture = Path(__file__).parent / "fixtures/b8-search-phrases.json"
+    rows = build_site.build_index(build_site.load_normalized())
+    browser_rows = [
+        build_site.browser_record(row, build_site.CRITERIA_INDEX_FIELDS if row["class_no"]
+                                  else build_site.DOCUMENT_INDEX_FIELDS)
+        for row in rows
+    ]
+    subprocess.run(["node", "-e", """
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const {searchableCriterion, searchTerms} = require(process.argv[1]);
+const fixture = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const rows = JSON.parse(fs.readFileSync(0, 'utf8')).map(searchableCriterion);
+assert.equal(fixture.groups.flatMap(group => group.phrases).length, 94);
+for (const {sequences, phrases} of fixture.groups) {
+    const expected = sequences.map(sequence => [sequence, fixture.title]);
+    for (const phrase of phrases) {
+        const terms = searchTerms(phrase);
+        const actual = rows.filter(row => terms.some(term => row.searchFields.some(field => field.includes(term))))
+            .map(row => [row.sequence, row.title]).sort();
+        assert.deepEqual(actual, expected, phrase);
+    }
+}
+""", str(build_site.ASSETS / "search-core.js"), str(fixture)],
+                   input=json.dumps(browser_rows, ensure_ascii=False).encode("utf-8"), check=True)
+
+
+@pytest.mark.parametrize("edit", ["both_bodies", "inside_source_range"])
+def test_publication_rejects_table_source_tampering(parsed_notice, tmp_path, monkeypatch, edit):
+    notice = deepcopy(parsed_notice("2026-242"))
+    sequence = notice["version"]["행정규칙일련번호"]
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    source = next(ingest.RAW.glob("*_2026-242/meta.json")).parent
+    (raw / source.name).symlink_to(source, target_is_directory=True)
+    normalized = tmp_path / "normalized"
+    normalized.mkdir()
+    (tmp_path / "versions.json").write_text(json.dumps([notice["version"]]), encoding="utf-8")
+    monkeypatch.setattr(verify, "RAW", raw)
+    monkeypatch.setattr(verify, "NORMALIZED", normalized)
+    monkeypatch.setattr(verify, "DATA", tmp_path)
+    monkeypatch.setattr(verify, "validate_mfds_items", lambda: [])
+    monkeypatch.setattr(verify, "_published_hira_rows", lambda *_: ([], []))
+    monkeypatch.setattr(verify, "validate_class_names", lambda *_: [])
+    monkeypatch.setattr(ingest, "DB_PATH", tmp_path / "criteria.db")
+    monkeypatch.setattr(verify, "DB_PATH", ingest.DB_PATH)
+
+    def publish_errors():
+        (normalized / f"{sequence}.json").write_text(json.dumps(notice), encoding="utf-8")
+        ingest._rebuild_database([notice])
+        return verify.validate()
+
+    assert publish_errors() == []
+    entry = next(entry for entry in notice["entries"] if entry["title"] == "당뇨병용제")
+    if edit == "both_bodies":
+        for field in ("body", "source_body"):
+            entry[field] = entry[field].replace("인정함", "제외함", 1)
+    else:
+        matrix = next(table for table in view_ranges(entry["tables"]) if table["shape"] == "matrix")
+        start, end = (matrix["view"][key] for key in ("source_start", "source_end"))
+        entry["source_body"] = entry["source_body"][:start] + ("X" * (end - start)) + entry["source_body"][end:]
+    assert not verify.table_errors(notice)
+    assert any("첨부에서 다시 파싱한 표 항목" in error for error in publish_errors())
+
+
+@pytest.mark.parametrize("number", ["2022-160", "2022-312", "2024-55"])
+def test_annex_labels_the_form_also_printed_in_prose(parsed_notice, number):
+    notice = parsed_notice(number)
+    entry = next(entry for entry in notice["entries"] if entry["title"].startswith("[별지 3]"))
+    html, _ = build_site.criterion_body_html(entry, False, "revision-1")
+    repeated = r'<div class="notice-table"[^>]*><p class="table-overlap">본문에도 같은 서식이 있습니다\.</p>'
+    assert re.search(repeated + r'(?:(?!</table>).)*사전심사\s*결과', html, re.DOTALL)
+    assert html.count("비밀보장과 정보교환") >= 2
+
+
+def test_outline_exports_non_inline_criterion_facts_with_nested_cell_path(parsed_notice, tmp_path):
+    notice = parsed_notice("2024-186")
+    sequence = notice["version"]["행정규칙일련번호"]
+    normalized = tmp_path / "normalized"
+    normalized.mkdir()
+    (normalized / f"{sequence}.json").write_text(json.dumps(notice), encoding="utf-8")
+    output = tmp_path / "outline"
+    export(normalized, output)
+    exported = json.loads((output / f"{sequence}.json").read_text())
+    [record] = [record for record in exported["table_facts"] if "Item: Well; Score: 0" in record["facts"]]
+    assert record["notice_number"] == "2024-186"
+    assert record["sequence"] == sequence
+    assert record["attachment_ordinal"] == 3
+    assert record["table_path"] == [
+        {"table_index": 5}, {"row": 1, "column": 1, "table_index": 4}, {"row": 0, "column": 0, "table_index": 0},
+    ]
+    assert record["source_url"] == f"https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq={sequence}"
+    entry = next(entry for entry in notice["entries"] if entry["block_identity"] == record["block_identity"])
+    assert record["attachment_sha256"] == entry["attachment_sha256"]
+    assert "Item: Well; Score: 0" not in entry["body"]
+    tree = next(tree for tree in exported["entries"] if tree["front_matter"]["block_identity"] == record["block_identity"])
+    assert render_text(tree) == entry["body"]
+    assert "Item: Well; Score: 0" in (output / f"{sequence}.md").read_text()
 
 
 def test_multilevel_headers_and_literal_field_separators():
