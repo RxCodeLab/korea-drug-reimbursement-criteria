@@ -31,7 +31,7 @@ from time import perf_counter
 
 from mfds_storage import CAUTIONS_PATH, ITEMS_DIR, now_utc
 from criteria_constants import (
-    ATTACHMENT_NAME, CLASS_HEADER, DOC_SPECS, EE, FORM_SUFFIX, LATIN, PUMMYEONG, UD, WHITESPACE,
+    CLASS_HEADER, DOC_SPECS, EE, UD, WHITESPACE,
     DocSpec, MFDS_SCHEMA_VERSION as SCHEMA_VERSION, term_groups_from_titles,
 )
 from common import (
