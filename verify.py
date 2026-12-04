@@ -8,12 +8,13 @@ import sqlite3
 import sys
 import tempfile
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
-from common import DATA, DB_PATH, RAW, has_credential_query
-from documents import normalize_punctuation
-from ingest import RE_PUMMYEONG, norm_title
+from common import DATA, DB_PATH, RAW, has_credential_query, validate_notice_dates
+from documents import PARSER_VERSION, normalize_punctuation
+from ingest import FTS_TABLE_SQL, RE_PUMMYEONG, _SCHEMA_VERSION, _fingerprint, norm_title, select_renditions
 
 NORMALIZED = DATA / "normalized"
 MFDS_ITEMS = DATA / "mfds" / "items"
@@ -113,8 +114,13 @@ def validate_mfds_items(items_dir: Path = MFDS_ITEMS) -> list[str]:
             sequence = str(item["item_seq"])
             if item.get("schema_version") != 1 or item.get("complete") is not True:
                 raise ValueError("schema-v1 MFDS 품목 형식에 맞지 않습니다")
-            if path.stem != sequence:
+            if not re.fullmatch(r"[0-9]+", sequence) or path.stem != sequence:
                 raise ValueError("파일명과 품목기준코드가 다릅니다")
+            for field in ("item_name", "entp_name", "main_item_ingr", "permit_date"):
+                if not isinstance(item[field], str):
+                    raise ValueError(f"필수 품목 정보의 형식이 잘못되었습니다: {field}")
+            if not isinstance(item.get("main_item_ingr_eng", ""), str):
+                raise ValueError("품목 정보의 형식이 잘못되었습니다: main_item_ingr_eng")
             if has_credential_query(item["source_url"]):
                 raise ValueError("출처 URL에 인증정보가 들어 있습니다")
             revisions = item["revisions"]
@@ -131,11 +137,71 @@ def validate_mfds_items(items_dir: Path = MFDS_ITEMS) -> list[str]:
                 if content_hash in seen:
                     raise ValueError("같은 효능·효과 개정이 중복되었습니다")
                 seen.add(content_hash)
-                if not revision["first_observed_at"] or not revision["last_observed_at"]:
-                    raise ValueError("관찰 시각이 없습니다")
+                try:
+                    first = datetime.fromisoformat(revision["first_observed_at"])
+                    last = datetime.fromisoformat(revision["last_observed_at"])
+                except (TypeError, ValueError):
+                    raise ValueError("관찰 시각이 ISO 8601 형식에 맞지 않습니다") from None
+                if first.tzinfo is None or last.tzinfo is None or first > last:
+                    raise ValueError("관찰 시각의 시간대 또는 순서가 올바르지 않습니다")
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             errors.append(f"{path}: {exc}")
     return errors
+
+
+def _notice_list_errors(metas: dict[str, dict]) -> list[str]:
+    path = DATA / "versions.json"
+    errors = []
+    try:
+        versions = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(versions, list) or not versions:
+            raise ValueError("고시 목록이 비어 있거나 형식에 맞지 않습니다")
+        seen = set()
+        for version in versions:
+            sequence = version["행정규칙일련번호"]
+            validate_notice_dates(version)
+            if sequence in seen:
+                errors.append(f"고시 목록의 일련번호가 중복되었습니다: {sequence}")
+            seen.add(sequence)
+            if sequence not in metas:
+                errors.append(f"고시 목록의 원본 매니페스트가 없습니다: {sequence}")
+            elif metas[sequence]["version"] != version:
+                errors.append(f"고시 목록과 원본 매니페스트의 고시 정보가 다릅니다: {sequence}")
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        errors.append(f"고시 목록 {path}: {exc}")
+    return errors
+
+
+def _normalized_provenance(document: dict, meta: dict) -> None:
+    if (document.get("schema_version") != _SCHEMA_VERSION or document.get("parser_version") != PARSER_VERSION
+            or document.get("input_fingerprint") != _fingerprint(meta)):
+        raise ValueError("정규화 문서의 출처 스키마, 파서 버전 또는 입력 지문이 일치하지 않습니다")
+    source = {attachment["ordinal"]: attachment for attachment in meta["attachments"]}
+    parsed = {attachment["ordinal"]: attachment for attachment in document["attachments"]}
+    if len(parsed) != len(document["attachments"]) or any(type(ordinal) is not int for ordinal in parsed):
+        raise ValueError("정규화 첨부파일 순번이 중복되었거나 잘못되었습니다")
+    if set(source) != set(parsed):
+        raise ValueError("첨부파일 출처 집합이 일치하지 않습니다")
+    selected_ordinals = {attachment["ordinal"] for attachment in select_renditions(meta["attachments"])}
+    for ordinal, attachment in source.items():
+        record = parsed[ordinal]
+        if any(key not in record or record[key] != value for key, value in attachment.items()):
+            raise ValueError(f"첨부파일 출처가 원본 매니페스트와 다릅니다: {ordinal}")
+        selected = ordinal in selected_ordinals
+        statuses = {"complete"} if selected else {"not_selected"}
+        if selected and attachment["role"] not in REQUIRED_ROLES:
+            statuses.add("failed")
+        if (record.get("parser_version") != PARSER_VERSION or record.get("selected") is not selected
+                or record.get("parser_status") not in statuses):
+            raise ValueError(f"첨부파일의 출처 파싱 정보가 올바르지 않습니다: {ordinal}")
+    for entry in document["entries"]:
+        ordinal = entry["attachment_ordinal"]
+        if type(ordinal) is not int:
+            raise ValueError("항목의 첨부파일 순번은 정수여야 합니다")
+        attachment = parsed.get(ordinal)
+        if (attachment is None or attachment["sha256"] != entry["attachment_sha256"]
+                or attachment["parser_status"] != "complete"):
+            raise ValueError("항목의 출처 정보가 일치하지 않습니다")
 
 
 def validate() -> list[str]:
@@ -147,6 +213,7 @@ def validate() -> list[str]:
             if meta.get("schema_version") != 1 or meta.get("complete") is not True:
                 raise ValueError("schema-v1 매니페스트 형식에 맞지 않습니다")
             version = meta["version"]
+            validate_notice_dates(version)
             sequence = version["행정규칙일련번호"]
             if sequence in metas:
                 raise ValueError(f"일련번호가 중복되었습니다: {sequence}")
@@ -156,8 +223,8 @@ def validate() -> list[str]:
             ordinals: set[int] = set()
             for attachment in attachments:
                 ordinal = attachment["ordinal"]
-                if ordinal in ordinals:
-                    raise ValueError(f"첨부파일 순번이 중복되었습니다: {ordinal}")
+                if type(ordinal) is not int or ordinal in ordinals:
+                    raise ValueError("첨부파일 순번이 중복되었거나 잘못되었습니다")
                 ordinals.add(ordinal)
                 if attachment.get("status") != "complete" or has_credential_query(attachment["source_url"]):
                     raise ValueError(f"안전하지 않거나 완료되지 않은 첨부파일입니다: {ordinal}")
@@ -169,24 +236,20 @@ def validate() -> list[str]:
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             errors.append(f"{meta_path}: {exc}")
 
+    errors.extend(_notice_list_errors(metas))
     normalized: dict[str, dict] = {}
     for path in sorted(NORMALIZED.glob("*.json")) if NORMALIZED.exists() else []:
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
+            validate_notice_dates(document["version"])
             sequence = document["version"]["행정규칙일련번호"]
+            if sequence in normalized:
+                raise ValueError(f"정규화 일련번호가 중복되었습니다: {sequence}")
             if document.get("complete") is not True or sequence not in metas:
                 raise ValueError("원본이 없거나 내용이 온전하지 않은 정규화 문서입니다")
             if document["version"] != metas[sequence]["version"]:
                 raise ValueError("정규화 문서의 고시 정보가 원본 매니페스트와 다릅니다")
-            source = {a["ordinal"]: a["sha256"] for a in metas[sequence]["attachments"]}
-            parsed = {a["ordinal"]: a for a in document["attachments"]}
-            if set(source) != set(parsed):
-                raise ValueError("첨부파일 출처 집합이 일치하지 않습니다")
-            if any(parsed[o]["sha256"] != sha for o, sha in source.items()):
-                raise ValueError("첨부파일 출처 SHA-256이 일치하지 않습니다")
-            for entry in document["entries"]:
-                if source.get(entry["attachment_ordinal"]) != entry["attachment_sha256"]:
-                    raise ValueError("항목의 출처 정보가 일치하지 않습니다")
+            _normalized_provenance(document, metas[sequence])
             boundary_errors = entry_boundary_errors(document)
             if boundary_errors:
                 raise ValueError("; ".join(boundary_errors))
@@ -221,27 +284,29 @@ def validate_database(normalized: dict[str, dict]) -> list[str]:
     if not DB_PATH.is_file():
         return [f"데이터베이스가 없습니다: {DB_PATH}"]
     expected_entries = sum(len(document["entries"]) for document in normalized.values())
-    expected_keys = {
-        (sequence, entry["attachment_ordinal"], entry["block_identity"])
+    entry_fields = ("body", "action", "title")
+    expected_rows = {
+        (sequence, entry["attachment_ordinal"], entry["block_identity"]): tuple(entry[field] for field in entry_fields)
         for sequence, document in normalized.items()
         for entry in document["entries"]
     }
     errors: list[str] = []
-    if len(expected_keys) != expected_entries:
+    if len(expected_rows) != expected_entries:
         errors.append("정규화 항목 식별자(일련번호, 첨부 순번, block_identity)가 중복됩니다")
     # FTS5 integrity-check is an INSERT and needs a writable connection; check a temporary copy, never the original.
     try:
         with tempfile.TemporaryDirectory(prefix="verify-db-") as scratch:
             copy = Path(scratch) / DB_PATH.name
             shutil.copyfile(DB_PATH, copy)
-            errors.extend(_check_database_copy(copy, normalized, expected_entries, expected_keys))
+            errors.extend(_check_database_copy(copy, len(normalized), expected_rows, entry_fields))
     except (OSError, sqlite3.Error) as exc:
         errors.append(f"SQLite 검증 실패: {exc}")
     return errors
 
 
 def _check_database_copy(
-    path: Path, normalized: dict[str, dict], expected_entries: int, expected_keys: set[tuple[str, int, str]],
+    path: Path, expected_versions: int, expected_rows: dict[tuple[str, int, str], tuple[str, ...]],
+    entry_fields: tuple[str, ...],
 ) -> list[str]:
     errors: list[str] = []
     con = sqlite3.connect(path)
@@ -253,40 +318,38 @@ def _check_database_copy(
         if foreign_keys:
             errors.append(f"SQLite foreign_key_check 결과: {foreign_keys[:5]}")
         versions = con.execute("SELECT count(*) FROM versions").fetchone()[0]
-        if versions != len(normalized):
-            errors.append(f"SQLite 버전 수 {versions}개가 정규화 문서 수 {len(normalized)}개와 다릅니다")
-        stored_keys = set(con.execute(
-            "SELECT v.일련번호, a.ordinal, e.block_identity FROM entries e "
-            "JOIN versions v ON v.ver_id = e.ver_id JOIN attachments a ON a.attachment_id = e.attachment_id"
-        ).fetchall())
-        if len(stored_keys) != expected_entries or stored_keys != expected_keys:
-            missing = sorted(expected_keys - stored_keys)[:3]
-            extra = sorted(stored_keys - expected_keys)[:3]
+        if versions != expected_versions:
+            errors.append(f"SQLite 버전 수 {versions}개가 정규화 문서 수 {expected_versions}개와 다릅니다")
+        rows = con.execute(
+            "SELECT v.일련번호, a.ordinal, e.block_identity, e.body, e.action, e.title FROM entries e "
+            "JOIN versions v ON v.ver_id = e.ver_id "
+            "JOIN attachments a ON a.attachment_id = e.attachment_id AND a.ver_id = e.ver_id"
+        ).fetchall()
+        stored_rows = {(sequence, ordinal, identity): (body, action, title)
+                       for sequence, ordinal, identity, body, action, title in rows}
+        if len(rows) != len(stored_rows) or stored_rows.keys() != expected_rows.keys():
+            missing = sorted(expected_rows.keys() - stored_rows.keys())[:3]
+            extra = sorted(stored_rows.keys() - expected_rows.keys())[:3]
             errors.append(
-                f"SQLite 항목 {len(stored_keys)}개가 정규화 항목 {expected_entries}개와 일치하지 않습니다"
+                f"SQLite 항목 {len(rows)}개가 정규화 항목 {len(expected_rows)}개와 일치하지 않습니다"
                 f" (누락 예={missing} 추가 예={extra})"
             )
-        # count(*) on an external-content FTS reads the source table, so check the index itself (raises on failure).
-        con.execute("INSERT INTO fts(fts) VALUES('integrity-check')")
-        for sequence, document in normalized.items():
-            for entry in document["entries"][:1]:
-                matched = con.execute(
-                    "SELECT count(*) FROM fts f JOIN entries e ON e.id = f.rowid JOIN versions v ON v.ver_id = e.ver_id "
-                    "WHERE v.일련번호 = ? AND e.block_identity = ? AND fts MATCH ?",
-                    (sequence, entry["block_identity"], _fts_phrase(entry["title"])),
-                ).fetchone()[0]
-                if matched != 1:
-                    errors.append(f"FTS 색인이 항목 제목을 찾지 못합니다: {sequence} {entry['title'][:40]}")
-                    break
+        for key in sorted(stored_rows.keys() & expected_rows.keys()):
+            different_fields = [field for field, actual, expected in zip(entry_fields, stored_rows[key], expected_rows[key])
+                                if actual != expected]
+            if different_fields:
+                errors.append(f"SQLite 항목의 내용이 정규화 문서와 다릅니다: {key} ({', '.join(different_fields)})")
+        fts_schema = con.execute("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'fts'").fetchone()
+        if fts_schema != (FTS_TABLE_SQL,):
+            errors.append("FTS 스키마가 게시용 외부 콘텐츠 색인 정의와 일치하지 않습니다")
+        else:
+            try:
+                con.execute("INSERT INTO fts(fts, rank) VALUES('integrity-check', 1)")
+            except sqlite3.Error as exc:
+                errors.append(f"FTS 색인 검증 실패: {exc}")
     finally:
         con.close()
     return errors
-
-
-def _fts_phrase(text: str) -> str:
-    """The title's first word as a quoted FTS5 phrase token."""
-    words = [w for w in re.split(r"[^0-9A-Za-z가-힣]+", text) if w]
-    return '"' + (words[0] if words else text).replace('"', '""') + '"'
 
 
 def main() -> None:

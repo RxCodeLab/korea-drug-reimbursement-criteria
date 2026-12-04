@@ -11,8 +11,9 @@ import zipfile
 from pathlib import Path
 
 from common import (
-    RAW, RULE_NAME, api_json, atomic_json, credential_free_url, http_get,
-    parse_changes_since, redact_text, redact_url, require_oc,
+    LAW_ATTACHMENT_FORMAT_RANK, RAW, RULE_NAME, api_json, atomic_json, attachment_role,
+    credential_free_url, http_get, parse_changes_since, parse_url_query, redact_text,
+    redact_url, require_oc, supported_attachment_type,
 )
 
 LIST_URL = "https://www.law.go.kr/DRF/lawSearch.do"
@@ -33,19 +34,6 @@ def filter_versions(versions: list[dict], changes_since: str | None) -> list[dic
 
 def version_metadata(item: dict) -> dict:
     return {field: item.get(field, "") for field in VERSION_FIELDS}
-
-
-def attachment_role(name: str) -> str:
-    normalized = name.lower()
-    checks = (
-        ("comparison", ("신구", "대비", "비교", "대조", "comparison")),
-        ("transition", ("경과", "transition")),
-        ("reason", ("개정이유", "제개정이유", "이유서", "reason")),
-        ("qa", ("질의", "응답", "q&a", "qa", "문답")),
-        ("annex", ("별지", "별첨", "부록", "annex")),
-        ("notice", ("고시", "공고", "notice")),
-    )
-    return next((role for role, terms in checks if any(term in normalized for term in terms)), "other")
 
 
 def safe_filename(name: str, ordinal: int) -> str:
@@ -86,16 +74,21 @@ def completed_meta_valid(meta_path: Path, item: dict) -> bool:
         if meta.get("version") != version_metadata(item):
             return False
         attachments = meta.get("attachments")
-        if not isinstance(attachments, list):
+        if not isinstance(attachments, list) or not attachments:
             return False
+        ordinals = set()
         for attachment in attachments:
             required = {"ordinal", "source_url", "original_name", "stored_name", "format",
                         "role", "size", "sha256", "status"}
-            if set(attachment) != required or attachment["status"] != "complete":
+            if not isinstance(attachment, dict) or set(attachment) != required or attachment["status"] != "complete":
                 return False
+            ordinal = attachment["ordinal"]
+            if type(ordinal) is not int or ordinal in ordinals:
+                return False
+            ordinals.add(ordinal)
             if credential_free_url(attachment["source_url"]) != attachment["source_url"]:
                 return False
-            if attachment["role"] != attachment_role(attachment["original_name"]):
+            if not supported_attachment_type(attachment):
                 return False
             stored_name = attachment["stored_name"]
             if not isinstance(stored_name, str) or Path(stored_name).name != stored_name:
@@ -114,21 +107,35 @@ def list_versions() -> list[dict]:
     versions: list[dict] = []
     for nw in (1, 2):
         page = 1
+        expected_total = None
+        page_serials: set[str] = set()
         while True:
             j = api_json(LIST_URL, {
                 "OC": oc, "target": "admrul", "type": "JSON", "nw": nw,
                 "query": RULE_NAME.removesuffix("(약제)"), "display": 100, "page": page, "sort": "efdes",
             })
-            body = j.get("AdmRulSearch", {})
+            body = j.get("AdmRulSearch")
+            if not isinstance(body, dict) or "totalCnt" not in body:
+                raise ValueError("법제처 고시 목록의 전체 건수가 없습니다")
             page_items = body.get("admrul", [])
             if isinstance(page_items, dict):
                 page_items = [page_items]
+            total = int(body["totalCnt"])
+            if expected_total is None:
+                expected_total = total
+            expected_page_size = min(100, total - (page - 1) * 100)
+            if total != expected_total or not isinstance(page_items, list) or len(page_items) != expected_page_size:
+                raise ValueError(f"법제처 고시 목록의 건수가 일치하지 않습니다: 조회 {nw}, 페이지 {page}")
+            for it in page_items:
+                serial = str(it["행정규칙일련번호"])
+                if serial in page_serials:
+                    raise ValueError(f"법제처 고시 목록의 일련번호가 중복되었습니다: 조회 {nw}, 페이지 {page}")
+                page_serials.add(serial)
             versions.extend(
                 it for it in page_items
                 if str(it.get("행정규칙ID")) == RULE_ID and it.get("시행일자", "") >= FIRST_EFFECTIVE
             )
-            total = int(body.get("totalCnt", 0))
-            if page * 100 >= total or not page_items:
+            if page * 100 >= total:
                 break
             page += 1
     seen: dict[str, dict] = {}
@@ -151,13 +158,13 @@ def attachment_pairs(links: object, names: object) -> list[tuple[int, str, str]]
     seen = set()
     for ordinal, (link, name) in enumerate(zip(links, names), start=1):
         full_url = link if link.startswith(("http://", "https://")) else urllib.parse.urljoin("https://www.law.go.kr", link)
-        parts = urllib.parse.urlsplit(full_url)
+        parts, _ = parse_url_query(full_url)
         host = (parts.hostname or "").casefold()
         if parts.scheme == "http" and (host == "law.go.kr" or host.endswith(".law.go.kr")):
             parts = parts._replace(scheme="https")
-            full_url = urllib.parse.urlunsplit(parts)
         if parts.scheme != "https" or not (host == "law.go.kr" or host.endswith(".law.go.kr")):
             raise ValueError(f"신뢰할 수 없는 첨부파일 URL입니다: {redact_url(full_url)}")
+        full_url = parts._replace(netloc=parts.netloc.rsplit("@", 1)[-1]).geturl()
         key = (credential_free_url(full_url), name)
         if key not in seen:
             seen.add(key)
@@ -167,44 +174,68 @@ def attachment_pairs(links: object, names: object) -> list[tuple[int, str, str]]
 
 def download_attachment(vdir: Path, ordinal: int, url: str, name: str) -> tuple[dict, Path]:
     fmt = format_for_name(name)
+    if fmt not in LAW_ATTACHMENT_FORMAT_RANK:
+        raise ValueError("지원하지 않는 첨부파일 형식입니다")
     stored_name = safe_filename(name, ordinal)
+    source_url = credential_free_url(url)
     fd, temporary_name = tempfile.mkstemp(prefix=".download-", suffix=".tmp", dir=vdir)
     try:
         with os.fdopen(fd, "wb") as temporary:
-            temporary.write(http_get(url))
+            try:
+                temporary.write(http_get(url))
+            finally:
+                time.sleep(0.3)
         temporary = Path(temporary_name)
         size, digest = validate_payload(temporary, fmt)
     except Exception:
         Path(temporary_name).unlink(missing_ok=True)
         raise
     return {
-        "ordinal": ordinal, "source_url": credential_free_url(url),
+        "ordinal": ordinal, "source_url": source_url,
         "original_name": name, "stored_name": stored_name, "format": fmt,
         "role": attachment_role(name), "size": size, "sha256": digest, "status": "complete",
     }, temporary
 
 
-def fetch_version(it: dict, reconcile: bool = False) -> None:
-    oc = require_oc()
+def _version_dir(it: dict) -> Path:
     seq = it["행정규칙일련번호"]
-    vdir = RAW / f"{it['시행일자']}_{it['발령번호'].replace('/', '-')}"
+    legacy = RAW / f"{it['시행일자']}_{it['발령번호'].replace('/', '-')}"
+    distinct = legacy.with_name(f"{legacy.name}_{urllib.parse.quote(seq, safe='')}")
+    if distinct.exists():
+        return distinct
+    try:
+        meta = json.loads((legacy / "meta.json").read_text(encoding="utf-8"))
+        owner = meta["version"]["행정규칙일련번호"]
+    except (FileNotFoundError, KeyError, TypeError, ValueError):
+        return legacy
+    return legacy if owner == seq else distinct
+
+
+def fetch_version(it: dict, reconcile: bool = False) -> None:
+    seq = it["행정규칙일련번호"]
+    vdir = _version_dir(it)
     meta_p = vdir / "meta.json"
     if not reconcile and meta_p.exists() and completed_meta_valid(meta_p, it):
         return
-    j = api_json(SVC_URL, {"OC": oc, "target": "admrul", "ID": seq, "type": "JSON"})
+    oc = require_oc()
+    try:
+        j = api_json(SVC_URL, {"OC": oc, "target": "admrul", "ID": seq, "type": "JSON"})
+    finally:
+        time.sleep(0.2)
     svc = j.get("AdmRulService")
     if not isinstance(svc, dict):
-        # 오류 응답(인증 실패, 점검 등)은 AdmRulService 없이 온다. 빈 서비스로 취급하면
-        # 첨부 0건의 complete manifest가 정상 manifest를 덮어쓴다.
-        raise RuntimeError(f"법제처 응답에 AdmRulService가 없습니다: {redact_text(json.dumps(j, ensure_ascii=False)[:200])}")
+        encoded_account = json.dumps(oc, ensure_ascii=False)[1:-1]
+        detail = redact_text(json.dumps(j, ensure_ascii=False), secret=encoded_account)[:200]
+        raise RuntimeError(f"법제처 응답에 AdmRulService가 없습니다: {detail}")
     att = svc.get("첨부파일", {}) or {}
     pairs = attachment_pairs(att.get("첨부파일링크", []), att.get("첨부파일명", []))
+    if not pairs:
+        raise ValueError("첨부파일이 없습니다")
     vdir.mkdir(parents=True, exist_ok=True)
     staged: list[tuple[dict, Path]] = []
     try:
         for ordinal, link, name in pairs:
             staged.append(download_attachment(vdir, ordinal, link, name))
-            time.sleep(0.3)
         for attachment, temporary in staged:
             os.replace(temporary, vdir / attachment["stored_name"])
         attachments = [attachment for attachment, _ in staged]
@@ -242,13 +273,12 @@ def main() -> None:
         targets = targets[-args.limit:]
     reconcile = args.reconcile or bool(args.changes_since)
     failures = []
-    for i, it in enumerate(targets):
+    for it in targets:
         try:
             fetch_version(it, reconcile=reconcile)
         except Exception as e:  # noqa: BLE001
             failures.append(it)
             print(f"[실패] {it['시행일자']} {it['발령번호']}: {redact_text(str(e))}", file=sys.stderr)
-        time.sleep(0.2)
     if failures:
         raise SystemExit(f"{len(failures)}개 버전을 처리하지 못했습니다")
 

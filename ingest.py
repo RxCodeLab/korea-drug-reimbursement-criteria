@@ -9,14 +9,19 @@ import tempfile
 import unicodedata
 from pathlib import Path
 from typing import Any
-from common import DATA, DB_PATH, RAW, has_credential_query
+from common import (
+    DATA, DB_PATH, LAW_ATTACHMENT_FORMAT_RANK, RAW, has_credential_query,
+    supported_attachment_type, validate_notice_dates,
+)
 from documents import PARSER_VERSION, ExtractionError, extract_document, normalize_punctuation
 
 NORMALIZED = DATA / "normalized"
 _SCHEMA_VERSION = 1
 _REQUIRED_ROLES = {"annex", "notice"}
-_ROLES = {"annex", "notice", "qa", "transition", "reason", "comparison", "other"}
-_FORMAT_RANK = {"hwpx": 0, "hwp": 1, "pdf": 2}
+FTS_TABLE_SQL = (
+    "CREATE VIRTUAL TABLE fts USING fts5(title, body, content='entries', "
+    "content_rowid='id', tokenize='unicode61 remove_diacritics 2')"
+)
 
 # These patterns expect text already passed through documents.normalize_punctuation (ASCII punctuation).
 RE_CLASS_HEADER = re.compile(r"^\[(\d{3}|일반원칙)\]\s*(\S.*)$")
@@ -74,14 +79,18 @@ def _validate_meta(path: Path) -> dict[str, Any]:
     required_version = {"행정규칙일련번호", "시행일자", "발령일자", "발령번호", "행정규칙명"}
     if not isinstance(version, dict) or not required_version <= version.keys() or not isinstance(attachments, list):
         raise RuntimeError(f"메타데이터가 표준 구조에 맞지 않습니다: {path}")
+    try:
+        validate_notice_dates(version)
+    except ValueError as exc:
+        raise RuntimeError(f"{path}: {exc}") from exc
     seen_ordinals: set[int] = set()
     for attachment in attachments:
         required = {"ordinal", "source_url", "original_name", "stored_name", "format", "role", "size", "sha256", "status"}
         if not isinstance(attachment, dict) or not required <= attachment.keys():
             raise RuntimeError(f"첨부파일 정보가 표준 구조에 맞지 않습니다: {path}")
-        if attachment["status"] != "complete" or attachment["format"] not in _FORMAT_RANK or attachment["role"] not in _ROLES:
+        if attachment["status"] != "complete" or not supported_attachment_type(attachment):
             raise RuntimeError(f"지원하지 않거나 내용이 온전하지 않은 첨부파일입니다: {path}")
-        if not isinstance(attachment["ordinal"], int) or attachment["ordinal"] in seen_ordinals:
+        if type(attachment["ordinal"]) is not int or attachment["ordinal"] in seen_ordinals:
             raise RuntimeError(f"첨부파일 순번이 중복되었거나 잘못되었습니다: {path}")
         if has_credential_query(str(attachment["source_url"])):
             raise RuntimeError(f"인증정보가 포함된 원본 URL은 허용되지 않습니다: {path}")
@@ -99,7 +108,7 @@ def select_renditions(attachments: list[dict[str, Any]]) -> list[dict[str, Any]]
     for attachment in attachments:
         groups.setdefault((_normalized_stem(attachment["original_name"]), attachment["role"]), []).append(attachment)
     return [
-        min(group, key=lambda item: (_FORMAT_RANK[item["format"]], item["ordinal"]))
+        min(group, key=lambda item: (LAW_ATTACHMENT_FORMAT_RANK[item["format"]], item["ordinal"]))
         for _, group in sorted(groups.items())
     ]
 
@@ -548,8 +557,8 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
           class_no TEXT NOT NULL, class_header TEXT NOT NULL, title TEXT NOT NULL CHECK(length(title) > 0),
           norm_key TEXT NOT NULL, body TEXT NOT NULL, block_identity TEXT NOT NULL,
           UNIQUE(ver_id, attachment_id, block_identity));
-        CREATE VIRTUAL TABLE fts USING fts5(title, body, content='entries', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
         """)
+        con.execute(FTS_TABLE_SQL)
         versions = entries = 0
         for document in sorted(documents, key=lambda item: item["version"]["행정규칙일련번호"]):
             version = document["version"]

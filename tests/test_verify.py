@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
 from pathlib import Path
 
 import pytest
 
+import build_site
 import documents
 import ingest
 import verify
+from fetch_mfds import merge_item
 
 DIGEST = "b" * 64
 
@@ -172,3 +176,192 @@ def test_revision_title_check_rejects_balanced_prefix_of_sibling_revision() -> N
     assert verify.revision_title_errors([long, long]) == []
     short["entries"][0] = _entry("Ozanimod 경구제", "본문", class_no="219")
     assert verify.revision_title_errors([short, long]) == []
+
+
+@pytest.fixture
+def publication(tmp_path, monkeypatch):
+    raw = tmp_path / "raw"
+    normalized = tmp_path / "normalized"
+    source = raw / "20260901_2026-176"
+    source.mkdir(parents=True)
+    normalized.mkdir()
+    monkeypatch.setattr(verify, "RAW", raw)
+    monkeypatch.setattr(verify, "DATA", tmp_path)
+    monkeypatch.setattr(verify, "NORMALIZED", normalized)
+    monkeypatch.setattr(verify, "validate_mfds_items", lambda: [])
+    monkeypatch.setattr(ingest, "DB_PATH", tmp_path / "criteria.db")
+    monkeypatch.setattr(verify, "DB_PATH", tmp_path / "criteria.db")
+    attachment = _attachment(1, "annex")
+    payload = b"synthetic attachment"
+    (source / attachment["stored_name"]).write_bytes(payload)
+    attachment.update(size=len(payload), sha256=hashlib.sha256(payload).hexdigest(), selected=True)
+    entry = dict(_entry("Example", "Synthetic original text"), attachment_sha256=attachment["sha256"])
+    document = _document([entry], [attachment])
+    document["parser_version"] = documents.PARSER_VERSION
+    manifest = {k: document[k] for k in ("schema_version", "complete", "version")}
+    manifest["attachments"] = [
+        {k: v for k, v in attachment.items() if k not in {"parser_version", "parser_status", "selected"}},
+    ]
+    document["input_fingerprint"] = ingest._fingerprint(manifest)
+    normalized_path = normalized / (document["version"]["행정규칙일련번호"] + ".json")
+    manifest_path = source / "meta.json"
+    versions_path = tmp_path / "versions.json"
+    manifest_path.write_text(json.dumps(manifest))
+    versions_path.write_text(json.dumps([document["version"]]))
+    normalized_path.write_text(json.dumps(document))
+    ingest._rebuild_database([document])
+    assert verify.validate() == []
+    return document, normalized_path, manifest_path, versions_path
+
+
+def test_publication_rejects_notice_list_entry_missing_from_raw(publication):
+    document, _, _, versions_path = publication
+    extra = dict(document["version"], 행정규칙일련번호="2")
+    versions_path.write_text(json.dumps([document["version"], extra]))
+    assert [row["sequence"] for row in build_site.build_index([document])] == [document["version"]["행정규칙일련번호"]]
+    assert any("고시 목록" in error and "2" in error for error in verify.validate())
+
+
+def test_publication_rejects_notice_list_metadata_mismatch(publication):
+    document, _, _, versions_path = publication
+    versions_path.write_text(json.dumps([dict(document["version"], 발령번호="다른 번호")]))
+    assert any("고시 목록" in error for error in verify.validate())
+
+
+def test_publication_rejects_duplicate_normalized_serial(publication, monkeypatch):
+    _, normalized_path, _, _ = publication
+    normalized_path.with_name("duplicate.json").write_bytes(normalized_path.read_bytes())
+    monkeypatch.setattr(build_site, "NORMALIZED", normalized_path.parent)
+    assert len(build_site.build_index(build_site.load_normalized())) == 2
+    assert any("일련번호가 중복" in error for error in verify.validate())
+
+
+@pytest.mark.parametrize(("scope", "field", "value"), [
+    ("document", "schema_version", 999),
+    ("document", "parser_version", "invalid"),
+    ("document", "input_fingerprint", "invalid"),
+    ("attachment", "source_url", "https://example.test/wrong"),
+    ("attachment", "original_name", "wrong.hwpx"),
+    ("attachment", "stored_name", "wrong.hwpx"),
+    ("attachment", "role", "notice"),
+    ("attachment", "format", "pdf"),
+    ("attachment", "size", 1),
+    ("attachment", "status", "failed"),
+    ("attachment", "parser_status", "failed"),
+    ("attachment", "parser_version", "invalid"),
+    ("attachment", "selected", False),
+])
+def test_publication_rejects_changed_normalized_provenance(publication, scope, field, value):
+    document, normalized_path, _, _ = publication
+    target = document if scope == "document" else document["attachments"][0]
+    target[field] = value
+    normalized_path.write_text(json.dumps(document))
+    if field == "original_name":
+        assert build_site.build_index([document])[0]["source_name"] == value
+    assert any("출처" in error for error in verify.validate())
+
+
+def test_publication_rejects_duplicate_normalized_attachment_ordinal(publication):
+    document, normalized_path, _, _ = publication
+    document["attachments"].append(document["attachments"][0])
+    normalized_path.write_text(json.dumps(document))
+    assert any("첨부파일 순번이 중복" in error for error in verify.validate())
+
+
+@pytest.mark.parametrize("field", ["시행일자", "발령일자"])
+@pytest.mark.parametrize("value", ["<b>12345", "20260230"])
+def test_notice_dates_are_validated_in_ingest_and_publication(publication, field, value):
+    document, normalized_path, manifest_path, versions_path = publication
+    manifest = json.loads(manifest_path.read_text())
+    manifest["version"][field] = value
+    document["version"] = manifest["version"]
+    document["input_fingerprint"] = ingest._fingerprint(manifest)
+    manifest_path.write_text(json.dumps(manifest))
+    normalized_path.write_text(json.dumps(document))
+    versions_path.write_text(json.dumps([document["version"]]))
+    ingest._rebuild_database([document])
+    assert any(field in error and "YYYYMMDD" in error for error in verify.validate())
+    with pytest.raises(RuntimeError, match=field):
+        ingest._validate_meta(manifest_path)
+
+
+@pytest.mark.parametrize("field", ["body", "action", "title"])
+def test_publication_rejects_normalized_entry_with_stale_database(publication, field):
+    document, normalized_path, _, _ = publication
+    document["entries"][0][field] = "Synthetic changed value"
+    normalized_path.write_text(json.dumps(document))
+    errors = verify.validate()
+    assert any("SQLite" in error and field in error for error in errors)
+    assert all("Synthetic changed value" not in error for error in errors)
+
+
+def test_publication_rejects_boolean_entry_attachment_ordinal(publication):
+    document, normalized_path, _, _ = publication
+    document["entries"][0]["attachment_ordinal"] = True
+    normalized_path.write_text(json.dumps(document))
+    assert any("항목의 첨부파일 순번" in error for error in verify.validate())
+
+
+def test_database_check_rejects_empty_standalone_fts(built_database):
+    database, normalized = built_database
+    with sqlite3.connect(database) as con:
+        con.execute("DROP TABLE fts")
+        con.execute("CREATE VIRTUAL TABLE fts USING fts5(title, body)")
+    assert any("FTS" in error for error in verify.validate_database(normalized))
+
+
+def test_database_check_rejects_partially_missing_fts(built_database):
+    database, normalized = built_database
+    with sqlite3.connect(database) as con:
+        con.execute("INSERT INTO fts(fts) VALUES ('delete-all')")
+        con.execute("INSERT INTO fts(rowid, title, body) SELECT id, title, body FROM entries WHERE id = 1")
+        assert con.execute("SELECT count(*) FROM fts WHERE fts MATCH 'Budesonide'").fetchone() == (0,)
+    assert any("FTS" in error or "SQLite" in error for error in verify.validate_database(normalized))
+
+
+def test_database_check_compares_non_first_entry_even_with_matching_fts(built_database):
+    database, normalized = built_database
+    with sqlite3.connect(database) as con:
+        con.execute("UPDATE entries SET body = ?, action = ?, title = ? WHERE id = 2",
+                    ("Synthetic changed body", "변경", "Synthetic changed title"))
+        con.execute("INSERT INTO fts(fts) VALUES ('rebuild')")
+    errors = verify.validate_database(normalized)
+    assert len(errors) == 1 and "body, action, title" in errors[0]
+    assert "Synthetic changed" not in errors[0]
+
+
+def test_fts_accepts_same_identity_and_title_in_two_attachments(built_database):
+    _, normalized = built_database
+    document = next(iter(normalized.values()))
+    document["attachments"].append(_attachment(2, "annex"))
+    document["entries"].append(dict(document["entries"][0], attachment_ordinal=2))
+    ingest._rebuild_database([document])
+    assert verify.validate_database(normalized) == []
+
+
+@pytest.mark.parametrize("field", ["item_name", "entp_name", "main_item_ingr", "permit_date"])
+def test_mfds_verifies_fields_required_by_the_site(tmp_path, monkeypatch, field):
+    items = tmp_path / "items"
+    items.mkdir()
+    merge_item({"ITEM_SEQ": "123", "ITEM_NAME": "Example", "EE_DOC_DATA": "Synthetic text"},
+               items, "2026-12-04T00:00:00+00:00")
+    path = items / "123.json"
+    item = json.loads(path.read_text())
+    del item[field]
+    path.write_text(json.dumps(item))
+    monkeypatch.setattr(build_site, "MFDS_ITEMS", items)
+    monkeypatch.setattr(build_site, "PUBLIC", tmp_path / "public")
+    with pytest.raises(KeyError, match=field):
+        build_site.build_mfds_public()
+    assert any(field in error for error in verify.validate_mfds_items(items))
+
+
+@pytest.mark.parametrize("last_observed_at", ["t1", "2026-12-03T23:59:59Z"])
+def test_mfds_rejects_invalid_or_reversed_observation_times(tmp_path, last_observed_at):
+    merge_item({"ITEM_SEQ": "123", "ITEM_NAME": "Example", "EE_DOC_DATA": "Synthetic text"},
+               tmp_path, "2026-12-04T00:00:00Z")
+    path = tmp_path / "123.json"
+    item = json.loads(path.read_text())
+    item["revisions"][0]["last_observed_at"] = last_observed_at
+    path.write_text(json.dumps(item))
+    assert any("관찰 시각" in error for error in verify.validate_mfds_items(tmp_path))
