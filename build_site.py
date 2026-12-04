@@ -41,6 +41,7 @@ MFDS_INDEX_DICT_FIELDS = ("entp_name", "main_item_ingr", "main_item_ingr_eng", "
 MFDS_BLOCK_ROWS = 128
 # Must equal GRAM_BUCKETS in assets/search-core.js.
 MFDS_GRAM_BUCKETS = 256
+MFDS_GRAM = re.compile(r"[0-9a-z²³¹¼-¾à-öø-ɏα-ωℓⅰ-ⅿ①-⑳ㄱ-ㆎ一-鿿가-힣]{2}")
 PRODUCT_FIELDS = ("item_seq", "item_name", "main_item_ingr", "main_item_ingr_eng", "permit_date", "status", "cancel_date")
 # HTML tags or unresolved entities left in ee_text by normalize_ee before v3.
 EE_MARKUP_LEFTOVER = re.compile(r"<[a-zA-Z/][^>]*>|&[a-zA-Z#][a-zA-Z0-9]*;")
@@ -182,7 +183,7 @@ def write_mfds_shards(output, rows: list[list[object]], encoded: dict, build: st
             for text in row_texts(rows[r]):
                 for i in range(len(text) - 1):
                     gram = text[i:i + 2]
-                    if gram.isalnum():
+                    if MFDS_GRAM.fullmatch(gram):
                         grams[gram_bucket(gram)][gram].add(block)
     (output / "grams").mkdir()
     for bucket, table in enumerate(grams):
