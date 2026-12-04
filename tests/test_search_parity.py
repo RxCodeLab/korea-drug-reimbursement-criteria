@@ -8,7 +8,7 @@ from drug_criteria.ingest import drug as ingest
 from drug_criteria.search import local as search
 
 
-def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypatch, capsys):
+def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypatch, capsys, site_class_names):
     normalized = tmp_path / "normalized"
     normalized.mkdir()
     database = tmp_path / "criteria.db"

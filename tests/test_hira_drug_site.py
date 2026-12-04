@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from drug_criteria.l1 import drug_evidence
+from drug_criteria.cli import build_site
 from drug_criteria.cli.build_site import publish
 from drug_criteria.storage.normalized import load_normalized
 from drug_criteria.verify import hira_snapshot, runner as verify
@@ -18,6 +19,7 @@ from drug_criteria.parsing.hira_drug import popup_url
 from drug_criteria.sources.hira.cache import CLASS_REFERENCE_2017, PORTAL, cached_list_rows, cached_popup_history
 from drug_criteria.verify.hira_snapshot import ingest_site_baselines, select_baselines
 from drug_criteria.storage.hira_snapshot import MANIFEST, SNAPSHOT, digest
+from drug_criteria.storage.publication import PUBLICATION_INPUTS
 from drug_criteria.verify.hira_snapshot import membership_claims
 
 
@@ -44,7 +46,7 @@ def write_other_criterion(popup, row, popup_id):
 
 
 @pytest.fixture
-def hira_input(tmp_path, monkeypatch):
+def hira_input(tmp_path, monkeypatch, site_class_names):
     popup_id = "20171201/0007/1"
     title = "Celecoxib 경구제(품명: 쎄레브렉스캡슐)"
     body = "첫 줄\n둘째 줄"
@@ -62,6 +64,7 @@ def hira_input(tmp_path, monkeypatch):
     data = tmp_path / "data"
     popup = data / PORTAL / "raw" / "popup-20171201-0007-1.html"
     popup.parent.mkdir(parents=True)
+    shutil.copyfile(site_class_names, data / site_class_names.name)
     popup.write_bytes(payload)
     write_list(popup.parent, [(popup_id, f"[114] {title}", row["notice_no"])])
     exclusion = {"popup_id": "20020308/0018/2", "item_id": "[미상]fluoxetine", "notice_no": "2002-17",
@@ -596,14 +599,12 @@ def test_cached_handbook_binds_citation_page_digest_and_inferred_class(hira_inpu
     assert "분류" in verify.validate_hira_baselines([], data)[0]
 
 
-def test_stored_inputs_build_matches_normal_publication_without_raw_cache_or_db(hira_input, tmp_path, monkeypatch):
-    from pathlib import Path
-    import subprocess
+@pytest.fixture
+def paired_hira_publication(hira_input, monkeypatch):
     from zipfile import ZipFile
 
     from drug_criteria.cli.ingest import prepare_hira
     from drug_criteria.ingest import drug as ingest
-    from drug_criteria.storage.publication import PUBLICATION_INPUTS
     from tests.site_test_support import search_db_document
 
     data, _, row, _ = hira_input
@@ -635,12 +636,20 @@ def test_stored_inputs_build_matches_normal_publication_without_raw_cache_or_db(
     monkeypatch.setattr(ingest, "DB_PATH", data / "criteria.db")
     monkeypatch.setattr(ingest, "parse_notices", parse_notices)
     ingest.ingest(prepare_hira=prepare_hira)
+    return data, row
+
+
+def test_stored_inputs_build_matches_normal_publication_without_raw_cache_or_db(paired_hira_publication, tmp_path):
+    from pathlib import Path
+    import subprocess
+
+    data, row = paired_hira_publication
     normal = tmp_path / "normal"
     publish(data, normal, include_hira=True)
 
     isolated = tmp_path / "isolated" / "data"
     shutil.copytree(data / "normalized", isolated / "normalized")
-    for name in (SNAPSHOT, MANIFEST, PUBLICATION_INPUTS):
+    for name in (SNAPSHOT, MANIFEST, PUBLICATION_INPUTS, "drug_class_names.json"):
         shutil.copyfile(data / name, isolated / name)
     assert not (isolated / "raw").exists()
     assert not (isolated / PORTAL).exists()
@@ -667,6 +676,71 @@ assert {"pypdf", "rhwp", "sqlite3"}.isdisjoint(sys.modules)
     rows = json.loads(stored_files[Path("search-index.json")])
     assert any("환자 군의 5%" in item["body"] for item in rows)
     assert any(item.get("hira_url") == row["popup_url"] for item in rows)
+
+
+@pytest.mark.parametrize("damage", [
+    "invalid-json", "missing-key", "short-wraps", "missing-hira", "short-hira-rehashed",
+    "changed-hira-identity", "changed-wrap-decision",
+])
+def test_cli_recovers_damaged_publication_from_paired_inputs(paired_hira_publication, tmp_path, capsys, damage):
+    data, row = paired_hira_publication
+    shutil.rmtree(data / "raw")
+    normal = tmp_path / "normal"
+    publish(data, normal, include_hira=True)
+    capsys.readouterr()
+    path = data / PUBLICATION_INPUTS
+    payload = json.loads(path.read_bytes())
+    wraps = next(iter(payload["criterion_wraps"].values()))
+    if damage == "invalid-json":
+        path.write_text("{", encoding="utf-8")
+    elif damage == "missing-hira":
+        payload["hira_documents"] = []
+        atomic_json(path, payload)
+    else:
+        payload.pop("payload_sha256")
+        if damage == "missing-key":
+            del payload["hira_documents"]
+        elif damage == "short-wraps":
+            wraps.clear()
+        elif damage == "short-hira-rehashed":
+            payload["hira_documents"] = []
+        elif damage == "changed-hira-identity":
+            payload["hira_documents"][0]["entries"][0]["block_identity"] = "다른 기준"
+        else:
+            assert wraps == [[[1, " "]]]
+            wraps[0][0][1] = ""
+        atomic_json(path, {**payload, "payload_sha256": digest(payload)})
+
+    recovered = tmp_path / "recovered"
+    publish(data, recovered, include_hira=True)
+    assert "다시 조립합니다" in capsys.readouterr().err
+    expected = {path.relative_to(normal): path.read_bytes() for path in normal.rglob("*") if path.is_file()}
+    assert {path.relative_to(recovered): path.read_bytes() for path in recovered.rglob("*") if path.is_file()} == expected
+    rows = json.loads((recovered / "search-index.json").read_bytes())
+    assert [record["hira_url"] for record in rows if record.get("hira_url")] == [row["popup_url"]]
+
+
+def test_cli_rejects_damaged_publication_without_paired_database(paired_hira_publication, tmp_path):
+    data, _ = paired_hira_publication
+    (data / "criteria.db").unlink()
+    (data / PUBLICATION_INPUTS).write_text("{", encoding="utf-8")
+    public = tmp_path / "public"
+    with pytest.raises(RuntimeError, match="게시 입력을 확인할 수 없습니다"):
+        publish(data, public, include_hira=True)
+    assert not public.exists()
+
+
+def test_include_hira_checks_cache_after_ingest(paired_hira_publication, tmp_path, monkeypatch):
+    data, _ = paired_hira_publication
+    raw = data / PORTAL / "raw"
+    shutil.rmtree(raw)
+    raw.mkdir()
+    public = tmp_path / "public"
+    monkeypatch.setattr(build_site, "DATA", data)
+    monkeypatch.setattr(sys, "argv", ["build_site", "--include-hira", "--output", str(public)])
+    with pytest.raises(SystemExit, match=r"HIRA 검증에 필요한 파일이 없습니다.*popup-20171201-0007-1\.html"):
+        build_site.main()
+    assert not public.exists()
 
 
 def test_stored_inputs_reject_stale_publication_records(hira_input):

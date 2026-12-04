@@ -12,30 +12,49 @@ from drug_criteria.site.publish import publish_output
 from drug_criteria.storage.criteria_db import IngestedWrapsError, database_snapshot
 from drug_criteria.storage.fingerprints import matches_ingest_run
 from drug_criteria.storage.normalized import load_normalized
-from drug_criteria.storage.publication import read_publication
+from drug_criteria.storage.publication import PUBLICATION_INPUTS, PublicationInputError, read_publication
 
 
 class FingerprintWriteError(RuntimeError):
     pass
 
 
+class HiraPublicationError(RuntimeError):
+    pass
+
+
 def prepare_publication(data_root: Path, documents: list[dict], snapshot: str | None,
                         paired: bool, include_hira: bool) -> PublicationRecords:
-    as_of = today_kst()
-    stored = read_publication(data_root, documents)
-    stored_wraps = stored is not None and (snapshot is None or (paired and stored.database_sha256 == snapshot))
-    if stored_wraps and stored.hira_as_of == as_of:
-        return stored
-
     from drug_criteria.verify.hira_snapshot import ingest_site_baselines
-
-    hira = ingest_site_baselines(documents, data_root, as_of=as_of, required=include_hira)
-    if stored_wraps:
-        return replace(stored, hira_documents=hira, hira_as_of=as_of)
-
     from drug_criteria.ingest.publication import prepare_publication_records
 
-    return prepare_publication_records(data_root, documents, hira, as_of, snapshot if paired else None)
+    as_of = today_kst()
+    try:
+        hira = ingest_site_baselines(documents, data_root, as_of=as_of, required=include_hira)
+    except FileNotFoundError as error:
+        raise HiraPublicationError(f"HIRA 검증에 필요한 파일이 없습니다. {error.filename}") from error
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise HiraPublicationError(f"HIRA 게시 입력을 검증할 수 없습니다. {error}") from error
+
+    try:
+        stored = read_publication(data_root, documents)
+    except PublicationInputError:
+        if not paired:
+            raise
+        stored = None
+
+    if stored is not None and snapshot is None and not (data_root / "criteria.db").exists():
+        if stored.hira_documents != hira:
+            raise PublicationInputError()
+        return replace(stored, hira_documents=hira, hira_as_of=as_of)
+
+    if stored is None and paired and (data_root / PUBLICATION_INPUTS).exists():
+        print("저장된 게시 입력을 확인할 수 없어 다시 조립합니다.", file=sys.stderr)
+
+    prepared = prepare_publication_records(data_root, documents, hira, as_of, snapshot if paired else None)
+    if paired and stored is not None and replace(stored, hira_as_of=as_of) != prepared:
+        print("저장된 게시 입력이 DB 또는 HIRA 검토 기록과 달라 다시 조립합니다.", file=sys.stderr)
+    return prepared
 
 
 def publish(data_root: Path, public: Path, *, include_hira: bool = False, replace_output: bool = True) -> None:
@@ -91,7 +110,8 @@ def main() -> None:
         parser.error("--output은 새 디렉터리여야 합니다")
     try:
         publish(DATA, args.output or BASE / "public", include_hira=args.include_hira, replace_output=args.output is None)
-    except (FingerprintWriteError, IngestedWrapsError, SourceParagraphError) as error:
+    except (FingerprintWriteError, HiraPublicationError, IngestedWrapsError, PublicationInputError,
+            SourceParagraphError, FileNotFoundError) as error:
         raise SystemExit(str(error)) from None
 
 

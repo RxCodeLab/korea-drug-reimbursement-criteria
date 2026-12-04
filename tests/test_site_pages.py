@@ -22,10 +22,7 @@ from tests.site_test_support import normalized_document
 
 
 def test_search_script_inlines_core_before_ui_with_no_placeholders_left():
-    """검색 JS는 assets/의 두 파일에서 오고, core가 ui보다 먼저 실려야 한다.
-
-    ui 첫 줄이 SearchCore를 구조 분해하므로 순서가 뒤집히면 페이지 전체가 죽는다.
-    """
+    """drug_criteria/site/assets/의 search-core.js 뒤에 search-ui/order.txt 순서로 UI 모듈을 결합한다."""
     script = assets.search_script()
     assert script.index("const SearchCore=") < script.index("}=SearchCore;")
     assert "module.exports=SearchCore" in script  # Node 테스트가 잡을 수 있는 형태
@@ -37,7 +34,7 @@ def test_search_script_inlines_core_before_ui_with_no_placeholders_left():
     assert "const SearchCore=" in page and "}=SearchCore;" in page
 
 
-def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch):
+def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch, site_class_names):
     normalized = tmp_path / "normalized"
     public = tmp_path / "public"
     normalized.mkdir()
@@ -121,7 +118,7 @@ def test_last_success_label_reads_state_file_and_omits_failure_detail(tmp_path, 
         metadata.last_success_label(inputs.read_last_success_date(state))
 
 
-def test_index_footer_shows_last_success_date_without_failure_markup(tmp_path, monkeypatch):
+def test_index_footer_shows_last_success_date_without_failure_markup(tmp_path, monkeypatch, site_class_names):
     normalized = tmp_path / "normalized"
     normalized.mkdir()
     (normalized / "seq-1.json").write_text(json.dumps(normalized_document(), ensure_ascii=False), encoding="utf-8")
@@ -149,7 +146,7 @@ def test_index_footer_shows_last_success_date_without_failure_markup(tmp_path, m
         assert "실패" not in section and "시도" not in section and "warn" not in section
 
 
-def test_identity_slug_is_stable_across_title_changes(tmp_path, monkeypatch):
+def test_identity_slug_is_stable_across_title_changes(tmp_path, monkeypatch, site_class_names):
     """같은 항목의 최신 품명이 바뀌어도 상세 페이지 URL은 그대로여야 한다(기존 URL 404 방지)."""
     normalized = tmp_path / "normalized"
     normalized.mkdir()
@@ -232,7 +229,7 @@ def test_korean_names_prefer_shared_prefix_and_originator(monkeypatch):
 
 
 def test_page_receives_product_suffixes_longest_first():
-    """productBase in assets/search-core.js takes the first suffix that fits, so longer ones must come first."""
+    """productBase는 drug_criteria/site/assets/search-core.js에서 먼저 맞는 접미사를 사용한다."""
     lengths = [len(suffix) for suffix in permit_names.PRODUCT_STRIPPED]
     assert lengths == sorted(lengths, reverse=True)
     assert {"프로판디올수화물", "오수화물", "염산염"} <= set(permit_names.PRODUCT_STRIPPED)
@@ -381,7 +378,7 @@ def test_search_and_detail_heading_landmarks():
     assert re.search(r'<main>\s*<h1>.*</article>\s*<div class="criterion-context">.*</div>\s*</main>\s*<footer>', detail, re.S)
 
 
-def test_notice_dates_are_escaped_in_published_markup(tmp_path, monkeypatch):
+def test_notice_dates_are_escaped_in_published_markup(tmp_path, monkeypatch, site_class_names):
     public = tmp_path / "public"
     normalized = tmp_path / "normalized"
     normalized.mkdir()

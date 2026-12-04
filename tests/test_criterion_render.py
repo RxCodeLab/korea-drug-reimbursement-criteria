@@ -91,7 +91,7 @@ def test_reflows_prose_in_cells_without_layout_and_preserves_real_list_markers()
 
 
 @pytest.mark.parametrize("raw_change", ["missing", "hash mismatch"])
-def test_build_and_outline_use_ingested_wraps_after_attachment_changes(tmp_path, monkeypatch, raw_change):
+def test_build_and_outline_use_ingested_wraps_after_attachment_changes(tmp_path, monkeypatch, raw_change, site_class_names):
     raw = tmp_path / "raw"
     raw.mkdir()
     version_dir = raw / "20230101_2022-312"

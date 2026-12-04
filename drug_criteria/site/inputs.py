@@ -46,7 +46,10 @@ def load_site_inputs(data_root: Path, *, publication: PublicationRecords | None 
             publication = PublicationRecords(documents, [], None, None)
 
     names_path = data_root / CLASS_NAMES_PATH.name
-    names = json.loads(names_path.read_text(encoding="utf-8"))["names"] if names_path.exists() else {}
+    try:
+        names = json.loads(names_path.read_text(encoding="utf-8"))["names"]
+    except FileNotFoundError:
+        raise FileNotFoundError(f"약제 분류명 파일이 없습니다. {names_path}") from None
     redirects_path = data_root / "page_redirects.json"
     redirects = json.loads(redirects_path.read_text(encoding="utf-8")) if redirects_path.exists() else {}
     items = data_root / "mfds" / "items"

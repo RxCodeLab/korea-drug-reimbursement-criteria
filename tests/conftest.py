@@ -5,6 +5,13 @@ from drug_criteria.ingest import drug as ingest
 
 
 @pytest.fixture
+def site_class_names(tmp_path):
+    path = tmp_path / "drug_class_names.json"
+    path.write_text('{"names": {}}', encoding="utf-8")
+    return path
+
+
+@pytest.fixture
 def ingest_normalized(monkeypatch, tmp_path):
     def run(normalized, documents):
         with monkeypatch.context() as patch:

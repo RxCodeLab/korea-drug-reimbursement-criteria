@@ -4,6 +4,10 @@ from drug_criteria.search import indexes
 
 
 def publish_search_indexes(monkeypatch, data_root, documents, names=None, *, hira_documents=()):
+    names_path = data_root / "drug_class_names.json"
+    if not names_path.exists():
+        names_path.write_text('{"names": {}}', encoding="utf-8")
+
     def build(public, inputs):
         public.mkdir()
         index = indexes.build_index([*inputs.documents, *hira_documents], names)

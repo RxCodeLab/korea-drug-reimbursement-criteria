@@ -13,7 +13,7 @@ from drug_criteria.storage import mfds_public
 from tests.site_test_support import normalized_document
 
 
-def test_static_index_is_deterministic_and_contains_provenance(tmp_path, monkeypatch):
+def test_static_index_is_deterministic_and_contains_provenance(tmp_path, monkeypatch, site_class_names):
     normalized = tmp_path / "normalized"
     public = tmp_path / "public"
     normalized.mkdir()
@@ -47,7 +47,7 @@ def test_static_index_is_deterministic_and_contains_provenance(tmp_path, monkeyp
     assert ".slice().sort" not in page
 
 
-def test_build_index_adds_role_and_ordinal(tmp_path, monkeypatch):
+def test_build_index_adds_role_and_ordinal(tmp_path, monkeypatch, site_class_names):
     normalized = tmp_path / "normalized"
     public = tmp_path / "public"
     normalized.mkdir()
@@ -252,7 +252,6 @@ def test_mfds_shards_cover_every_row_and_fragment(tmp_path):
     # Fragments with punctuation or spaces are not indexed.
     assert all(gram.isalnum() for gram in grams) and "a/" not in grams
     assert blocks[0]["withdrawn"] == ["", "", "2024-04-25 취하"]
-    # Same value as gramBucket in assets/search-core.js (tests/search-core.test.js).
     assert mfds_indexes.gram_bucket("다파") == 40
 
 

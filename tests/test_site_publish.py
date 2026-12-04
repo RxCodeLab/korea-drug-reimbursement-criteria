@@ -17,12 +17,20 @@ from tests.site_test_support import search_db_document
 
 
 @pytest.fixture
-def redirect_build(tmp_path):
+def redirect_build(tmp_path, site_class_names):
     normalized = tmp_path / "normalized"
     normalized.mkdir()
     document = normalized_document()
     (normalized / "seq-1.json").write_text(json.dumps(document), encoding="utf-8")
     return tmp_path / "public", tmp_path / "page_redirects.json"
+
+
+def test_build_requires_class_names(redirect_build, site_class_names):
+    public, _ = redirect_build
+    site_class_names.unlink()
+    with pytest.raises(FileNotFoundError, match="약제 분류명 파일이 없습니다"):
+        publication_cli.publish(public.parent, public)
+    assert not public.exists()
 
 
 def test_build_writes_redirects_outside_sitemap_and_search_index(redirect_build):
@@ -262,7 +270,7 @@ def test_publish_reports_both_errors_and_next_build_recovers_backup(redirect_bui
     assert not list(public.parent.glob(".public-*"))
 
 
-def test_consecutive_publish_interruptions_recover_newest_live_output(tmp_path):
+def test_consecutive_publish_interruptions_recover_newest_live_output(tmp_path, site_class_names):
     script = """
 import os
 import sys
