@@ -18,9 +18,11 @@ CLI_MODULES = {
         "audit_attachment_cache",
         "audit_hira_drug",
         "build_mfds_db",
+        "build_semantic_preview",
         "build_site",
         "consolidate_benefit",
         "consolidate_drug",
+        "embed_items",
         "fetch_hira",
         "fetch_law",
         "fetch_law_benefit",
@@ -31,6 +33,7 @@ CLI_MODULES = {
         "parse_benefit",
         "parse_hira_guideline",
         "parse_hira_onc",
+        "rules",
         "search",
         "verify",
     )
@@ -39,6 +42,7 @@ IMPLEMENTATION_ENTRIES = {
     "search.local", "sources.law.drug",
 }
 PURE_MODULES = {
+    "ontology.aliases", "rules.compare", "rules.evaluate",
     "contracts.hira_records", "parsing.hira_dates",
     "contracts.drug_l1", "contracts.law_fields",
     "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization", "parsing.outline",
@@ -51,7 +55,7 @@ PURE_MODULES = {
 RUN_MODULE_TARGETS = {
     "search": "drug_criteria.search.local",
 }
-PURE_STDLIB = {"__future__", "bisect", "collections", "collections.abc", "copy", "dataclasses", "hashlib", "re", "typing", "unicodedata", "xml.etree.ElementTree", "html", "html.parser", "datetime", "urllib.parse"}
+PURE_STDLIB = {"decimal", "itertools", "json", "operator", "__future__", "bisect", "collections", "collections.abc", "copy", "dataclasses", "hashlib", "re", "typing", "unicodedata", "xml.etree.ElementTree", "html", "html.parser", "datetime", "urllib.parse", "functools"}
 IO_MEMBERS = {
     "accept", "bind", "connect", "create_connection", "exec_module", "file_digest", "get_data", "get_resource_reader",
     "get_source", "glob", "iterdir", "listen", "load_module", "mkdir", "open", "open_code", "read", "read_bytes",
@@ -74,6 +78,12 @@ ALLOWED_IMPORTS = {
         "storage.normalized", "verify.hira_audit", "verify.hira_snapshot",
     },
     "cli.build_mfds_db": {"contracts.mfds_paths", "storage.mfds_db"},
+    "cli.build_semantic_preview": {"contracts.paths", "site.semantic.build"},
+    "cli.embed_items": {"contracts.paths", "contracts.research_paths", "infra.common", "search.semantic.build"},
+    "cli.rules": {
+        "contracts.paths", "contracts.research_paths", "ontology.aliases", "rules.compare", "rules.evaluate",
+        "storage.rule_audit", "storage.rule_review",
+    },
     "cli.build_site": {
         "contracts.paths", "contracts.publication", "infra.common", "ingest.publication", "site.build",
         "site.inputs", "site.publish", "storage.criteria_db", "storage.fingerprints", "storage.normalized",
@@ -220,6 +230,15 @@ ALLOWED_IMPORTS = {
     "parsing.table_placement": {
         "contracts.table_records", "contracts.table_text", "contracts.text_normalization", "parsing.table_grid",
     },
+    "ontology.aliases": {"contracts.text_normalization"},
+    "rules.evaluate": set(),
+    "rules.compare": {"contracts.text_normalization", "ontology.aliases", "rules.evaluate", "storage.rule_defaults"},
+    "search.semantic.build": {"storage.semantic"},
+    "site.semantic.build": {"search.semantic.build", "site.publish"},
+    "storage.rule_audit": {"contracts.paths", "storage.rule_defaults"},
+    "storage.rule_defaults": set(),
+    "storage.rule_review": {"contracts.paths", "storage.rule_defaults"},
+    "storage.semantic": {"infra.common"},
     "search.indexes": {"contracts.criteria_constants", "contracts.criterion_text"},
     "search.local": {"contracts.criteria_constants", "contracts.paths", "storage.fingerprints"},
     "search.mfds_indexes": {"contracts.product_names", "search.names"},
@@ -322,7 +341,7 @@ LAYER_IMPORTS = {
     "l1": {"contracts", "infra", "parsing", "sources", "storage"},
     "verify": {"contracts", "infra", "l1", "parsing", "sources", "storage"},
     "ontology": {"contracts", "l1", "storage"},
-    "rules": {"contracts", "l1", "storage"},
+    "rules": {"contracts", "l1", "ontology", "storage"},
     "search": {"contracts", "storage"},
     "site": {"contracts", "storage", "search"},
 }
@@ -483,6 +502,12 @@ def test_pure_modules_have_no_io(modules):
         standard = {name for name in imports if project_spec(name) is None}
         assert standard <= PURE_STDLIB, (module, standard - PURE_STDLIB)
         project = set(project_imports(imports)) & modules.keys()
+        resources = f"{PACKAGE}.storage.rule_defaults"
+        if module == f"{PACKAGE}.rules.compare":
+            declarations = [node for node in tree.body if isinstance(node, ast.ImportFrom) and node.module == resources]
+            assert len(declarations) == 1
+            assert {alias.name for alias in declarations[0].names} == {"l2_mappings", "rule_schema"}
+            project.discard(resources)
         assert project <= pure | {PACKAGE}, (module, project - pure - {PACKAGE})
         for node in ast.walk(tree):
             if isinstance(node, ast.Name):
@@ -525,6 +550,7 @@ import drug_criteria.site.build
 forbidden = (
     "drug_criteria.parsing", "drug_criteria.sources", "drug_criteria.ingest",
     "drug_criteria.l1", "drug_criteria.verify", "drug_criteria.ontology", "drug_criteria.rules",
+    "drug_criteria.site.semantic", "drug_criteria.search.semantic", "onnxruntime", "tokenizers", "numpy",
     "rhwp", "pypdf",
 )
 loaded = sorted(name for name in sys.modules
@@ -534,3 +560,20 @@ assert not loaded, loaded
         cwd=ROOT,
         check=True,
     )
+
+
+def test_publication_cannot_import_rules_or_semantic_preview(import_graph):
+    roots = {f"{PACKAGE}.cli.{name}" for name in (
+        "ingest", "verify", "build_site", "build_mfds_db", "outline_export",
+    )}
+    roots.update(name for name in import_graph if name.startswith(f"{PACKAGE}.site.")
+                 and not name.startswith(f"{PACKAGE}.site.semantic."))
+    seen = set()
+    pending = list(roots)
+    while pending:
+        name = pending.pop()
+        if name not in seen:
+            pending.extend(import_graph[name])
+            seen.add(name)
+    forbidden = ("ontology.", "rules.", "storage.rule_", "search.semantic.", "site.semantic.")
+    assert not sorted(name for name in seen if implementation_name(name).startswith(forbidden))

@@ -1,0 +1,30 @@
+당뇨 SGLT2 병용 급여	mohw_drug	[일반원칙]당뇨병용제
+류마티스 생물학적제제 교체투여	mohw_drug	[439]adalimumab주사제
+오젬픽 메트포르민 설폰요소제 3제 보험	mohw_drug	[396]semaglutide주사제
+뼈가 약해서 프롤리아 맞으려면 골밀도 얼마	mohw_drug	[399]denosumab주사제
+고셔병 먹는 약 CYP2D6 유전자 검사	mohw_drug	[399]eliglustattartrate경구제
+엔트레스토 박출률 40% 심부전 급여	mohw_drug	[219]sacubitrilvalsartan경구제
+투석환자 렌벨라 시작할 때 인 수치	mohw_drug	[219]sevelamercarbonate경구제
+엘리퀴스 심방세동 뇌졸중 예방 급여	mohw_drug	[333]apixaban경구제
+미숙아 겨울철 RSV 예방 주사 보험	mohw_drug	[629]palivizumab주사제
+듀피젠트프리필드주	mohw_drug	[142]dupilumab주사제
+Ustekinumab	mohw_drug	[142]ustekinumab주사제
+당뇨 없는 심부전 자디앙 보험	mohw_drug	[396]empagliflozin경구제
+허리 디스크 의심 척추 MRI 보험 적용 범위	mohw_benefit	mohw_benefit:6f056b7e0bafd0920304f9dd
+코골이 무호흡으로 자면서 검사받는 비용 보험	mohw_benefit	mohw_benefit:945572936b11a266de89a18e
+귀가 잘 안 들리는 환자 달팽이관 수술 급여	mohw_benefit	mohw_benefit:d660a71a2b07999e06e838e7
+마취 중 뇌파로 마취 깊이 재는 센서 비용	mohw_benefit	mohw_benefit:d4ef4180fe7791ed95182916
+뇌졸중 후 로봇 보행훈련 급여	mohw_benefit	mohw_benefit:3347f47ab1d88ca3b8001fe6	mohw_benefit:8b9102a162f239c10c704fae
+탈장 복강경 메쉬 고정 스테이플 재료비	mohw_benefit	mohw_benefit:9eb880d6ddbf4ea2e5409566
+CPAP	mohw_benefit	mohw_benefit:314113dd07e1e61c777ff132
+ILLUMINATED CHOPPER	mohw_benefit	mohw_benefit:e1251095dc2177b93aa9488f
+확장기 소세포폐암 티쎈트릭 카보 에토포사이드 1차	hira_onc	Ⅰ/1/2.일차요법(primarytherapy)/가.투여단계:1차(first-line)/3
+EGFR T790M 양성 이전 TKI 실패 후 타그리소	hira_onc	Ⅰ/2/4.고식적요법(palliative)/다.투여단계:2차이상/2
+키트루다 페메트렉시드 백금 비편평 폐암 1차	hira_onc	Ⅰ/2/4.고식적요법(palliative)/가.투여단계:1차(first-line)/5
+HER2 양성 전이 위암 엔허투 3차 급여	hira_onc	Ⅰ/3/2.고식적요법(palliative)/라.투여단계:3차이상/1
+Pola-R-CHP	hira_onc	Ⅰ/28/대상·단계 명시/23
+간세포암 차일드푸 A 티쎈트릭 아바스틴 병용	hira_onc	Ⅰ/7-1/1.고식적요법(palliative)/가.투여단계:1차(first-line)/3
+GDS, CDR	hira_guideline	20110124-2-0002
+다리 정맥류 수술 심사에 초음파 사진 제출	hira_guideline	20110124-2-0008
+녹내장 임플란트에 공막편도 같이 덮으면 별도 청구	hira_guideline	20110124-2-0010
+갱년기 진단 FSH E2 LH 한번에 청구	hira_guideline	20110124-1-0007

@@ -1,0 +1,351 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "L3 reimbursement rule v1",
+  "type": "object",
+  "properties": {
+    "schema_version": {"const": 1},
+    "item_id": {"type": "string", "minLength": 1},
+    "revision_id": {"type": "string", "minLength": 1},
+    "when": {"$ref": "#/$defs/condition"},
+    "outcome": {"$ref": "#/$defs/outcome"},
+    "otherwise": {"$ref": "#/$defs/outcome"},
+    "exceptions": {"type": "array", "items": {"$ref": "#/$defs/exception"}, "minItems": 1},
+    "ambiguous": {"type": "string", "minLength": 1}
+  },
+  "required": ["schema_version", "item_id", "revision_id", "when", "outcome"],
+  "additionalProperties": false,
+  "$defs": {
+    "span": {
+      "type": "object",
+      "properties": {
+        "revision_id": {"type": "string", "minLength": 1},
+        "start": {"type": "integer", "minimum": 0},
+        "end": {"type": "integer", "minimum": 1},
+        "quote": {"type": "string", "minLength": 1}
+      },
+      "required": ["revision_id", "start", "end", "quote"],
+      "additionalProperties": false
+    },
+    "limit": {
+      "type": "object",
+      "properties": {
+        "kind": {"type": "string", "enum": ["dose", "duration"]},
+        "target": {"type": "string", "minLength": 1},
+        "comparator": {"type": "string", "enum": ["lt", "lte", "eq", "gte", "gt"]},
+        "threshold": {"type": "number"},
+        "unit": {"type": "string", "minLength": 1},
+        "source": {"$ref": "#/$defs/span"},
+        "ambiguous": {"type": "string", "minLength": 1}
+      },
+      "required": ["kind", "target", "comparator", "threshold", "unit", "source"],
+      "additionalProperties": false
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "not"},
+            "condition": {"$ref": "#/$defs/condition"},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "condition"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "any"},
+            "conditions": {"type": "array", "items": {"$ref": "#/$defs/condition"}, "minItems": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "conditions"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "all"},
+            "conditions": {"type": "array", "items": {"$ref": "#/$defs/condition"}, "minItems": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "conditions"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "diagnosis_code"},
+            "source": {"$ref": "#/$defs/span"},
+            "value": {"type": "string", "minLength": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "diagnosis_text"},
+            "source": {"$ref": "#/$defs/span"},
+            "value": {"type": "string", "minLength": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "concomitant_drug"},
+            "source": {"$ref": "#/$defs/span"},
+            "value": {"type": "string", "minLength": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "prescriber"},
+            "source": {"$ref": "#/$defs/span"},
+            "value": {"type": "string", "minLength": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "institution"},
+            "source": {"$ref": "#/$defs/span"},
+            "value": {"type": "string", "minLength": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "setting"},
+            "source": {"$ref": "#/$defs/span"},
+            "value": {"type": "string", "minLength": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "lab"},
+            "source": {"$ref": "#/$defs/span"},
+            "analyte": {"type": "string", "minLength": 1},
+            "comparator": {"type": "string", "enum": ["lt", "lte", "eq", "gte", "gt"]},
+            "threshold": {"type": "number"},
+            "unit": {"type": "string", "minLength": 1},
+            "context": {"type": "string", "minLength": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "analyte", "comparator", "threshold", "unit"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "age"},
+            "source": {"$ref": "#/$defs/span"},
+            "comparator": {"type": "string", "enum": ["lt", "lte", "eq", "gte", "gt"]},
+            "threshold": {"type": "number", "minimum": 0},
+            "unit": {"type": "string", "enum": ["years", "months", "days"]},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "comparator", "threshold", "unit"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "line_of_therapy"},
+            "source": {"$ref": "#/$defs/span"},
+            "comparator": {"type": "string", "enum": ["lt", "lte", "eq", "gte", "gt"]},
+            "threshold": {"type": "integer", "minimum": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "comparator", "threshold"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "time_window"},
+            "source": {"$ref": "#/$defs/span"},
+            "event": {"type": "string", "minLength": 1},
+            "anchor": {"type": "string", "minLength": 1},
+            "comparator": {"type": "string", "enum": ["lt", "lte", "eq", "gte", "gt"]},
+            "threshold": {"type": "number"},
+            "unit": {"type": "string", "enum": ["hours", "days", "weeks", "months", "years"]},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "event", "anchor", "comparator", "threshold", "unit"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "dose"},
+            "source": {"$ref": "#/$defs/span"},
+            "target": {"type": "string", "minLength": 1},
+            "comparator": {"type": "string", "enum": ["lt", "lte", "eq", "gte", "gt"]},
+            "threshold": {"type": "number"},
+            "unit": {"type": "string", "minLength": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "target", "comparator", "threshold", "unit"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "measurement"},
+            "source": {"$ref": "#/$defs/span"},
+            "target": {"type": "string", "minLength": 1},
+            "comparator": {"type": "string", "enum": ["lt", "lte", "eq", "gte", "gt"]},
+            "threshold": {"type": "number"},
+            "unit": {"type": "string", "minLength": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "target", "comparator", "threshold", "unit"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "count"},
+            "source": {"$ref": "#/$defs/span"},
+            "target": {"type": "string", "minLength": 1},
+            "comparator": {"type": "string", "enum": ["lt", "lte", "eq", "gte", "gt"]},
+            "threshold": {"type": "integer", "minimum": 0},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "target", "comparator", "threshold"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "duration"},
+            "source": {"$ref": "#/$defs/span"},
+            "target": {"type": "string", "minLength": 1},
+            "comparator": {"type": "string", "enum": ["lt", "lte", "eq", "gte", "gt"]},
+            "threshold": {"type": "number", "minimum": 0},
+            "unit": {"type": "string", "enum": ["hours", "days", "weeks", "months", "years"]},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "target", "comparator", "threshold", "unit"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "clinical_fact"},
+            "source": {"$ref": "#/$defs/span"},
+            "name": {"type": "string", "minLength": 1},
+            "value": {"type": "boolean"},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "name", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "unresolved"},
+            "source": {"$ref": "#/$defs/span"},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "ambiguous"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "prior_therapy"},
+            "source": {"$ref": "#/$defs/span"},
+            "therapy": {"type": "string", "minLength": 1},
+            "count": {
+              "type": "object",
+              "properties": {
+                "comparator": {"type": "string", "enum": ["lt", "lte", "eq", "gte", "gt"]},
+                "threshold": {"type": "integer", "minimum": 0}
+              },
+              "required": ["comparator", "threshold"],
+              "additionalProperties": false
+            },
+            "duration": {
+              "type": "object",
+              "properties": {
+                "comparator": {"type": "string", "enum": ["lt", "lte", "eq", "gte", "gt"]},
+                "threshold": {"type": "number", "minimum": 0},
+                "unit": {"type": "string", "enum": ["hours", "days", "weeks", "months", "years"]}
+              },
+              "required": ["comparator", "threshold", "unit"],
+              "additionalProperties": false
+            },
+            "failed": {"type": "boolean"},
+            "result": {"type": "string", "minLength": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["type", "source", "therapy"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "outcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {"type": "string", "enum": ["covered", "not_covered", "patient_pays_all"]},
+            "source": {"$ref": "#/$defs/span"},
+            "limits": {"type": "array", "items": {"$ref": "#/$defs/limit"}, "minItems": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["status", "source"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {"const": "selective_benefit"},
+            "rate": {"type": "number", "minimum": 0, "maximum": 100},
+            "source": {"$ref": "#/$defs/span"},
+            "limits": {"type": "array", "items": {"$ref": "#/$defs/limit"}, "minItems": 1},
+            "ambiguous": {"type": "string", "minLength": 1}
+          },
+          "required": ["status", "rate", "source"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"source": {"$ref": "#/$defs/span"}, "ambiguous": {"type": "string", "minLength": 1}},
+          "required": ["source", "ambiguous"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "exception": {
+      "type": "object",
+      "properties": {
+        "priority": {"type": "integer", "minimum": 1},
+        "when": {"$ref": "#/$defs/condition"},
+        "outcome": {"$ref": "#/$defs/outcome"}
+      },
+      "required": ["priority", "when", "outcome"],
+      "additionalProperties": false
+    }
+  }
+}

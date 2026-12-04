@@ -1,19 +1,32 @@
+import gzip
+import hashlib
 import json
 import os
+import shutil
+import sqlite3
 import subprocess
 import sys
+from functools import partial
+from pathlib import Path
 from urllib.parse import quote
 
 import pytest
 
 from drug_criteria.cli import build_site as publication_cli
+from drug_criteria.cli import verify as verification_cli
 from drug_criteria.cli.ingest import main as run_ingest
+from drug_criteria.contracts.paths import DATA
+from drug_criteria.ingest import drug as ingest
 from drug_criteria.search import local as search
+from drug_criteria.sources.mfds.collector import merge_item_docs
+from drug_criteria.storage.shared_qa import load_records
+from drug_criteria.verify import hira_snapshot, law, runner, mfds
 from drug_criteria.site import assets
 from tests.site_test_support import ingest_search_documents
 from tests.site_test_support import normalized_document
 from tests.site_test_support import publish_search_indexes
 from tests.site_test_support import search_db_document
+from tests.test_hira_drug_site import hira_input
 
 
 @pytest.fixture
@@ -308,3 +321,173 @@ publication_cli.publish(public.parent, public)
     subprocess.run([sys.executable, "-c", script, str(public), "check"], check=True)
     assert (public / "index.html").read_text() == "check"
     assert not list(tmp_path.glob(".public-*/previous"))
+
+
+def write_notice_fixture(data):
+    version = {
+        "행정규칙일련번호": "9000000000001", "시행일자": "20260101", "발령일자": "20251231",
+        "발령번호": "2025-999", "행정규칙명": "게시 검증용 합성 고시",
+    }
+    raw = data / "raw/20260101_2025-999"
+    raw.mkdir(parents=True)
+    attachments = []
+    for ordinal, role in enumerate(("annex", "notice"), 1):
+        name = f"{role}.pdf"
+        source = Path(__file__).parent / "fixtures/publication-notice" / name
+        payload = source.read_bytes()
+        (raw / name).write_bytes(payload)
+        attachments.append({
+            "ordinal": ordinal, "source_url": f"https://www.law.go.kr/fixture/{name}",
+            "original_name": name, "stored_name": name, "format": "pdf", "role": role,
+            "size": len(payload), "sha256": hashlib.sha256(payload).hexdigest(), "status": "complete",
+        })
+    (raw / "meta.json").write_text(json.dumps({
+        "schema_version": 1, "complete": True, "version": version, "attachments": attachments,
+    }), encoding="utf-8")
+    (data / "versions.json").write_text(json.dumps([version]), encoding="utf-8")
+    (data / "shared_qa_blocks.json").write_text("[]", encoding="utf-8")
+    (data / "drug_class_names.json").write_text(json.dumps({
+        "source": {
+            "title": "합성 분류명 표", "issuer": "시험", "rule": "시험", "effective": "20251231",
+            "url": "https://www.law.go.kr/fixture/classes",
+        },
+        "names": {"114": "해열·진통·소염제"},
+    }), encoding="utf-8")
+
+
+def write_local_rules(data):
+    rules = data / "rules"
+    draft = rules / "drafts_v2/sol/example.json"
+    draft.parent.mkdir(parents=True)
+    inputs = {
+        draft: {"when": "UNREVIEWED_DRAFT_SENTINEL_3B"},
+        rules / "aliases.json": {"example-revision": {"clinical_fact": {"예시": "LOCAL_ALIAS_SENTINEL_3B"}}},
+        rules / "expectations.json": [{"agreed_contains": ["LOCAL_EXPECTATION_SENTINEL_3B"]}],
+    }
+    for path, value in inputs.items():
+        path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+    embeddings = data / "embeddings"
+    embeddings.mkdir()
+    (embeddings / "index.json").write_text('"LOCAL_EMBEDDINGS_SENTINEL_3B"', encoding="utf-8")
+    return tuple(f"{kind}_SENTINEL_3B".encode() for kind in
+                 ("UNREVIEWED_DRAFT", "LOCAL_ALIAS", "LOCAL_EXPECTATION", "LOCAL_EMBEDDINGS"))
+
+
+def patch_publication_paths(patch, data):
+    database = data / "criteria.db"
+    for module in (ingest, runner):
+        for name, path in {"DATA": data, "RAW": data / "raw", "NORMALIZED": data / "normalized",
+                           "DB_PATH": database}.items():
+            patch.setattr(module, name, path)
+    records = partial(load_records, data / "shared_qa_blocks.json")
+    patch.setattr(ingest, "load_records", records)
+    patch.setattr(law, "load_records", records)
+    patch.setattr(runner, "validate_mfds_items", partial(mfds.validate_mfds_items, data / "mfds/items"))
+    patch.setattr(runner, "CAUTIONS_PATH", data / "mfds/cautions.jsonl")
+    patch.setattr(hira_snapshot, "today_kst", lambda: "20261204")
+    patch.setattr(publication_cli, "DATA", data)
+    patch.setattr(publication_cli, "BASE", data.parent)
+
+
+def run_publication(patch, data):
+    patch_publication_paths(patch, data)
+    patch.setattr(sys, "argv", ["build_site"])
+    run_ingest()
+    verification_cli.main()
+    publication_cli.main()
+
+
+def publication_outputs(data):
+    public = data.parent / "public"
+    outputs = {
+        str(path.relative_to(data.parent)): path.read_bytes()
+        for directory in (public, data / "normalized")
+        for path in directory.rglob("*") if path.is_file()
+    }
+    assert not (data / "publication-inputs.json").exists()
+    for name in ("criteria.db", "ingest-run.json", "site-build.json"):
+        outputs[f"data/{name}"] = (data / name).read_bytes()
+    with sqlite3.connect(data / "criteria.db") as connection:
+        outputs["data/criteria.sql"] = "\n".join(sorted(connection.iterdump())).encode()
+    assert b"Fixture coverage text" in outputs["data/criteria.sql"]
+    assert b"Fixture coverage text" in outputs["public/search-index.json"]
+    assert b"Fixture notice text" in outputs["public/documents-index.json"]
+    return outputs
+
+
+def test_rules_and_drafts_do_not_reach_publication(tmp_path, monkeypatch):
+    baseline_data = tmp_path / "baseline/data"
+    research_data = tmp_path / "research/data"
+    write_notice_fixture(baseline_data)
+    shutil.copytree(baseline_data, research_data)
+    sentinels = write_local_rules(research_data)
+    for data in (baseline_data, research_data):
+        with monkeypatch.context() as patch:
+            run_publication(patch, data)
+    baseline = publication_outputs(baseline_data)
+    outputs = publication_outputs(research_data)
+    assert outputs.keys() == baseline.keys()
+    for name, payload in outputs.items():
+        decoded = gzip.decompress(payload) if payload.startswith(b"\x1f\x8b") else payload
+        for sentinel in sentinels:
+            assert sentinel not in payload and sentinel not in decoded, name
+        assert payload == baseline[name], name
+
+
+@pytest.mark.parametrize(("entry", "output", "include_hira"), [
+    ("module", False, False),
+    ("module", True, False),
+    ("module", False, True),
+    ("module", True, True),
+    ("shim", False, False),
+    ("shim", True, False),
+    ("shim", False, True),
+    ("shim", True, True),
+    ("mfds", False, False),
+])
+def test_publication_never_opens_research_files(hira_input, entry, output, include_hira):
+    data, _, row, _ = hira_input
+    root = data.parent
+    source = DATA.parent
+    shutil.copytree(source / "drug_criteria", root / "drug_criteria",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    for shim in ("ingest.py", "build_site.py"):
+        shutil.copyfile(source / shim, root / shim)
+    startup = root / "startup"
+    startup.mkdir()
+    shutil.copyfile(Path(__file__).parent / "fixtures/publication-notice/sitecustomize.py",
+                    startup / "sitecustomize.py")
+
+    write_notice_fixture(data)
+    write_local_rules(data)
+    observed = "2026-10-03T00:00:00Z"
+    merge_item_docs({"ITEM_SEQ": "1", "EE_DOC_DATA": "합성 효능"}, data / "mfds/items", observed)
+    cautions = data / "cautions/cautions.jsonl"
+    cautions.parent.mkdir()
+    cautions.write_text(json.dumps({
+        "item_seq": "1", "text": "합성 주의사항", "doc_id": "", "observed_at": observed,
+    }) + "\n", encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(map(str, (startup, root))),
+           "PYTHONDONTWRITEBYTECODE": "1"}
+
+    def run(command, *args, shim=False):
+        target = [f"{command}.py"] if shim else ["-m", f"drug_criteria.cli.{command}"]
+        result = subprocess.run([sys.executable, *target, *args], cwd=root, env=env,
+                                capture_output=True, text=True, timeout=60)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "게시 경로 감사 훅을 설치했습니다." in result.stderr, result.stderr
+
+    if entry == "mfds":
+        run("build_mfds_db", "--output", "data/mfds.db")
+        with sqlite3.connect(data / "mfds.db") as connection:
+            assert connection.execute("SELECT item_seq, text FROM cautions").fetchall() == [("1", "합성 주의사항")]
+    else:
+        run("ingest", shim=entry == "shim")
+        run("verify")
+        destination = "preview" if output else "public"
+        flags = (["--output", destination] if output else []) + (["--include-hira"] if include_hira else [])
+        run("build_site", *flags, shim=entry == "shim")
+        rows = json.loads((root / destination / "search-index.json").read_text(encoding="utf-8"))
+        assert rows
+        if include_hira:
+            assert any(record.get("hira_url") == row["popup_url"] for record in rows)

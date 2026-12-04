@@ -1,0 +1,124 @@
+import json
+import re
+from types import SimpleNamespace
+
+import pytest
+
+from drug_criteria.search.semantic.build import SERIES, current_items
+from drug_criteria.storage.semantic import safe_url
+
+
+def write_l1(directory, records):
+    for series in SERIES:
+        path = directory / f"{series}.jsonl"
+        rows = [row for row in records if row["series"] == series]
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+
+def item(item_id, start, end=None, status="in_force"):
+    return {
+        "series": "mohw_drug", "item_id": item_id, "valid_from": start,
+        "valid_to": end, "status": status, "source": {"url": "https://example.org/notice"},
+    }
+
+
+def test_current_items_use_exclusive_end_and_inclusive_start(tmp_path):
+    write_l1(tmp_path, [
+        item("revised", "20260101", "20261203"),
+        item("revised", "20261203"),
+        item("unknown", None, "20260101"),
+        item("future", "20261204"),
+        item("deleted", "20261203", status="deleted"),
+        item("old_delete", "20261001", "20261101", status="deleted"),
+    ])
+    items, statistics = current_items(tmp_path, "20261203")
+    assert [row["item_id"] for row in items] == ["revised"]
+    assert statistics["mohw_drug"] == {
+        "total": 6, "indexed": 1, "expired": 2, "unknown_start": 1, "future": 1,
+        "current_deleted": 1, "deleted_revisions": 2, "expired_revisions": 3,
+        "missing_source_url": 0,
+    }
+
+
+def test_current_items_reject_overlapping_active_revisions(tmp_path):
+    write_l1(tmp_path, [item("revision", "20260101"), item("revision", "20260301")])
+    with pytest.raises(ValueError, match="시행 구간이 겹칩니다"):
+        current_items(tmp_path, "20261203")
+
+
+def test_source_links_exclude_credentials():
+    assert safe_url("https://example.org/notice?id=3") == "https://example.org/notice?id=3"
+    assert safe_url("https://example.org/?%4Fc=a") is None
+    assert safe_url("https://example.org/?service%4Bey=a") is None
+    assert safe_url("https://user:pass@example.org/") is None
+    assert safe_url("javascript:alert(1)") is None
+
+
+def test_long_passages_keep_all_tokens_with_header_and_overlap():
+    from drug_criteria.search.semantic.build import HEADER_TOKENS, MAX_TOKENS, OVERLAP, Encoder
+
+    def encode(text, *, add_special_tokens):
+        assert add_special_tokens is False
+        matches = list(re.finditer(r"\S+", text))
+        return SimpleNamespace(
+            offsets=[match.span() for match in matches],
+            ids=[3 if match[0] == "passage:" else int(match[0][1:]) + 4 for match in matches],
+        )
+
+    encoder = Encoder.__new__(Encoder)
+    encoder.tokenizer = SimpleNamespace(encode=encode)
+    encoder.bos, encoder.eos = 0, 1
+    title = " ".join(f"t{i}" for i in range(146))
+    body = " ".join(f"t{i}" for i in range(146, 1600))
+    expected = list(range(3, 1604))
+    chunks = list(encoder.passage({"title": title, "path": [], "text": body}))
+    assert len(chunks) > 2
+    for chunk in chunks:
+        assert chunk[0] == encoder.bos and chunk[-1] == encoder.eos
+        assert len(chunk) <= MAX_TOKENS
+        assert chunk[1:1 + HEADER_TOKENS] == expected[:HEADER_TOKENS]
+    reconstructed = chunks[0][1:-1]
+    for previous, current in zip(chunks, chunks[1:]):
+        window = current[1 + HEADER_TOKENS:-1]
+        assert window[:OVERLAP] == previous[-1 - OVERLAP:-1]
+        reconstructed.extend(window[OVERLAP:])
+    assert reconstructed == expected
+
+
+def test_index_only_projects_active_l1_fields(tmp_path, monkeypatch):
+    from drug_criteria.search.semantic import build
+
+    input_dir = tmp_path / "items"
+    input_dir.mkdir()
+    draft = tmp_path / "rules/drafts_v2/sol/example.json"
+    draft.parent.mkdir(parents=True)
+    sentinel = "UNREVIEWED_RULE_SENTINEL_SEARCH_3B"
+    draft.write_text(json.dumps({"when": sentinel}), encoding="utf-8")
+    active = item("same-item", "20261203")
+    active.update(revision_id="active", title="기준", path=[], text="시행 조항", draft=sentinel)
+    expired = item("same-item", "20261202", "20261203")
+    expired.update(revision_id="expired", title=sentinel, path=[], text=sentinel)
+    write_l1(input_dir, [active, expired])
+
+    class Encoder:
+        def __init__(self, paths, threads):
+            pass
+
+        def passage(self, row):
+            assert (row["revision_id"], row["text"]) == ("active", "시행 조항")
+            assert "draft" not in row
+            yield [1]
+
+        def vector(self, tokens):
+            return bytes([6]) * build.DIM
+
+    monkeypatch.setattr(build, "model_files", lambda model, output: {})
+    monkeypatch.setattr(build, "Encoder", Encoder)
+    monkeypatch.setattr(build, "quantize_vector", lambda vector: vector)
+    output = tmp_path / "embeddings"
+    report = build.build_index(input_dir, output, tmp_path / "model", "20261203", 1)
+    index = (output / "index.json").read_text(encoding="utf-8")
+
+    assert report["items"] == report["chunks"] == 1
+    assert sentinel not in index
+    assert json.loads(index)["items"][0]["revision_id"] == "active"

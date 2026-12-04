@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>요양급여 기준 검색</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./page.mjs"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>요양급여 기준 검색</h1>
+      <p>급여 적용 여부는 보건복지부 고시와 건강보험심사평가원 공고 원문을 기준으로 확인하세요.</p>
+      <p id="index-date" class="date"></p>
+    </header>
+    <form id="search-form" role="search">
+      <label for="query">급여기준 검색어</label>
+      <div class="search-input">
+        <input id="query" type="search" name="q" placeholder="예: 당뇨 SGLT2 병용 급여" aria-describedby="query-help" required>
+        <button id="submit" type="submit">검색</button>
+      </div>
+      <p class="query-help" id="query-help">검색을 누르면 문구가 포함된 결과와 유사한 후보를 표시합니다.</p>
+    </form>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <button id="retry-index" class="secondary retry" type="button" hidden>급여기준 검색 자료 다시 불러오기</button>
+    <section id="lexical" aria-labelledby="lexical-heading" hidden>
+      <h2 id="lexical-heading">입력한 문구가 포함된 결과</h2>
+      <p class="result-count" aria-live="polite"></p>
+      <div class="empty" hidden>
+        <p>성분명이나 제품명으로 다시 검색해 보세요.</p>
+        <button id="edit-query" class="secondary" type="button">검색어 수정</button>
+      </div>
+      <ol></ol>
+      <button class="secondary more" type="button" hidden>문구 일치 결과 더 보기</button>
+    </section>
+    <section id="semantic" aria-labelledby="semantic-heading" hidden>
+      <h2 id="semantic-heading">의미가 비슷한 기준 후보</h2>
+      <p id="semantic-status" class="status" role="status" aria-live="polite"></p>
+      <button id="retry-semantic" class="secondary retry" type="button" hidden>유사도 검색 다시 시도</button>
+      <p class="candidate-note" hidden>검색 자료를 유사도순으로 표시합니다. 급여 적용 여부는 공식 원문에서 확인하세요.</p>
+      <label class="candidate-filter" hidden>후보 자료 범위
+        <select id="candidate-series">
+          <option value="all">전체</option>
+          <option value="drug">약제</option>
+          <option value="other">그 외</option>
+        </select>
+      </label>
+      <p class="result-count" aria-live="polite"></p>
+      <ol></ol>
+      <button class="secondary more" type="button" hidden>의미가 비슷한 후보 더 보기</button>
+    </section>
+    <noscript>검색을 사용하려면 자바스크립트를 켜 주세요.</noscript>
+  </main>
+  <template id="result">
+    <li>
+      <h3></h3>
+      <p class="metadata"><span class="series"></span><span class="effective"></span></p>
+      <a target="_blank" rel="noopener noreferrer">공식 원문</a>
+    </li>
+  </template>
+</body>
+</html>

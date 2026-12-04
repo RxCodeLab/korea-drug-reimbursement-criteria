@@ -94,3 +94,57 @@ python -m drug_criteria.cli.build_mfds_db --output data/mfds.db
 원본 캐시 재검사는 설정된 인증정보로 `raw_benefit`와 `raw_hira`의 첨부파일을 검사하고 텍스트의 인증 주소도 확인합니다. `--data-dir`로 복원 캐시의 상위 경로를 지정할 수 있습니다.
 
 빌드 결과는 `public/`에, 고시별 구조 내보내기는 `data/outline/`에 생성됩니다. 별도 미리보기에는 `python -m drug_criteria.cli.build_site --output 새_디렉터리`를 사용합니다.
+
+## 로컬 규칙 검토
+
+`data/rules/`에 대상 목록 `pilot_set.json`, 두 차례의 작업 지시
+`DRAFTING_BRIEF.md`와 `DRAFTING_BRIEF_v2.md`, 독립 초안 디렉터리
+`drafts/{sol,terra}/`와 `drafts_v2/{sol,terra}/`를 둔다.
+각 초안은 `item_id`와 `revision_id`로 연결하며 두 초안의 인용을 같은 L1 개정본에 대조한다.
+비교 보고서에는 불일치, 명시된 모호성, 수치 경계에서 결과가 갈리는 사례가 펼쳐져 있다.
+일치 항목은 접힌 상태에서 참고할 수 있다. 검토 보고서와 판정은 `data/rules/reviews/`에 보관한다.
+
+```sh
+python -m drug_criteria.cli.rules pilot --round drafts_v2
+python -m drug_criteria.cli.rules compare 초안_A.json 초안_B.json --series mohw_drug --as-of 20261203
+python -m drug_criteria.cli.rules evaluate 규칙.json 사실.json --l1 data/items/mohw_drug.jsonl --as-of 20261203
+```
+
+`pilot`은 `--review-dir`과 `--items`로 복원 자료를 읽을 수 있다.
+L1 인용과 MFDS 성분 필드에 기반한 L2 별칭은 자동 적용한다.
+`compare`는 `data/rules/aliases.json`에서, `pilot`은 검토 디렉터리의 같은 파일에서 별칭 후보를 읽는다.
+구조는 개정 ID → 조건 종류 → 이름 → 대응값이다. 대응값이 문자열이면 미확인 후보로 취급한다.
+사용자가 확인한 항목은 대응값을 `{"target": "대응 이름", "confirmed_by_user": "YYYYMMDD"}` 형식으로 기록한다.
+확인 전에는 해당 불일치 행에 별칭 후보를 표시하고 검토 목록에 둔다.
+Python 비교 함수는 패키지 스키마와 L2 별칭을 기본으로 사용하며, `aliases={}`를 전달하면 별칭 적용을 끈다.
+실제 초안 회귀는 검토 디렉터리의 `expectations.json`을 읽으며 `RULE_REVIEW_DIR`과 `RULE_L1_DIR`로
+입력 위치를 바꿀 수 있다. R9/G4 제외 검사는 기본적으로 검토 디렉터리의
+`reviews/review_R9_G4_decisions.md`를 읽고, `RULE_REVIEW_DECISIONS`로 경로를 바꿀 수 있다.
+
+규칙 변경을 스테이지에 올린 뒤 커밋하기 전에 로컬에서 다음 검사를 실행한다.
+
+```sh
+python -m drug_criteria.cli.rules audit-tracked
+```
+
+초안, 별칭, 기대값의 고유 문자열을 Git 추적 파일 전체와 스테이지의 추가 행에서 검사한다.
+일치하면 위치를 출력하고 종료 코드 1을 반환한다. 복원 자료 경로는 `--review-dir`과 `--items`로 지정할 수 있다.
+
+## 오프라인 시맨틱 검색 미리보기
+
+로컬에 갖고 있는 Xenova multilingual-e5-small 고정 모델과 Transformers.js 3.8.1
+`dist/`를 사용한다. 모델 디렉터리에는 `config.json`, `tokenizer_config.json`,
+`tokenizer.json`, `onnx/model_quantized.onnx`가 필요하다. Python 색인에는
+NumPy, ONNX Runtime, tokenizers가 필요하다. `--input`은 네 계열의 L1 원장
+디렉터리이며 기준일에 시행 구간에 속하는 `in_force` 행을 사용한다.
+
+```sh
+python -m drug_criteria.cli.embed_items --as-of 20261203 --input data/items \
+  --model-dir "$model_dir" --output "$scratch/embeddings"
+python -m drug_criteria.cli.build_semantic_preview --index "$scratch/embeddings" \
+  --model-dir "$model_dir" --runtime-dir "$runtime_dir" --output "$scratch/preview"
+python -m http.server 8766 --bind 127.0.0.1 --directory "$scratch/preview"
+```
+
+브라우저에서 `http://127.0.0.1:8766/`을 열면 문구 일치 결과가 먼저 나온다.
+의미 후보는 로컬 브라우저 작업자가 임베딩을 계산한 뒤 이어서 표시한다.

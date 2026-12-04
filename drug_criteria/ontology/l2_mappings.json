@@ -1,0 +1,180 @@
+{
+ "schema_version": 1,
+ "mappings": [
+  {
+   "kind": "diagnosis_code",
+   "label": "I63",
+   "code_system": "KCD",
+   "code": "I63",
+   "omop_concept_id": null,
+   "source": {
+    "revision_id": "97e0892b65ab8946",
+    "start": 25,
+    "end": 33,
+    "quote": "질병코드 I63"
+   }
+  },
+  {
+   "kind": "lab_analyte",
+   "label": "면역글로불린 E",
+   "code_system": null,
+   "code": null,
+   "omop_concept_id": null,
+   "source": {
+    "revision_id": "f8e0936e8b82b7a5",
+    "start": 397,
+    "end": 405,
+    "quote": "면역글로불린 E"
+   }
+  },
+  {
+   "kind": "lab_analyte",
+   "label": "FEV1",
+   "code_system": null,
+   "code": null,
+   "omop_concept_id": null,
+   "source": {
+    "revision_id": "f8e0936e8b82b7a5",
+    "start": 477,
+    "end": 491,
+    "quote": "FEV1(1초 강제호기량)"
+   }
+  },
+  {
+   "kind": "lab_analyte",
+   "label": "혈청 크레아티닌",
+   "code_system": null,
+   "code": null,
+   "omop_concept_id": null,
+   "source": {
+    "revision_id": "cc392155ca7b2ec8",
+    "start": 316,
+    "end": 324,
+    "quote": "혈청 크레아티닌"
+   }
+  },
+  {
+   "kind": "lab_analyte",
+   "label": "혈청 페리틴",
+   "code_system": null,
+   "code": null,
+   "omop_concept_id": null,
+   "source": {
+    "revision_id": "8bfde6b3294d0bc4",
+    "start": 210,
+    "end": 226,
+    "quote": "혈청 페리틴(Ferritin)"
+   }
+  },
+  {
+   "kind": "lab_analyte",
+   "label": "트랜스페린포화도",
+   "code_system": null,
+   "code": null,
+   "omop_concept_id": null,
+   "source": {
+    "revision_id": "8bfde6b3294d0bc4",
+    "start": 241,
+    "end": 278,
+    "quote": "트랜스페린포화도(Transferrin saturation rate)"
+   }
+  },
+  {
+   "kind": "lab_analyte",
+   "label": "헤모글로빈",
+   "code_system": null,
+   "code": null,
+   "omop_concept_id": null,
+   "source": {
+    "revision_id": "8bfde6b3294d0bc4",
+    "start": 461,
+    "end": 470,
+    "quote": "헤모글로빈(Hb)"
+   }
+  },
+  {
+   "kind": "ingredient",
+   "label": "Omalizumab",
+   "code_system": "MFDS_MAIN_ITEM_INGR",
+   "code": "M212439",
+   "omop_concept_id": null,
+   "source": {
+    "path": "data/mfds/items/201704778.json",
+    "field": "main_item_ingr",
+    "quote": "[M212439]오말리주맙"
+   }
+  },
+  {
+   "kind": "ingredient",
+   "label": "Sirolimus",
+   "code_system": "MFDS_MAIN_ITEM_INGR",
+   "code": "M259798",
+   "omop_concept_id": null,
+   "source": {
+    "path": "data/mfds/items/200210513.json",
+    "field": "main_item_ingr",
+    "quote": "[M259798]시롤리무스분산용액"
+   }
+  },
+  {
+   "kind": "ingredient",
+   "label": "Sirolimus",
+   "code_system": "MFDS_MAIN_ITEM_INGR",
+   "code": "M096307",
+   "omop_concept_id": null,
+   "source": {
+    "path": "data/mfds/items/201803186.json",
+    "field": "main_item_ingr",
+    "quote": "[M096307]시롤리무스"
+   }
+  },
+  {
+   "kind": "ingredient",
+   "label": "Sirolimus",
+   "code_system": "MFDS_MAIN_ITEM_INGR",
+   "code": "M269901",
+   "omop_concept_id": null,
+   "source": {
+    "path": "data/mfds/items/201904571.json",
+    "field": "main_item_ingr",
+    "quote": "[M269901]시롤리무스"
+   }
+  },
+  {
+   "kind": "ingredient",
+   "label": "Olaparib",
+   "code_system": "MFDS_MAIN_ITEM_INGR",
+   "code": "M262546",
+   "omop_concept_id": null,
+   "source": {
+    "path": "data/mfds/items/201907536.json",
+    "field": "main_item_ingr",
+    "quote": "[M262546]올라파립"
+   }
+  },
+  {
+   "kind": "ingredient",
+   "label": "Bevacizumab",
+   "code_system": "MFDS_MAIN_ITEM_INGR",
+   "code": "M102193",
+   "omop_concept_id": null,
+   "source": {
+    "path": "data/mfds/items/202103900.json",
+    "field": "main_item_ingr",
+    "quote": "[M102193]베바시주맙"
+   }
+  },
+  {
+   "kind": "ingredient",
+   "label": "Nivolumab",
+   "code_system": "MFDS_MAIN_ITEM_INGR",
+   "code": "M261747",
+   "omop_concept_id": null,
+   "source": {
+    "path": "data/mfds/items/201501485.json",
+    "field": "main_item_ingr",
+    "quote": "[M261747]니볼루맙"
+   }
+  }
+ ]
+}
