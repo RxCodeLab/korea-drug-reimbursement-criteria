@@ -484,7 +484,7 @@ def validate_reviewed_membership(rows, manifest):
         raise ValueError(f"HIRA 검토 기록의 수록·제외 또는 원문·근거 SHA-256과 다릅니다 [{', '.join(changed)}]")
 
 
-def text_key(text):
+def label_key(text):
     normalized = normalize_punctuation(text).casefold().translate(
         str.maketrans("．，／％＋－＝＜＞～∼≧≦⩾⩽", ".,/%+-=<>~~≥≤≥≤")
     ).replace(">=", "≥").replace("<=", "≤")
@@ -499,7 +499,7 @@ def text_key(text):
 
 def criterion_label(title):
     head, *product = re.split(r"\(품명\s*:", title_head(title), maxsplit=1)
-    return text_key(head), text_key(product[0]) if product else ""
+    return label_key(head), label_key(product[0]) if product else ""
 
 
 def notice_order(notice, effective):
@@ -518,18 +518,18 @@ def similar_label(left, right):
     return min(len(left), len(right)) >= 4 and SequenceMatcher(None, left, right, autojunk=False).ratio() >= 0.7
 
 
+def body_key(text):
+    return " ".join(text.split())
+
+
 def matching_mohw_copies(row, by_identity):
     identity = SITE_EQUIVALENTS.get(row["item_id"], row["item_id"])
-    hira_body = text_key(row["text"])
+    hira_body = body_key(row["text"])
     if not hira_body:
         return
-    quantity_chars = r"\d.,:%/+±−–—~≤≥≠=<>×÷-"
-    prefix = rf"(?<![{quantity_chars}])" if hira_body[0].isdecimal() else ""
-    suffix = rf"(?![{quantity_chars}])" if hira_body[-1].isdecimal() else ""
-    pattern = re.compile(prefix + re.escape(hira_body) + suffix)
     for version, entry in by_identity[identity]:
         if (version["발령번호"] == row["notice_no"] and version["시행일자"] == row["effective"]
-                and pattern.search(text_key(entry["body"]))):
+                and hira_body == body_key(entry["body"])):
             yield mohw_copy_evidence(version, entry)
 
 
@@ -538,7 +538,7 @@ def mohw_copy_evidence(version, entry):
         "item_id": entry["block_identity"],
         "notice_no": version["발령번호"],
         "effective": version["시행일자"],
-        "body_sha256": hashlib.sha256(text_key(entry["body"]).encode()).hexdigest(),
+        "body_sha256": hashlib.sha256(body_key(entry["body"]).encode()).hexdigest(),
     }
 
 
@@ -1149,11 +1149,11 @@ REVIEWED_MEMBERSHIP = {
     "20191101/0011/5": ("included", "d45fd96bb341f1dca3a57a92055df1af78244324673c90c2cf1e41eb0a8bd2ab"),
     "20191108/0001/1": ("included", "7981442cff67ef09a3a32bd905e8d116fd397fa5bcc9de568ee1d6ec60dde580"),
     "20200101/0001/1": ("included", "69a965dc7e87ad145f98db119b2b5a7b3a537603f79cdac0e4ab6208fc784004"),
-    "20200101/0002/6": ("mohw_copy", "4d67eb3b6fbf948eef4c702206590272cf445ef95f62e1b33a444bcd88bebe06"),
-    "20200401/0002/1": ("mohw_copy", "eb8325135a92450127092537c031d004f9cdad3b9a4dbfa9b2c1bf8b569bf31e"),
-    "20200401/0003/1": ("mohw_copy", "95d972300473601de719c3f062d446df2737dcc5e5d86040010244fce6573393"),
+    "20200101/0002/6": ("mohw_copy", "c3df90796300ef7b996580666ce7bb485e611b5421cd5e61af706954816308b6"),
+    "20200401/0002/1": ("mohw_copy", "3fe01a14ea02727dc98fae731e2571ed177a94027f47a014f0fb9575f89ee7d3"),
+    "20200401/0003/1": ("mohw_copy", "9761aa9af2b8fff25ba8eff045556a9e9cf953545dcbce21185d79477018acea"),
     "20200701/0003/5": ("included", "e6b28233635750de317fdf6d9b29d45ba3b7942806a7624a693077b7f55981e8"),
-    "20200901/0001/4": ("mohw_copy", "2756291133fdfa4e4d63cbed49a94aaec1aa65c84a3f7e42cf894685115e2ad6"),
+    "20200901/0001/4": ("mohw_copy", "0beb66b3cf0511906dbf2bd79f2e2278162514521a3f5df02628869b1bf47e73"),
     "20201001/0005/5": ("included", "0f06f394e9ac46690f3fe04268f29e8b83cb7ff7f7f63866617368e81d597f4d"),
     "20201101/0002/5": ("included", "9dfc9c1cd2d5a2173b29ec53b08c4dbd9310a808d15b544f7d2146719c6dddb0"),
     "20201201/0004/5": ("included", "d015ba698b603f2c761a9a5067cf0b1abe39762930649c2a726087bf70d19eb0"),
@@ -1168,17 +1168,17 @@ REVIEWED_MEMBERSHIP = {
     "20210301/0004/2": ("incomplete_text", "2e23fe4075fc57fdf6d9ed07a46c6a6deca61c17eef840c8768f620b6bb088ed"),
     "20210601/0002/6": ("included", "fa6c5570dc9092161c853b1736d0131869f90d5b404eb1fa555e434ac32c2f6e"),
     "20220701/0004/3": ("included", "c9e12c51ba0821edbbfd5b13d4d541fb84141ce8b4fa875f13e69866b23f7f95"),
-    "20220701/0005/3": ("mohw_copy", "4892f51fa06b2d0f6d3c1d01b28f42069ea8d596962be7c4363f193b9faa2942"),
-    "20220801/0001/3": ("mohw_copy", "68aca7768950d21a8401c95737d4259a11d012a6ef915108af33e63874447a1e"),
-    "20240101/0001/8": ("mohw_copy", "e7f2102e16882e3a3290a9c3b5c12bfa9fad254c6cfbe2a1c3c94ac7ca052d4f"),
-    "20240201/0001/4": ("mohw_copy", "492b52e5bcd18cca5340f0d100f4045bcb4eacb561b142fcf3f721fd341a72f6"),
-    "20240201/0002/4": ("mohw_copy", "500e59b8f57a84bd1008bdf4e9933d50acf3a088ff3ef5c569a97b8e0148437f"),
-    "20240201/0003/4": ("mohw_copy", "85ea4fd9705bc903cf103581d91c592c8eb670933ddad75b8b90897384dee8ce"),
-    "20240201/0005/4": ("mohw_copy", "52aed14785bd5231b0b984d7a84695173abc91c894d0d45b06be538ed4ae1b33"),
-    "20240301/0005/1": ("mohw_copy", "62cb12320e5ed73e9af833129b7fa4f9eb60c90c0f6985adf137c7bf819c9a1e"),
+    "20220701/0005/3": ("included", "2ac16f82d57403872ee67b869c01181c1f0ac662f3156028fed141aab78ac08a"),
+    "20220801/0001/3": ("included", "fd585520eb107f559191ded509a8996e11cc7b8d980d2fab0a5261b4979cf263"),
+    "20240101/0001/8": ("mohw_copy", "036c5f962e09bf8dbdc6dee58367fae485bf7788e62040645c051bf6c5d44910"),
+    "20240201/0001/4": ("mohw_copy", "9fc484a8aa668b5f5c83607b91be1f1070dd44a2aa29dd5797f2ca9dd7976010"),
+    "20240201/0002/4": ("mohw_copy", "d2ba38008333ab7179ae096023153c97b847f770913d65318f2c483be71170e9"),
+    "20240201/0003/4": ("mohw_copy", "a5024ac1217b2f0a20c982900d2dee0662535578d42068d4e078675cd57eba5f"),
+    "20240201/0005/4": ("mohw_copy", "01c2f1ec3c626cbebdf867532e46e2939283fea1e5e3621d460050536ad8ef8d"),
+    "20240301/0005/1": ("included", "4060d254aa3567410ef5c0fb9faed43ef65f1f7fe43260071fbe78fd79de87bf"),
     "20240401/0011/1": ("included", "e346767ffb8167bf854f223d8023feeecf501973b6f2053019dae3c85e928b62"),
-    "20250901/0004/2": ("mohw_copy", "41deddf1372d9a47b86ae71371d99bdf0d442209cd8b8f15b635e6e40ad65685"),
-    "20260701/0003/1": ("mohw_copy", "0c8fa3ecf480b2fbe954a6f60b21c43cb34cd0f91c69ac06ffb5edee337749e2"),
+    "20250901/0004/2": ("included", "61491c21c705146728402367351d88521d6f899b5e569a64b7f8e6596d125c0e"),
+    "20260701/0003/1": ("included", "6cd26fa402e6d77f5adc88305cf6512f475102c36a1f29962710097346040e84"),
 }
 
 
