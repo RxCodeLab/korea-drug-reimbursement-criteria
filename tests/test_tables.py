@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from drug_criteria.site import build as build_site
-from drug_criteria.parsing import criteria_annex
+from drug_criteria.parsing import annex_boundaries, criteria_annex
 from drug_criteria.parsing import documents
 from drug_criteria.ingest import drug as ingest
 from drug_criteria.verify import runner as verify
@@ -206,11 +206,11 @@ def test_untitled_table_position_is_checked_independently_of_attachment(monkeypa
     manifest = next(ingest.RAW.glob("*_2024-211/meta.json"))
     attachment = next(item for item in ingest._validate_meta(manifest)["attachments"] if item["ordinal"] == 1)
     text = documents.extract_document(manifest.parent / attachment["stored_name"], attachment["format"], annex=True)
-    attach = criteria_annex._attach_tables
+    attach = annex_boundaries._attach_tables
 
-    def move_table(text, owners):
-        attach(text, owners)
-        if not isinstance(text, documents.ExtractedText):
+    def move_table(placements, owners):
+        attach(placements, owners)
+        if not placements:
             return
         original = next(entry for _, entry in owners if entry and entry["title"].startswith("Nirmatrelvir"))
         neighbor = next(entry for _, entry in owners if entry and entry["title"].startswith("Remdesivir"))
@@ -218,7 +218,7 @@ def test_untitled_table_position_is_checked_independently_of_attachment(monkeypa
         original["tables"].remove(table)
         neighbor.setdefault("tables", []).append(table)
 
-    monkeypatch.setattr(criteria_annex, "_attach_tables", move_table)
+    monkeypatch.setattr(annex_boundaries, "_attach_tables", move_table)
     entries, record, _, _ = criteria_annex.parse_annex_entries(text, attachment)
     with pytest.raises(ValueError, match=r"표 3: 원본 문단 위치가 Remdesivir"):
         _verify_table_attachment(manifest.parent, attachment, record, entries, extract=lambda *_args, **_kwargs: text)

@@ -20,14 +20,19 @@ CLI_MODULES = {
     )
 }
 IMPLEMENTATION_ENTRIES = {
-    "ingest.drug", "search.local", "site.build", "sources.hira.drug_site", "sources.law.drug",
-    "sources.mfds.collector", "storage.mfds_db", "storage.outline_export", "verify.runner",
+    "ingest.drug", "search.local", "site.build", "sources.law.drug", "storage.outline_export",
+    "verify.runner",
+    "storage.mfds_db",
+    "sources.mfds.collector",
+    "sources.hira.drug_site",
 }
 PURE_MODULES = {
     "contracts.criteria_constants", "contracts.text_normalization", "parsing.outline",
-    "parsing.tables", "search.mfds_match", "site.data",
+    "contracts.table_records", "parsing.annex_titles",
+    "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement", "parsing.tables",
+    "search.mfds_match", "site.data", "site.presentation.tables", "storage.table_text",
 }
-# These entry points execute existing guarded blocks in place until Stage 2 moves the CLI code.
+# These entry points execute existing guarded blocks in place for the remaining CLI adapters.
 RUN_MODULE_TARGETS = {
     "build_site": "drug_criteria.site.build",
     "ingest": "drug_criteria.ingest.drug",
@@ -35,7 +40,7 @@ RUN_MODULE_TARGETS = {
     "drug_criteria.cli.build_site": "drug_criteria.site.build",
     "drug_criteria.cli.hira_drug": "drug_criteria.sources.hira.drug_site",
 }
-PURE_STDLIB = {"__future__", "collections", "collections.abc", "copy", "dataclasses", "hashlib", "re", "unicodedata"}
+PURE_STDLIB = {"__future__", "bisect", "collections", "collections.abc", "copy", "dataclasses", "hashlib", "re", "typing", "unicodedata", "xml.etree.ElementTree", "html", "html.parser", "datetime", "urllib.parse"}
 IO_MEMBERS = {
     "accept", "bind", "connect", "create_connection", "exec_module", "file_digest", "get_data", "get_resource_reader",
     "get_source", "glob", "iterdir", "listen", "load_module", "mkdir", "open", "open_code", "read", "read_bytes",
@@ -59,33 +64,47 @@ ALLOWED_IMPORTS = {
     "cli.search": {"search.local"},
     "cli.verify": {"verify.runner"},
     "contracts.criteria_constants": set(),
+    "contracts.table_records": set(),
     "contracts.text_normalization": set(),
     "infra.common": set(),
     "ingest.drug": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.criteria_annex",
         "parsing.documents", "parsing.shared_qa", "sources.hira.drug_site", "storage.criteria_source",
     },
+    "parsing.annex_boundaries": {
+        "contracts.criteria_constants", "contracts.text_normalization", "parsing.annex_titles",
+        "parsing.table_ownership", "parsing.table_placement",
+    },
+    "parsing.annex_titles": {"contracts.criteria_constants"},
     "parsing.criteria_annex": {
-        "contracts.criteria_constants", "contracts.text_normalization", "parsing.documents", "parsing.outline",
-        "parsing.shared_qa", "parsing.tables",
+        "contracts.criteria_constants", "contracts.text_normalization", "parsing.annex_boundaries",
+        "parsing.documents", "parsing.outline", "parsing.shared_qa", "parsing.tables",
     },
     "parsing.documents": {"contracts.text_normalization", "parsing.tables"},
     "parsing.outline": {"parsing.tables"},
-    "parsing.shared_qa": {
-        "contracts.text_normalization", "infra.common", "parsing.outline", "parsing.tables",
+    "parsing.shared_qa": {"contracts.text_normalization", "infra.common", "parsing.outline", "parsing.tables"},
+    "parsing.table_grid": {"contracts.table_records"},
+    "parsing.table_ownership": {
+        "contracts.criteria_constants", "contracts.text_normalization", "parsing.table_grid",
     },
-    "parsing.tables": {"contracts.text_normalization"},
+    "parsing.table_placement": {"contracts.table_records", "contracts.text_normalization", "parsing.table_grid"},
+    "parsing.tables": {
+        "contracts.table_records", "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement",
+        "site.presentation.tables", "storage.table_text",
+    },
     "search.indexes": {"infra.common", "parsing.tables", "site.data"},
     "search.local": {"contracts.criteria_constants", "infra.common"},
     "search.mfds_match": set(),
     "site.build": {
-        "infra.common", "search.indexes", "site.data", "site.pages",
-        "sources.hira.drug_site", "storage.class_names", "storage.criteria_source",
+        "infra.common", "search.indexes", "site.data", "site.pages", "sources.hira.drug_site",
+        "storage.class_names", "storage.criteria_source",
     },
     "site.data": {"contracts.criteria_constants", "search.mfds_match"},
     "site.pages": {"contracts.criteria_constants", "infra.common", "parsing.tables", "site.data"},
+    "site.presentation.tables": {"contracts.table_records"},
     "sources.hira.drug_site": {
-        "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "storage.criteria_source",
+        "contracts.criteria_constants", "contracts.text_normalization", "infra.common",
+        "storage.criteria_source",
     },
     "sources.law.drug": {"infra.common"},
     "sources.mfds.collector": {"contracts.criteria_constants", "infra.common", "storage.mfds"},
@@ -94,6 +113,7 @@ ALLOWED_IMPORTS = {
     "storage.mfds": {"infra.common"},
     "storage.mfds_db": {"contracts.criteria_constants", "storage.mfds", "verify.mfds"},
     "storage.outline_export": {"infra.common", "parsing.outline", "parsing.tables"},
+    "storage.table_text": {"contracts.table_records"},
     "verify.db": {"contracts.criteria_constants"},
     "verify.law": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.documents",
@@ -103,9 +123,8 @@ ALLOWED_IMPORTS = {
     "verify.mfds": {"contracts.criteria_constants", "infra.common", "storage.mfds"},
     "verify.outline": {"parsing.outline"},
     "verify.runner": {
-        "infra.common", "parsing.documents", "parsing.outline", "storage.criteria_source",
-        "storage.mfds", "verify.db", "verify.law", "verify.mfds",
-        "verify.outline", "verify.tables",
+        "infra.common", "parsing.documents", "parsing.outline", "storage.criteria_source", "storage.mfds",
+        "verify.db", "verify.law", "verify.mfds", "verify.outline", "verify.tables",
     },
     "verify.tables": {
         "contracts.criteria_constants", "parsing.criteria_annex", "parsing.documents", "parsing.tables",
@@ -120,14 +139,16 @@ LAYER_IMPORTS = {
     "storage": {"contracts", "infra"},
     "ingest": {"contracts", "infra", "parsing", "sources", "storage"},
     "l1": {"contracts", "infra", "parsing", "sources", "storage"},
-    "verify": {"contracts", "infra", "parsing", "sources", "storage"},
+    "verify": {"contracts", "infra", "l1", "parsing", "sources", "storage"},
     "ontology": {"contracts", "l1", "storage"},
     "rules": {"contracts", "l1", "storage"},
     "search": {"contracts", "storage"},
     "site": {"contracts", "storage"},
 }
-# Stage 2 moves these responsibilities to the owning layers.
-STAGE_1_CROSS_LAYER_IMPORTS = {
+DEFERRED_CROSS_LAYER_IMPORTS = {
+    ("storage.mfds_db", "verify.mfds"),
+    ("sources.mfds.collector", "storage.mfds"),
+    ("sources.hira.drug_site", "storage.criteria_source"),
     ("parsing.shared_qa", "infra.common"),
     ("search.indexes", "infra.common"),
     ("search.indexes", "parsing.tables"),
@@ -139,11 +160,14 @@ STAGE_1_CROSS_LAYER_IMPORTS = {
     ("site.data", "search.mfds_match"),
     ("site.pages", "infra.common"),
     ("site.pages", "parsing.tables"),
-    ("sources.hira.drug_site", "storage.criteria_source"),
-    ("sources.mfds.collector", "storage.mfds"),
-    ("storage.mfds_db", "verify.mfds"),
     ("storage.outline_export", "parsing.outline"),
     ("storage.outline_export", "parsing.tables"),
+}
+
+
+COMPATIBILITY_REEXPORTS = {
+    ("parsing.tables", "site.presentation.tables"),
+    ("parsing.tables", "storage.table_text"),
 }
 
 
@@ -278,7 +302,8 @@ def test_stage_1_cross_layer_imports(import_graph):
             dependency = implementation_name(target)
             if dependency.partition(".")[0] not in allowed:
                 exceptions.add((source, dependency))
-    assert exceptions == STAGE_1_CROSS_LAYER_IMPORTS, sorted(exceptions ^ STAGE_1_CROSS_LAYER_IMPORTS)
+    expected = DEFERRED_CROSS_LAYER_IMPORTS | COMPATIBILITY_REEXPORTS
+    assert exceptions == expected, sorted(exceptions ^ expected)
 
 
 def test_main_entries_are_classified(modules):
