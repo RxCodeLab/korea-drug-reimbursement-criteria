@@ -8,7 +8,7 @@ from typing import Iterable
 from criteria_annex import parse_annex_entries
 from criteria_constants import RE_PUMMYEONG
 from documents import ExtractionError, PositionedTable, RhwpVersionError, extract_document
-from tables import criterion_row_owners, llm_view, round_trip_error, table_grid, view_ranges
+from tables import criterion_footer_rows, llm_view, round_trip_error, table_grid, view_ranges
 from tables import walk_tables as _walk_tables
 
 
@@ -107,6 +107,11 @@ def table_errors(document: dict) -> list[str]:
 
 
 def _distinct_source_rows(tables: list[dict]) -> bool:
+    if all(table.get("shared_criterion") is True and not table.get("layout") and "source_rows" not in table
+           for table in tables):
+        first = tables[0]
+        return all(all(table.get(key) == first.get(key) for key in ("section", "paragraph", "control", "rows", "cols"))
+                   for table in tables[1:])
     rows = set()
     for table in tables:
         source_rows = table.get("source_rows")
@@ -156,7 +161,9 @@ def revision_matrix_errors(documents: Iterable[dict]) -> list[str]:
     return errors
 
 
-def _row_ownership_errors(source_tables: Iterable[PositionedTable], entries: list[dict]) -> list[str]:
+def _row_ownership_errors(
+    source_tables: Iterable[PositionedTable], entries: list[dict], ownership: dict,
+) -> list[str]:
     by_index = defaultdict(list)
     for owner, entry in enumerate(entries):
         for table in entry.get("tables", ()):
@@ -165,12 +172,17 @@ def _row_ownership_errors(source_tables: Iterable[PositionedTable], entries: lis
     for item in source_tables:
         source = item.table
         parts = by_index[source["index"]]
-        expected = criterion_row_owners(source, entries)
-        if (len(set(expected.values())) <= 1 and len(parts) <= 1
-                and not any("source_rows" in table for _, table in parts)):
-            continue
+        expected, shared = ownership[source["index"]]
         where = f"표 {source['index']}"
+        if shared or any("shared_criterion" in table for _, table in parts):
+            if (None in shared or Counter(owner for owner, _ in parts) != Counter(shared)
+                    or any(table.get("shared_criterion") is not True for _, table in parts)):
+                errors.append(f"{where}: 표 제목에 명시된 공통 기준과 정규화 자료의 기준이 다릅니다")
+            continue
+        if not expected and len(parts) <= 1 and not any("source_rows" in table for _, table in parts):
+            continue
         header = list(range(min(expected, default=0)))
+        footer = criterion_footer_rows(source, expected)
         coverage = Counter()
         for owner, table in parts:
             if "source_rows" not in table:
@@ -180,7 +192,7 @@ def _row_ownership_errors(source_tables: Iterable[PositionedTable], entries: lis
                 if not isinstance(rows, list) or not rows or any(type(row) is not int for row in rows):
                     errors.append(f"{where}: 분할본의 원본 행 목록이 잘못되었습니다")
                     continue
-                source_rows = header + rows
+                source_rows = header + rows + footer
                 coordinates = sorted((cell["row"], cell["col"], cell.get("source_row", -1),
                                       cell["rowSpan"], cell["colSpan"], cell["text"]) for cell in table["cells"])
                 positions = {row: index for index, row in enumerate(source_rows)}
@@ -188,7 +200,8 @@ def _row_ownership_errors(source_tables: Iterable[PositionedTable], entries: lis
                                              cell["rowSpan"], cell["colSpan"], cell["text"])
                                             for cell in source["cells"] if cell["row"] in positions)
                 if (rows != sorted(set(rows)) or table["rows"] != len(source_rows)
-                        or table["header_rows"] != list(range(len(header))) or coordinates != source_coordinates):
+                        or table["header_rows"] != header or table.get("shared_footer_rows", []) != footer
+                        or coordinates != source_coordinates):
                     errors.append(f"{where}: 분할본의 셀 또는 헤더가 원본 행과 다릅니다")
             coverage.update(rows)
             wrong = [row for row in rows if row in expected and expected[row] is not None and expected[row] != owner]
@@ -216,10 +229,11 @@ def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, 
         stored_count = record.get("table_count", 0)
         if type(stored_count) is not int or stored_count != source_count:
             raise ValueError(f"{mismatch} (원본 표 {source_count}개, 정규화 표 {stored_count}개)")
-        ownership_errors = _row_ownership_errors(getattr(text, "tables", ()), entries)
+        ownership = {}
+        expected_entries = parse_annex_entries(text, attachment, expected, source_ownership=ownership)
+        ownership_errors = _row_ownership_errors(getattr(text, "tables", ()), entries, ownership)
         if ownership_errors:
             raise ValueError(f"첨부 {ordinal} 원본 표 행 귀속 오류: " + " / ".join(ownership_errors))
-        expected_entries = parse_annex_entries(text, attachment, expected)
     except RhwpVersionError:
         raise
     except ExtractionError as exc:

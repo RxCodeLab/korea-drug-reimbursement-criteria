@@ -164,7 +164,7 @@ def test_layout_table_rows_keep_their_criterion_and_nested_table(parsed_notice):
     assert "tenofovir" not in html
 
 
-def test_comparison_tables_share_headers_and_keep_references_with_previous_owner(parsed_notice):
+def test_comparison_tables_share_headers_and_references(parsed_notice):
     notice = parsed_notice("2022-111")
     parts = {
         (table["index"], entry["title"].split()[0]): table
@@ -172,14 +172,27 @@ def test_comparison_tables_share_headers_and_keep_references_with_previous_owner
         for table in entry.get("tables", ()) if table["index"] in {4, 12, 13}
     }
     assert {key: table["source_rows"] for key, table in parts.items()} == {
-        (4, "Guselkumab"): [3], (4, "Ixekizumab"): [4], (4, "Secukinumab"): [5, 6],
-        (12, "난포자극호르몬"): [3], (12, "Menotrophin"): [4, 5],
-        (13, "Aflibercept"): [3], (13, "Ranibizumab"): [4, 5],
+        (4, "Guselkumab"): [3], (4, "Ixekizumab"): [4], (4, "Secukinumab"): [5],
+        (12, "난포자극호르몬"): [3], (12, "Menotrophin"): [4],
+        (13, "Aflibercept"): [3], (13, "Ranibizumab"): [4],
     }
     assert all(table["header_rows"] == [0, 1, 2] for table in parts.values())
-    for table in parts.values():
-        if len(table["source_rows"]) > 1:
-            assert table["cells"][-1]["text"].startswith("※ 관련근거")
+    for (index, _), table in parts.items():
+        assert table["shared_footer_rows"] == [6 if index == 4 else 5]
+        assert table["cells"][-1]["text"].startswith("※ 관련근거")
+
+
+def test_named_qa_tables_belong_to_each_criterion(parsed_notice):
+    notice = parsed_notice("2022-312")
+    owners = {}
+    for entry in notice["entries"]:
+        if entry["attachment_ordinal"] != 2:
+            continue
+        shared = [table["index"] for table in entry.get("tables", ()) if table.get("shared_criterion")]
+        if shared:
+            owners[entry["title"].split()[0]] = shared
+    assert owners == {"Alirocumab": [5, 6, 7], "Evolocumab": [5, 6, 7]}
+    assert not verify.table_errors(notice)
 
 
 def test_comparison_table_with_symbol_only_revision_passes_table_gate():
@@ -511,10 +524,13 @@ def test_outline_accounts_for_every_source_table(tmp_path):
         assert len(actual) == len(records)
         source_paths = set()
         for entry, tree in zip(notice["entries"], exported["entries"], strict=True):
+            shared_roots = {table["index"] for table in entry.get("tables", ()) if table.get("shared_criterion")}
             inline = Counter((tuple(node["source_lines"]), node["text"])
                              for node in walk_nodes(tree) if node["kind"] == "table" and node["text"].startswith("[표] "))
             for table, table_path in tables_with_paths(entry.get("tables", ())):
                 source_path = entry["attachment_ordinal"], entry["attachment_sha256"], json.dumps(table_path, sort_keys=True)
+                if table_path[0]["table_index"] in shared_roots:
+                    source_path += (entry["block_identity"], entry.get("row_ordinal", 1))
                 for row in table.get("source_rows", [None]):
                     assert (*source_path, row) not in source_paths
                     source_paths.add((*source_path, row))

@@ -249,6 +249,7 @@ def _nested_cell_lines(text: str, nested: list[dict], *, legacy_labels: bool = F
 
 def _table_lines(
     table: object, *, legacy_labels: bool = False, criterion_rows: list[tuple[int, int, int]] | None = None,
+    cell_lines: dict[tuple[int, int], tuple[int, int]] | None = None,
 ) -> list[str]:
     if not isinstance(table, dict):
         raise TableStructureError("rhwp JSON 표 항목이 잘못되었습니다")
@@ -297,7 +298,10 @@ def _table_lines(
                     body_start = position
                 segments = _nested_cell_lines(text, nested, legacy_labels=legacy_labels)
                 lines.extend(segments)
+                cell_start = position
                 position += sum(segment.count("\n") + 1 for segment in segments)
+                if cell_lines is not None:
+                    cell_lines[row, column] = cell_start, position
         if criterion_rows is not None and body_start is not None and start < body_start < position:
             criterion_rows.append((start, body_start, position))
     return lines
@@ -340,13 +344,18 @@ def criterion_body_column(table: dict) -> bool:
 
 
 _ROW_CLASS = re.compile(r"^\s*\[\s*(\d{3}|일반\s*원칙)\s*\]")
+_ROW_BODY_START = re.compile(r"^(?:\d+[.)]|허가사항|식품의약품안전처장|각\s*약제|동\s*약제|약값|아래와|[○※●□■-])")
+_ROW_DOSAGE_TITLE = re.compile(r"^[A-Za-z가-힣][^\n]{0,100}?(?:경구제|주사제|흡입제|외용제|패취제|제제)(?:\s*\(|\s*$)")
 
 
 def _row_title_key(text: str) -> str:
     return "".join(char for char in unicodedata.normalize("NFKC", text).casefold() if char.isalnum())
 
 
-def criterion_row_owners(table: dict, entries: list[dict | None]) -> dict[int, int | None]:
+def criterion_row_owners(
+    table: dict, entries: list[dict | None], local: range = range(0),
+    cell_titles: dict[tuple[int, int], tuple[int, int]] | None = None,
+) -> dict[int, int | None]:
     if not table.get("layout") or table.get("fallback") or table.get("grid_errors"):
         return {}
     divisions = {division["col"] for division, _ in _criterion_headings(table)}
@@ -374,38 +383,69 @@ def criterion_row_owners(table: dict, entries: list[dict | None]) -> dict[int, i
     revision_matches = defaultdict(set)
     for cell in table["cells"]:
         column = cell["col"]
-        if cell["isHeader"] or column not in title_columns:
+        full_width = cell["colSpan"] == table["cols"]
+        if cell["isHeader"] or (column not in title_columns and not full_width):
             continue
-        candidate = normalize_punctuation(cell["text"])
+        candidate = normalize_punctuation(cell["text"]).strip()
+        cell_title = (cell_titles or {}).get((cell["row"], column))
         class_no = _ROW_CLASS.match(candidate)
+        in_division = column in divisions
+        if cell_title and not in_division:
+            candidate = "\n".join(candidate.splitlines()[:cell_title[1]])
         if class_no:
             candidate = candidate[class_no.end():]
-        in_division = column in divisions
-        if not in_division:
-            candidate = candidate.lstrip().partition("\n")[0]
-        key = _row_title_key(candidate)
-        owners = titles.get(key, set())
-        if not owners:
-            name, product, _ = key.partition("품명")
-            if product and len(name) >= 6:
-                owners = titles.get(name, set())
-        if not owners and not (in_division and class_no and key):
+        lines = [line.strip() for line in candidate.splitlines() if line.strip()]
+        if not lines:
             continue
-        if class_no:
-            number = _row_title_key(class_no[1])
-            owners = {index for index in owners if entries[index]["class_no"] == number}
+        prefixes = [candidate] if in_division and not full_width else []
+        if not prefixes:
+            for line in lines[:8]:
+                if _ROW_BODY_START.match(line) or _ROW_CLASS.match(line):
+                    break
+                prefixes.append(f"{prefixes[-1]} {line}" if prefixes else line)
+        owners = set()
+        for prefix in reversed(prefixes):
+            key = _row_title_key(prefix)
+            matched = titles.get(key, set())
+            if not matched:
+                name, product, _ = key.partition("품명")
+                if product and len(name) >= 6:
+                    matched = titles.get(name, set())
+            if class_no:
+                number = _row_title_key(class_no[1])
+                matched = {index for index in matched if entries[index]["class_no"] == number}
+            if matched:
+                owners = {cell_title[0]} if cell_title and cell_title[0] in matched else (
+                    matched.intersection(local) or matched
+                )
+                break
+        if not owners and not ((class_no or cell_title) and prefixes
+                               or any(_ROW_DOSAGE_TITLE.match(prefix) for prefix in prefixes)):
+            continue
         matches = division_matches if in_division else revision_matches
         matches[cell["row"]].update(owners)
 
-    matches = revision_matches | division_matches
+    matches = {**revision_matches, **division_matches}
+    footer = criterion_footer_rows(table, matches)
     rows = {}
     owner = None
-    for row in range(min(matches, default=table["rows"]), table["rows"]):
+    for row in range(min(matches, default=table["rows"]), table["rows"] - len(footer)):
         if row in matches:
             candidates = matches[row]
             owner = next(iter(candidates)) if len(candidates) == 1 else None
         rows[row] = owner
     return rows
+
+
+def criterion_footer_rows(table: dict, row_owners: dict) -> list[int]:
+    if not row_owners:
+        return []
+    full_width = {cell["row"] for cell in table["cells"]
+                  if cell["colSpan"] == table["cols"] and cell["rowSpan"] == 1}
+    start = table["rows"]
+    while start - 1 > max(row_owners) and start - 1 in full_width:
+        start -= 1
+    return list(range(start, table["rows"]))
 
 
 _BLANK = "(빈칸)"
