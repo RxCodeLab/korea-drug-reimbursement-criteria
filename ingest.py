@@ -8,8 +8,10 @@ import sqlite3
 import tempfile
 import unicodedata
 from bisect import bisect_right
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterator
+from zipfile import BadZipFile, ZipFile
 
 from common import DATA, DB_PATH, RAW, has_credential_query
 from documents import PARSER_VERSION, ExtractedText, ExtractionError, _render_table_grid, extract_document, normalize_punctuation
@@ -25,9 +27,10 @@ RE_CLASS_HEADER = re.compile(r"^\[(\d{3}|일반원칙)\]\s*(\S.*)$")
 RE_ITEM_NO = re.compile(r"^\[(\d{3}|일반원칙)\]$")
 RE_ACTION = re.compile(r"\[\s*(신\s*설|변\s*경|삭\s*제)\s*\]")
 RE_ACTION_HEADING = re.compile(
-    r"(?:[ⅠⅡⅢⅣⅤ]\.\s*약제\s*(?:\.|\d+\.)\s*약제별\s*세부인정\s*기준\s*및\s*방법\s*)?"
+    r"(?:(?:[ⅠⅡⅢⅣⅤ]\.\s*약제\s*)?(?:\.|\d+\.)\s*약제별\s*세부인정\s*기준\s*및\s*방법\s*)?"
     + RE_ACTION.pattern
 )
+RE_ACTION_HEADING_START = re.compile(r"^(?:[ⅠⅡⅢⅣⅤ]\.(?:$|\s*약제)|(?:\d+\.|\.)(?:$|\s*약제별))")
 RE_PUMMYEONG = re.compile(r"\(품명\s*:")
 RE_DOSAGE_FORM = re.compile(r"^(?:복합)?(?:경구|주사|흡입|외용)제$")
 RE_NUMBERED_CONDITION = re.compile(r"^\d+[.)]")
@@ -42,6 +45,7 @@ _PRODUCT_LABEL = r"\(품명\s*:[^()\[\]\n]*(?:\n[^()\[\]]+)?\)"
 _DRUG_HEAD = r"[A-Za-z0-9][A-Za-z0-9.%+αβⅧ, /\t\n-]*"
 _DOSAGE_FORM = r"(?:(?:복합)?(?:경구|주사|흡입|외용)제|제제|패취제)"
 RE_INLINE_DOSAGE_TITLE = re.compile(rf"{_DRUG_HEAD}\s*{_DOSAGE_FORM}")
+RE_KOREAN_DOSAGE_TITLE = re.compile(rf"[가-힣][가-힣A-Za-z0-9.%+αβⅧ, /\t-]*\s+{_DOSAGE_FORM}")
 RE_PRODUCT_TITLE_TAIL = re.compile(
     rf"(?:{_DRUG_HEAD}\s*(?:{_DOSAGE_FORM}\s*)?|{_DOSAGE_FORM}\s*)?{_PRODUCT_LABEL}"
     r"(?:,[ \t]*|(?=[ \t]*(?:\n|$)))"
@@ -101,19 +105,51 @@ def _normalized_stem(name: str) -> str:
     return re.sub(r"[^0-9a-z가-힣]+", "", stem)
 
 
-def select_renditions(attachments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _rendition_content(path: Path, attachment: dict[str, Any]) -> str:
+    if attachment["format"] != "hwpx":
+        return attachment["sha256"]
+    try:
+        with ZipFile(path) as archive:
+            members = [
+                (item.filename, hashlib.sha256(archive.read(item)).hexdigest())
+                for item in archive.infolist() if not item.is_dir()
+            ]
+    except (BadZipFile, OSError, RuntimeError):
+        return attachment["sha256"]
+    return hashlib.sha256(_canonical(sorted(members))).hexdigest()
+
+
+def select_renditions(
+    attachments: list[dict[str, Any]], version_dir: Path | None = None,
+) -> list[dict[str, Any]]:
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for attachment in attachments:
-        groups.setdefault((_normalized_stem(attachment["original_name"]), attachment["role"]), []).append(attachment)
-    selected = []
+    for item in attachments:
+        groups.setdefault((_normalized_stem(item["original_name"]), item["role"]), []).append(item)
+    eligible = []
     for _, group in sorted(groups.items()):
-        preferred = min(_FORMAT_RANK[item["format"]] for item in group)
-        seen = set()
-        for item in sorted(group, key=lambda item: item["ordinal"]):
-            if _FORMAT_RANK[item["format"]] == preferred and item["sha256"] not in seen:
-                selected.append(item)
-                seen.add(item["sha256"])
-    return selected
+        best_format: dict[str, int] = {}
+        for item in group:
+            stem = Path(item["original_name"]).stem
+            rank = _FORMAT_RANK[item["format"]]
+            best_format[stem] = min(best_format.get(stem, rank), rank)
+        eligible.extend(item for item in sorted(group, key=lambda item: item["ordinal"])
+                        if _FORMAT_RANK[item["format"]] == best_format[Path(item["original_name"]).stem])
+    seen: set[tuple[str, str, str]] = set()
+    ordinals = set()
+    role_formats = Counter((item["role"], item["format"]) for item in eligible)
+    for item in sorted(eligible, key=lambda item: item["ordinal"]):
+        role, fmt = item["role"], item["format"]
+        content = item["sha256"]
+        if version_dir is not None and fmt == "hwpx" and role_formats[role, fmt] > 1:
+            try:
+                content = _rendition_content(_attachment_path(version_dir, item), item)
+            except RuntimeError:
+                pass
+        signature = role, fmt, content
+        if signature not in seen:
+            ordinals.add(item["ordinal"])
+            seen.add(signature)
+    return [item for item in eligible if item["ordinal"] in ordinals]
 
 
 def _clean_body(lines: list[str], class_no: str, title: str, *, keep_wrap_spacing: bool) -> str:
@@ -200,20 +236,60 @@ def _page_title_continuation(lines: list[str], page: int) -> tuple[list[str], in
     return lines[start:end], end
 
 
+def _action_heading_at(
+    lines: list[str], start: int, body_positions: set[int], title_positions: set[int],
+) -> tuple[str, int] | None:
+    if start in body_positions:
+        return None
+    opening = lines[start].strip()
+    if not (RE_ACTION_HEADING.fullmatch(opening) or RE_ACTION_HEADING_START.match(opening)):
+        return None
+    heading = ""
+    for end in range(start, min(start + 6, len(lines))):
+        if end in body_positions:
+            break
+        heading += " " + lines[end].strip()
+        match = RE_ACTION_HEADING.fullmatch(heading.strip())
+        if match:
+            following = end + 1
+            while following < len(lines) and _is_layout_artifact(lines[following]):
+                following += 1
+            if following < len(lines) and (following in title_positions
+                                           or RE_ITEM_NO.fullmatch(lines[following].strip())
+                                           or RE_CLASS_HEADER.fullmatch(lines[following].strip())
+                                           or RE_ACTION_HEADING.fullmatch(lines[following].strip())):
+                return re.sub(r"\s", "", match[1]), end + 1
+            break
+    return None
+
+
+def _table_header_before(lines: list[str], start: int) -> bool:
+    previous = [re.sub(r"\s+", "", line) for line in lines[max(0, start - 6):start] if line.strip()]
+    if previous and RE_CLASS_HEADER.fullmatch(previous[-1]):
+        previous.pop()
+    return previous[-2:] == ["구분", "세부인정기준및방법"]
+
+
 def split_blocks(text: str) -> list[dict[str, str]]:
     return split_annex(text)[0]
 
 
 def split_annex(
-    text: str, *, include_matching_title: bool = False, join_product_wraps: bool = True,
+    text: str, *, include_matching_title: bool = False, keep_wrap_spacing: bool = True,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Criteria blocks, and the other annex sections that follow a '[별지 N]' marker (title, body)."""
     lines = normalize_punctuation(text).split("\n")
-    join_product_wraps = join_product_wraps and not isinstance(text, ExtractedText)
+    keep_wrap_spacing = keep_wrap_spacing and not isinstance(text, ExtractedText)
+    row_spans = getattr(text, "criterion_rows", ())
+    title_positions = {start for start, _, _ in row_spans}
+    body_positions = {line for _, start, end in row_spans for line in range(start, end)}
+    action_headings = {i: heading for i in range(len(lines))
+                       if (heading := _action_heading_at(lines, i, body_positions, title_positions))}
     blocks: list[dict[str, Any]] = []
     sections: list[tuple[int, list[str]]] = []
     section: list[str] | None = None
     action = ""
+    active_class = ""
     class_header = ""
     # When several class headers appear on one page, each item keeps the header of its own class number.
     class_headers: dict[str, str] = {}
@@ -222,6 +298,10 @@ def split_annex(
     while i < len(lines):
         source_line = lines[i].lstrip()
         line = source_line.rstrip()
+        if i in body_positions and current is not None:
+            current["body_lines"].append(lines[i])
+            i += 1
+            continue
         if RE_ANNEX_START.match(line):
             if current:
                 blocks.append(current)
@@ -230,14 +310,12 @@ def split_annex(
             sections.append((i, section))
             i += 1
             continue
-        match = RE_ACTION_HEADING.fullmatch(line)
-        if match:
-            action = re.sub(r"\s", "", match.group(1))
-            i += 1
+        if i in action_headings:
+            action, i = action_headings[i]
             continue
-        match = RE_CLASS_HEADER.match(source_line)
+        match = RE_CLASS_HEADER.match(source_line) if i not in body_positions else None
         title_start = i + 1
-        item = RE_ITEM_NO.match(line)
+        item = RE_ITEM_NO.match(line) if i not in body_positions else None
         steroid_header = None
         if line == "[245]]" and class_header == "[245] 부신호르몬제" and current:
             steroid_start = i + 1
@@ -256,38 +334,44 @@ def split_annex(
             match and match.group(1) == "일반원칙" and title_start < len(lines)
             and lines[title_start].strip() == "[표]" and getattr(text, "tables", ())
         )
-        inline_title = match and (RE_PUMMYEONG.search(line) or general_table_heading
-                                  or RE_INLINE_DOSAGE_TITLE.fullmatch(match.group(2).strip()))
+        next_line = lines[title_start].strip() if title_start < len(lines) else ""
+        inline_title = match and (
+            i in title_positions or RE_PUMMYEONG.search(line) or general_table_heading
+            or RE_INLINE_DOSAGE_TITLE.fullmatch(match[2].strip())
+            or (RE_KOREAN_DOSAGE_TITLE.fullmatch(match[2].strip())
+                and line != class_headers.get(match[1])
+                and (action == "삭제" or _is_body_start(next_line) or RE_PUMMYEONG.match(next_line)
+                     or (next_line and not next_line.startswith("[") and next_line.endswith("."))))
+        )
         if match and not inline_title:
+            active_class = match[1]
             class_header = line
-            class_headers[match.group(1)] = line
-            inferred_start = _title_after_class_header(lines, title_start) if match.group(1) != "일반원칙" else None
+            class_headers[match[1]] = line
+            inferred_start = _title_after_class_header(lines, title_start) if match[1] != "일반원칙" else None
             if inferred_start is None:
                 i += 1
                 continue
             header_item = match
             title_start = inferred_start
-        # '[113] Cannabidiol (품명: …)': class number and title on one line. With 품명 it is an item, not a header.
         inline_item = match if not item and inline_title else None
-        if item or inline_item or header_item:
-            number = (item or inline_item or header_item).group(1)
-            if ((item or header_item) and current and action == current["action"]
-                    and number == current["class_no"] and title_start < len(lines)):
-                repeated_title = re.sub(r"\s+", "", lines[title_start])
-                current_base = re.sub(r"\s+", "", current["title"].split("(", 1)[0])
-                label_end = _product_label_end(lines, title_start + 1)
-                repeated_label = re.sub(r"\s+", "", "".join(lines[title_start + 1:label_end])) if label_end else ""
-                current_label = re.sub(r"\s+", "", current["title"].partition("(")[2])
-                if (repeated_title and repeated_title == current_base
-                        and (not repeated_label or not current_label or repeated_label == "(" + current_label)):
-                    i = title_start + 1
-                    while i < len(lines) and lines[i].strip().startswith("("):
-                        balance = lines[i].count("(") - lines[i].count(")")
-                        i += 1
-                        while balance > 0 and i < len(lines):
-                            balance += lines[i].count("(") - lines[i].count(")")
-                            i += 1
-                    continue
+        marker = item or inline_item or header_item
+        number = marker[1] if marker else active_class if i in title_positions else ""
+        if number:
+            active_class = number
+            if marker is None:
+                title_start = i
+            if (current and i not in title_positions and action == current["action"]
+                    and number == current["class_no"] and _table_header_before(lines, i)):
+                start = i if inline_item else title_start
+                if start < len(lines):
+                    label_end = _product_label_end(lines, start + 1) or start + 1
+                    candidate_title = " ".join([inline_item[2] if inline_item else lines[start],
+                                               *lines[start + 1:label_end]])
+                    candidate = re.sub(r"\s+", "", candidate_title)
+                    previous = re.sub(r"\s+", "", current["title"])
+                    if candidate and (candidate == previous or candidate == previous.split("(" if number == "일반원칙" else "(품명", 1)[0]):
+                        i = label_end
+                        continue
             if current:
                 blocks.append(current)
             section = None
@@ -295,11 +379,14 @@ def split_annex(
             # A page break can put the first body lines before the title; move them back into the body.
             displaced: list[str] = []
             j = title_start
-            title_closed = bool(title_lines) and title_lines[0].endswith(")")
+            title_closed = bool(title_lines and title_lines[0].rstrip().endswith(")")
+                                and title_lines[0].count("(") == title_lines[0].count(")"))
             while not title_closed and j < len(lines) and len(title_lines) < 8:
                 candidate = lines[j].strip()
-                if (RE_ITEM_NO.match(candidate) or RE_CLASS_HEADER.match(candidate) or RE_ACTION_HEADING.fullmatch(candidate)
-                        or RE_ANNEX_START.fullmatch(candidate) or RE_NUMBERED_CONDITION.match(candidate) or candidate == "[표]"):
+                if (j in body_positions or (j in title_positions and any(title_lines)) or j in action_headings
+                        or RE_ITEM_NO.match(candidate) or RE_CLASS_HEADER.match(candidate)
+                        or RE_ANNEX_START.fullmatch(candidate) or RE_NUMBERED_CONDITION.match(candidate)
+                        or candidate == "[표]"):
                     break
                 has_title = any(title_lines)
                 if not has_title and _is_layout_artifact(candidate):
@@ -312,9 +399,14 @@ def split_annex(
                     displaced.append(lines[j])
                     j += 1
                     continue
+                if (has_title and i not in title_positions and j not in title_positions
+                        and re.search(rf"{_DOSAGE_FORM}$", title_lines[-1].strip())
+                        and candidate and not candidate.startswith("(") and not RE_PUMMYEONG.search(candidate)
+                        and candidate.endswith(".")):
+                    break
                 title_lines.append(lines[j] if candidate else "")
                 title = " ".join(title_lines).rstrip()
-                if RE_PUMMYEONG.search(title) and title.endswith(")"):
+                if RE_PUMMYEONG.search(title) and title.endswith(")") and title.count("(") == title.count(")"):
                     j += 1
                     break
                 if number == "일반원칙" and candidate:
@@ -324,7 +416,8 @@ def split_annex(
                         joined = " ".join(title_lines)
                         open_paren = joined.count("(") > joined.count(")")
                         if (not continuation or RE_ITEM_NO.match(continuation) or RE_CLASS_HEADER.match(continuation)
-                                or RE_NUMBERED_CONDITION.match(continuation) or RE_ACTION_HEADING.fullmatch(continuation)
+                                or j in body_positions or j in title_positions or j in action_headings
+                                or RE_NUMBERED_CONDITION.match(continuation)
                                 or RE_ANNEX_START.fullmatch(continuation)
                                 or (RE_BODY_START.match(continuation) and not open_paren)):
                             break
@@ -335,7 +428,7 @@ def split_annex(
                         j += 1
                     break
                 j += 1
-            title = _join_title_lines(title_lines, join_product_wraps=join_product_wraps)
+            title = _join_title_lines(title_lines)
             if number == "일반원칙":
                 header_name = RE_CLASS_HEADER.match(class_headers.get("일반원칙", "") or "[일반원칙]")
                 header_name = header_name.group(2).strip() if header_name else ""
@@ -356,7 +449,7 @@ def split_annex(
                 if continuation is not None:
                     title_lines, i = continuation
                     current["title"] = _join_title_lines(
-                        [current["title"], *title_lines], join_product_wraps=join_product_wraps,
+                        [current["title"], *title_lines],
                     )
                     continue
             current["body_lines"].append(lines[i])
@@ -370,13 +463,15 @@ def split_annex(
     owners = []
     for block in blocks:
         title = re.sub(r"\s+", " ", block["title"]).strip()
-        body = _clean_body(block["body_lines"], block["class_no"], title, keep_wrap_spacing=join_product_wraps)
+        body = _clean_body(block["body_lines"], block["class_no"], title, keep_wrap_spacing=keep_wrap_spacing)
         compact_title = re.sub(r"\s+", "", title)
         if (not title or compact_title in {"구분", "품명", "성분명"}
                 or (not body and block["action"] != "삭제" and not RE_PUMMYEONG.search(title))):
             continue
-        restored_title, body = _restore_title_tail(title, body, block["body_lines"], join_product_wraps=join_product_wraps)
-        if join_product_wraps:
+        restored_title, body = _restore_title_tail(title, body, block["body_lines"], keep_wrap_spacing=keep_wrap_spacing)
+        source_paragraphs = getattr(text, "source_paragraphs", "")
+        restored_title = _source_product_spacing(restored_title, source_paragraphs)
+        if keep_wrap_spacing:
             body = "\n".join(line.rstrip() for line in body.split("\n"))
         entry = {"action": block["action"], "class_no": block["class_no"],
                  "class_header": block["class_header"], "title": restored_title, "body": body}
@@ -424,43 +519,92 @@ def _replace_flat_matrix(body: str, table: dict) -> str | None:
     return body[:first] + _render_table_grid(table) + body[last:]
 
 
+def _product_ranges(text: str) -> Iterator[tuple[int, int]]:
+    last_end = 0
+    for marker in RE_PUMMYEONG.finditer(text):
+        if marker.start() < last_end:
+            continue
+        balance = 1
+        for end in range(marker.end(), len(text)):
+            if text[end] in "[]":
+                break
+            balance += (text[end] == "(") - (text[end] == ")")
+            if not balance:
+                yield marker.end(), end
+                last_end = end
+                break
+
+
+def _compact(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
 def _source_product_spacing(title: str, source: str) -> str:
-    labels = {re.sub(r"\s+", "", label): label for label in re.findall(_PRODUCT_LABEL, source)}
-
-    def restore(match: re.Match) -> str:
-        label = match.group()
-        original = labels.get(re.sub(r"\s+", "", label))
-        if original is None:
-            return label
-        positions = [item.start() for item in re.finditer(r"\S", label)]
-        source_positions = [item.start() for item in re.finditer(r"\S", original)]
-        for i in range(len(positions) - 1, 0, -1):
-            start, end = positions[i - 1], positions[i]
-            if end > start + 1 and source_positions[i] == source_positions[i - 1] + 1:
-                if re.fullmatch(r"[가-힣]{2}", label[start] + label[end]):
-                    label = label[:start + 1] + label[end:]
-        return label
-
-    return re.sub(_PRODUCT_LABEL, restore, title)
+    labels: dict[str, set[str]] = defaultdict(set)
+    for start, end in _product_ranges(source):
+        original = re.sub(r"\s+", " ", source[start:end]).strip()
+        labels[_compact(original)].add(original)
+    for start, end in reversed(list(_product_ranges(title))):
+        label = title[start:end]
+        originals = labels.get(_compact(label), set())
+        if len(originals) == 1:
+            leading = label[:len(label) - len(label.lstrip())]
+            trailing = label[len(label.rstrip()):]
+            title = title[:start] + leading + next(iter(originals)) + trailing + title[end:]
+    return title
 
 
 def _existing_annex_text(parsed: list[dict], page_text: str) -> tuple[list[dict], list[dict]]:
-    entries, sections = split_annex(page_text, include_matching_title=True, join_product_wraps=False)
-    for positioned in parsed:
+    entries, sections = split_annex(page_text, include_matching_title=True, keep_wrap_spacing=False)
+    paired: dict[int, int] = {}
+    available = set(range(len(entries)))
+    for index, positioned in enumerate(parsed):
+        for candidate in sorted(available):
+            entry = entries[candidate]
+            if (entry["class_no"], entry["action"], _compact(entry["title"])) == (
+                positioned["class_no"], positioned["action"], _compact(positioned["title"])
+            ):
+                paired[index] = candidate
+                available.remove(candidate)
+                break
+
+    for index, positioned in enumerate(parsed):
+        if index in paired:
+            continue
         number, title = positioned["class_no"], positioned["title"]
         identity = norm_title(number, title)
-        same_class = [entry for entry in entries if entry["class_no"] == number]
-        matches = [entry for entry in same_class if norm_title(number, entry["title"]) == identity]
+        same_class = [candidate for candidate in sorted(available) if entries[candidate]["class_no"] == number
+                      and (not positioned["action"] or entries[candidate]["action"] == positioned["action"])]
+        products = tuple(_compact(title[start:end]) for start, end in _product_ranges(title))
+        matches = []
+        for candidate in same_class:
+            page_title = entries[candidate]["title"]
+            page_products = tuple(_compact(page_title[start:end]) for start, end in _product_ranges(page_title))
+            if (norm_title(number, page_title) == identity
+                    and (not products or not page_products or products == page_products)):
+                matches.append(candidate)
         if not matches and number == "일반원칙" and len(identity) >= len("[일반원칙]") + 5:
-            matches = [entry for entry in same_class if norm_title(number, entry["title"]).startswith(identity)]
+            matches = [candidate for candidate in same_class
+                       if norm_title(number, entries[candidate]["title"]).startswith(identity)]
         if not matches:
-            body = re.sub(r"\s+", "", positioned["body"])[:80]
+            body = _compact(positioned["body"])[:80]
             if len(body) >= 40:
-                matches = [entry for entry in same_class if re.sub(r"\s+", "", entry["body"]).startswith(body)]
-        if len(matches) != 1:
-            entries.append(positioned)
+                matches = [candidate for candidate in same_class if _compact(entries[candidate]["body"]).startswith(body)]
+        if len(matches) == 1:
+            paired[index] = matches[0]
+            available.remove(matches[0])
+
+    insertions = defaultdict(list)
+    for index, positioned in enumerate(parsed):
+        if index not in paired:
+            identity = norm_title(positioned["class_no"], positioned["title"])
+            following = next((paired[i] for i in range(index + 1, len(parsed)) if i in paired
+                              and positioned["action"] == parsed[i]["action"]
+                              and identity == norm_title(parsed[i]["class_no"], parsed[i]["title"])), len(entries))
+            insertions[following].append(positioned)
             continue
-        entry = matches[0]
+        entry = entries[paired[index]]
+        title = positioned["title"]
         entry["title"] = _source_product_spacing(entry["title"], title)
         if "matching_title" in entry:
             entry["matching_title"] = _source_product_spacing(entry["matching_title"], title)
@@ -475,7 +619,11 @@ def _existing_annex_text(parsed: list[dict], page_text: str) -> tuple[list[dict]
                     entry["body"] = positioned["body"]
                     break
                 entry["body"] = body
-    return entries, sections
+    merged = []
+    for index, entry in enumerate(entries):
+        merged.extend(insertions[index])
+        merged.append(entry)
+    return [*merged, *insertions[len(entries)]], sections
 
 
 def _annex_section(lines: list[str]) -> dict[str, str] | None:
@@ -488,30 +636,27 @@ def _annex_section(lines: list[str]) -> dict[str, str] | None:
     return {"title": f"{marker} {heading}".strip(), "body": body}
 
 
-def _join_title_lines(lines: list[str], *, join_product_wraps: bool) -> str:
+def _join_title_lines(lines: list[str]) -> str:
     title = ""
-    previous = ""
     for source in lines:
         line = source.strip()
         if not line:
             continue
         inside = title.count("(") > title.count(")")
-        open_product = join_product_wraps and inside and RE_PUMMYEONG.search(title[title.rfind("("):])
-        split_hangul = (open_product and re.search(r"[가-힣]$", previous) and re.match(r"[가-힣]", source)
-                        and not re.match(r"등(?:[\s,)]|$)", line))
-        split_latin = inside and re.search(r"[A-Za-z0-9]$", title) and re.match(r"[A-Za-z0-9]", line)
-        glue = "" if split_hangul or split_latin else " "
+        open_product = inside and RE_PUMMYEONG.search(title)
+        split_latin = (inside and not open_product and re.search(r"[A-Za-z0-9]$", title)
+                       and re.match(r"[A-Za-z0-9]", line))
+        glue = "" if split_latin else " "
         title = f"{title}{glue}{line}" if title else line
-        previous = source
     return title.strip()
 
 
 def _restore_title_tail(
-    title: str, body: str, source_lines: list[str], *, join_product_wraps: bool,
+    title: str, body: str, source_lines: list[str], *, keep_wrap_spacing: bool,
 ) -> tuple[str, str]:
     def restore(start: int, end: int) -> tuple[str, str]:
         lines = body[start:end].splitlines()
-        restored = _join_title_lines([title, *lines], join_product_wraps=join_product_wraps)
+        restored = _join_title_lines([title, *lines])
         restored = re.sub(r"\s+", " ", restored)
         if lines[-1].strip() == ")":
             restored = restored[:-2] + ")"
@@ -553,7 +698,7 @@ def _restore_title_tail(
         if header != ["구분", "세부인정기준및방법"]:
             continue
         after_header = "\n".join(
-            line if join_product_wraps else line.rstrip() for line in source_lines[page + 3:page + 8]
+            line if keep_wrap_spacing else line.rstrip() for line in source_lines[page + 3:page + 8]
         )
         match = (RE_DISPLACED_LABEL_END.match(after_header) if open_product
                  else RE_PRODUCT_TITLE_TAIL.match(after_header))
@@ -591,6 +736,9 @@ def _attachment_path(version_dir: Path, attachment: dict[str, Any]) -> Path:
 def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
     fingerprint = _fingerprint(meta)
     output_path = NORMALIZED / f"{meta['version']['행정규칙일련번호']}.json"
+    cached_attachments: dict[int, dict] = {}
+    selected = None
+    cached_entries: dict[int, list[dict]] = defaultdict(list)
     if output_path.exists():
         try:
             existing = json.loads(output_path.read_text(encoding="utf-8"))
@@ -598,16 +746,22 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
                     and existing.get("input_fingerprint") == fingerprint
                     and existing.get("parser_version") == PARSER_VERSION
                     and isinstance(existing.get("attachments"), list)
-                    and all(isinstance(item, dict) and item.get("parser_status") in ("complete", "not_selected")
-                            for item in existing["attachments"])):
-                return existing
-        except (OSError, json.JSONDecodeError):
-            pass
+                    and isinstance(existing.get("entries"), list)):
+                if all(item.get("parser_status") in ("complete", "not_selected") for item in existing["attachments"]):
+                    return existing
+                cached_attachments = {item["ordinal"]: item for item in existing["attachments"]
+                                      if item.get("parser_status") == "complete"}
+                for entry in existing["entries"]:
+                    cached_entries[entry["attachment_ordinal"]].append(entry)
+                selected = {item["ordinal"] for item in existing["attachments"] if item["selected"]}
+        except (OSError, json.JSONDecodeError, AttributeError, KeyError, TypeError):
+            cached_attachments.clear()
+            cached_entries.clear()
 
-    selected = {item["ordinal"] for item in select_renditions(meta["attachments"])}
+    if selected is None:
+        selected = {item["ordinal"] for item in select_renditions(meta["attachments"], version_dir)}
     output_attachments: list[dict[str, Any]] = []
     entries: list[dict[str, Any]] = []
-    seen_blocks: set[tuple[int, str, str]] = set()
     for attachment in sorted(meta["attachments"], key=lambda item: item["ordinal"]):
         record = dict(attachment)
         record.update({"parser_version": PARSER_VERSION, "selected": attachment["ordinal"] in selected,
@@ -616,8 +770,16 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
             output_attachments.append(record)
             continue
         try:
-            text = extract_document(_attachment_path(version_dir, attachment), attachment["format"],
-                                    annex=attachment["role"] == "annex")
+            path = _attachment_path(version_dir, attachment)
+            previous = cached_attachments.get(attachment["ordinal"])
+            if (previous and previous.get("sha256") == attachment["sha256"]
+                    and previous.get("parser_version") == PARSER_VERSION
+                    and all(entry.get("attachment_sha256") == attachment["sha256"]
+                            for entry in cached_entries[attachment["ordinal"]])):
+                output_attachments.append(previous)
+                entries.extend(cached_entries[attachment["ordinal"]])
+                continue
+            text = extract_document(path, attachment["format"], annex=attachment["role"] == "annex")
             if not text.strip():
                 raise ExtractionError("문서에서 텍스트를 추출하지 못했습니다")
             record["parser_status"] = "complete"
@@ -643,15 +805,16 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
                     ]
                 if not parsed:
                     raise ExtractionError("별지에서 유효한 기준 블록을 찾지 못했습니다")
+                row_counts: Counter[tuple[str, str]] = Counter()
                 for block in parsed:
                     key = norm_title(block["class_no"], block["title"])
                     identity = _PUBLISHED_IDENTITIES.get((attachment["sha256"], key), key)
-                    block_key = (attachment["ordinal"], identity, block["action"])
-                    if block_key in seen_blocks:
-                        raise RuntimeError(f"{version_dir.name}에 중복된 블록 식별자가 있습니다: {identity}")
-                    seen_blocks.add(block_key)
+                    block_key = identity, block["action"]
+                    row_counts[block_key] += 1
+                    row = row_counts[block_key]
                     entries.append({**block, "attachment_ordinal": attachment["ordinal"],
-                                    "attachment_sha256": attachment["sha256"], "block_identity": identity})
+                                    "attachment_sha256": attachment["sha256"], "block_identity": identity,
+                                    **({"row_ordinal": row} if row > 1 else {})})
                 # Non-criteria annexes are kept as documents, like notices and Q&A files.
                 for number, section in enumerate(sections, 1):
                     entries.append({"action": "annex", "class_no": "", "class_header": "",
@@ -708,7 +871,8 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
           attachment_id INTEGER NOT NULL REFERENCES attachments(attachment_id), action TEXT NOT NULL,
           class_no TEXT NOT NULL, class_header TEXT NOT NULL, title TEXT NOT NULL CHECK(length(title) > 0),
           norm_key TEXT NOT NULL, body TEXT NOT NULL, block_identity TEXT NOT NULL,
-          UNIQUE(ver_id, attachment_id, block_identity, action));
+          row_ordinal INTEGER NOT NULL CHECK(row_ordinal >= 1),
+          UNIQUE(ver_id, attachment_id, block_identity, action, row_ordinal));
         CREATE VIRTUAL TABLE fts USING fts5(title, body, content='entries', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
         """)
         versions = entries = 0
@@ -725,8 +889,8 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
                                   (ver_id, attachment["ordinal"], attachment["source_url"], attachment["original_name"], attachment["stored_name"], attachment["format"], attachment["role"], attachment["size"], attachment["sha256"], attachment["parser_version"], attachment["parser_status"]))
                 attachment_ids[attachment["ordinal"]] = cur.lastrowid
             for entry in document["entries"]:
-                con.execute("INSERT INTO entries(ver_id,attachment_id,action,class_no,class_header,title,norm_key,body,block_identity) VALUES(?,?,?,?,?,?,?,?,?)",
-                            (ver_id, attachment_ids[entry["attachment_ordinal"]], entry["action"], entry["class_no"], entry["class_header"], entry["title"], norm_title(entry["class_no"], entry["title"]), entry["body"], entry["block_identity"]))
+                con.execute("INSERT INTO entries(ver_id,attachment_id,action,class_no,class_header,title,norm_key,body,block_identity,row_ordinal) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                            (ver_id, attachment_ids[entry["attachment_ordinal"]], entry["action"], entry["class_no"], entry["class_header"], entry["title"], norm_title(entry["class_no"], entry["title"]), entry["body"], entry["block_identity"], entry.get("row_ordinal", 1)))
                 entries += 1
         con.execute("INSERT INTO fts(rowid,title,body) SELECT id,title,body FROM entries")
         con.commit()

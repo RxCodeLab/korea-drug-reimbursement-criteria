@@ -85,6 +85,21 @@ def has_credential_query(url: str) -> bool:
     return False
 
 
+def is_official_https_url(url: object, domain: str, *, subdomains: bool = False) -> bool:
+    if not isinstance(url, str) or re.search(r"[\\\s\x00-\x1f\x7f]", url):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname or ""
+        allowed_host = host in {domain, f"www.{domain}"} or (subdomains and host.endswith(f".{domain}"))
+        return (parts.scheme == "https" and allowed_host
+                and parts.netloc.lower() in {host, f"{host}:443"}
+                and (subdomains or parts.port is None)
+                and not has_credential_query(url))
+    except ValueError:
+        return False
+
+
 def validate_credential_urls(text: str, *, replacement: str | None = None, direct: bool = False) -> str:
     """Inspect absolute and relative URL references in a field or text response."""
     def unsafe_spans(value):

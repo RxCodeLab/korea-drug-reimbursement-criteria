@@ -13,7 +13,7 @@ from zipfile import BadZipFile, ZipFile
 # 환경 문제(pypdf 미설치)는 문서 오류로 위장되지 않고 import 시점에 그대로 터져야 한다.
 from pypdf import PdfReader
 
-PARSER_VERSION = "documents-23-notice-boundaries-rhwp-0.8.4"
+PARSER_VERSION = "documents-24-notice-rows-rhwp-0.8.4"
 _MAX_RHWP_OUTPUT = 128 * 1024 * 1024
 _MAX_STDERR = 8 * 1024
 _HEADER = re.compile(r"^\[(?:\d{3}|일반원칙)\](?:\s+\S.*)?$")
@@ -325,7 +325,9 @@ def _nested_cell_lines(text: str, nested: list[dict], *, legacy_labels: bool = F
     return [line for line in [body, *pending] if line]
 
 
-def _table_lines(table: object, *, legacy_labels: bool = False) -> list[str]:
+def _table_lines(
+    table: object, *, legacy_labels: bool = False, criterion_rows: list[tuple[int, int, int]] | None = None,
+) -> list[str]:
     if not isinstance(table, dict):
         raise ExtractionError("rhwp JSON 표 항목이 잘못되었습니다")
     rows = table.get("rows")
@@ -359,14 +361,23 @@ def _table_lines(table: object, *, legacy_labels: bool = False) -> list[str]:
     selected_columns = _comparison_columns(table)
 
     lines: list[str] = []
+    position = 0
     for _, row_cells in sorted(grouped.items()):
         if all(is_header for _, is_header, _, _, _ in row_cells):
             continue
+        start = position
+        body_start = None
         for column, _, text, col_span, nested in sorted(row_cells):
             if selected_columns is not None and (column not in selected_columns or col_span == cols):
                 continue
             if text.strip() or nested:
-                lines.extend(_nested_cell_lines(text, nested, legacy_labels=legacy_labels))
+                if column == 1 and cols == 2:
+                    body_start = position
+                segments = _nested_cell_lines(text, nested, legacy_labels=legacy_labels)
+                lines.extend(segments)
+                position += sum(segment.count("\n") + 1 for segment in segments)
+        if criterion_rows is not None and body_start is not None and start < body_start < position:
+            criterion_rows.append((start, body_start, position))
     return lines
 
 
@@ -396,10 +407,15 @@ class PositionedTable:
 
 
 class ExtractedText(str):
-    def __new__(cls, text: str, tables: list[PositionedTable], page_text: str = "") -> ExtractedText:
+    def __new__(
+        cls, text: str, tables: list[PositionedTable], page_text: str = "",
+        *, criterion_rows: tuple[tuple[int, int, int], ...] = (), source_paragraphs: str = "",
+    ) -> ExtractedText:
         output = super().__new__(cls, normalize_punctuation(text))
         output.tables = tables
         output.page_text = page_text
+        output.criterion_rows = criterion_rows
+        output.source_paragraphs = normalize_punctuation(source_paragraphs)
         return output
 
 
@@ -476,6 +492,7 @@ def _reconstruct_tables(
     lines = []
     placements = []
     deferred = []
+    criterion_rows = []
     comparison = False
     for position, text in events:
         if position is None:
@@ -498,8 +515,14 @@ def _reconstruct_tables(
             if is_comparison and not comparison:
                 lines.append("[변경]")
                 comparison = True
-            if _table_is_criterion(table) or is_comparison:
-                rendered = _table_lines(table, legacy_labels=not preserve_prose)
+            table_rows = []
+            is_criterion = _table_is_criterion(table)
+            has_body_column = any(cell["row"] == 0 and cell["col"] == 1
+                                  and re.sub(r"\s+", "", cell["text"]).startswith("세부인정기준")
+                                  for cell in table["cells"])
+            if is_criterion or is_comparison:
+                rendered = _table_lines(table, legacy_labels=not preserve_prose,
+                                        criterion_rows=table_rows if has_body_column and not is_comparison else None)
                 if is_comparison:
                     heading = next((cell["text"] for cell in table["cells"]
                                     if cell["isHeader"] and _is_class_header(cell["text"])), "")
@@ -510,12 +533,14 @@ def _reconstruct_tables(
         except (ExtractionError, KeyError, TypeError, ValueError) as exc:
             deferred.append({**source, "fallback": f"표의 셀 구조를 읽지 못했습니다 ({exc})"})
             continue
+        criterion_rows.extend((len(lines) + start, len(lines) + body, len(lines) + end)
+                              for start, body, end in table_rows)
         for segment in rendered:
             lines.extend(segment.split("\n"))
         placements.append(PositionedTable(len(lines), table))
     deferred.extend({**table, "fallback": "표의 본문 위치를 찾지 못했습니다"} for table in by_position.values())
     placements.extend(PositionedTable(-1, table) for table in deferred)
-    return ExtractedText("\n".join(lines), placements)
+    return ExtractedText("\n".join(lines), placements, criterion_rows=tuple(criterion_rows))
 
 
 def _has_positioned_criterion_layout(
@@ -557,7 +582,14 @@ def extract_rhwp(path: Path, *, annex: bool = True) -> str:
     if not isinstance(tables, list) or payload.get("tableCount") != len(tables):
         raise ExtractionError("rhwp JSON 표 목록이 잘못되었습니다")
     if not tables:
-        return _extract_text_payload(path)
+        page_text = _extract_text_payload(path)
+        if re.search(r"\(품명\s*:", normalize_punctuation(page_text)):
+            try:
+                paragraphs = "\n".join(text for position, text in _document_events(path) if position is None)
+                return ExtractedText(page_text, [], source_paragraphs=paragraphs)
+            except (ExtractionError, BadZipFile, ET.ParseError, OSError):
+                pass
+        return page_text
     try:
         events = _document_events(path)
     except (BadZipFile, ET.ParseError, OSError) as exc:
@@ -565,7 +597,8 @@ def extract_rhwp(path: Path, *, annex: bool = True) -> str:
     if _has_positioned_criterion_layout(tables, events):
         return _reconstruct_tables(tables, events)
     reconstructed = _reconstruct_tables(tables, events, preserve_prose=True)
-    return ExtractedText(reconstructed, reconstructed.tables, _extract_text_payload(path))
+    return ExtractedText(reconstructed, reconstructed.tables, _extract_text_payload(path),
+                         criterion_rows=reconstructed.criterion_rows)
 
 
 def extract_pdf(path: Path) -> str:

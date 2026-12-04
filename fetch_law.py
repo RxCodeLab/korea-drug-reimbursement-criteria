@@ -12,7 +12,7 @@ from pathlib import Path
 
 from common import (
     RAW, RULE_NAME, api_json, atomic_json, credential_free_url, http_get,
-    parse_changes_since, redact_text, redact_url, require_oc,
+    is_official_https_url, parse_changes_since, redact_text, require_oc,
 )
 
 LIST_URL = "https://www.law.go.kr/DRF/lawSearch.do"
@@ -156,9 +156,10 @@ def attachment_pairs(links: object, names: object) -> list[tuple[int, str, str]]
         if parts.scheme == "http" and (host == "law.go.kr" or host.endswith(".law.go.kr")):
             parts = parts._replace(scheme="https")
             full_url = urllib.parse.urlunsplit(parts)
-        if parts.scheme != "https" or not (host == "law.go.kr" or host.endswith(".law.go.kr")):
-            raise ValueError(f"신뢰할 수 없는 첨부파일 URL입니다: {redact_url(full_url)}")
-        key = (credential_free_url(full_url), name)
+        source_url = credential_free_url(full_url)
+        if not is_official_https_url(source_url, "law.go.kr", subdomains=True):
+            raise ValueError("신뢰할 수 없는 첨부파일 URL입니다")
+        key = (source_url, name)
         if key not in seen:
             seen.add(key)
             unique.append((ordinal, full_url, name))

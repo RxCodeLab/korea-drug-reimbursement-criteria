@@ -43,7 +43,7 @@ def _table(*rows: list[tuple[bool, str]]) -> dict[str, object]:
 def test_select_renditions_prefers_hwpx_per_role_and_stem() -> None:
     attachments = [
         {"ordinal": 3, "original_name": "별지 1.PDF", "format": "pdf", "role": "annex", "sha256": "a" * 64},
-        {"ordinal": 2, "original_name": "별지-1.hwpx", "format": "hwpx", "role": "annex", "sha256": "b" * 64},
+        {"ordinal": 2, "original_name": "별지 1.hwpx", "format": "hwpx", "role": "annex", "sha256": "b" * 64},
         {"ordinal": 1, "original_name": "별지 1.pdf", "format": "pdf", "role": "notice", "sha256": "c" * 64},
     ]
     assert [item["ordinal"] for item in ingest.select_renditions(attachments)] == [2, 1]
@@ -941,7 +941,7 @@ def test_split_annex_stops_title_at_next_action_heading() -> None:
 
 
 @pytest.mark.parametrize(("wrapped", "expected"), [
-    ("심퍼니프리필드시\n린지주", "심퍼니프리필드시린지주"),
+    ("심퍼니프리필드시\n린지주", "심퍼니프리필드시 린지주"),
     ("트렘피어프리 \n필드시린지주", "트렘피어프리 필드시린지주"),
     ("라파뮨\n 시럽", "라파뮨 시럽"),
     ("에피디올렉스 내복액", "에피디올렉스 내복액"),
@@ -1069,3 +1069,172 @@ def test_real_rhwp_restores_only_product_spaces_absent_from_source(
     for drug, product in names.items():
         (entry,) = [entry for entry in entries if entry["class_no"] and entry["title"].startswith(drug)]
         assert product in entry["title"]
+
+
+def test_round_two_splits_korean_inline_title() -> None:
+    text = "[142] 면역억제제\n[142] A 주사제 (품명: 예시주)\n1. 첫째 기준\n[142] 한글성분 주사제\n1. 둘째 기준"
+    assert [(item["title"], item["body"], item["class_header"]) for item in ingest.split_blocks(text)] == [
+        ("A 주사제 (품명: 예시주)", "1. 첫째 기준", "[142] 면역억제제"),
+        ("한글성분 주사제", "1. 둘째 기준", "[142] 면역억제제"),
+    ]
+
+
+@pytest.mark.parametrize(("second_action", "positioned"), [("삭제", True), ("변경", True), ("변경", False)])
+def test_round_two_matches_independent_rows_and_indexes_them(
+    notice_with_supplement, monkeypatch: pytest.MonkeyPatch, second_action: str, positioned: bool,
+) -> None:
+    import verify
+
+    raw, meta = notice_with_supplement
+    meta["attachments"][0]["role"] = "annex"
+    meta["version"].update(시행일자="20260101", 발령일자="20251231", 발령번호="1", 행정규칙명="약제")
+    text = f"[변경]\n[142]\nA 주사제\n(품명: 예시주)\n1. 보기\n[{second_action}]\n[142]\nA 주사제\n(품명: 다른주)\n1. 보기"
+    extracted = documents.ExtractedText(text, [], text) if positioned else text
+    monkeypatch.setattr(ingest, "extract_document",
+                        lambda path, *_args, **_kwargs: extracted if path.stem == "notice" else "질의응답")
+    monkeypatch.setattr(ingest, "DB_PATH", raw / "criteria.db")
+    monkeypatch.setattr(verify, "DB_PATH", ingest.DB_PATH)
+
+    document = ingest._parse_version(raw, meta)
+    rows = document["entries"][:2]
+    assert [(item["action"], item["title"]) for item in document["entries"] if item["class_no"]] == [
+        ("변경", "A 주사제 (품명: 예시주)"),
+        (second_action, "A 주사제 (품명: 다른주)"),
+    ]
+    assert {item["block_identity"] for item in rows} == {"[142]a주사제"}
+    assert [item.get("row_ordinal", 1) for item in rows] == [1, 2 if second_action == "변경" else 1]
+    assert ingest._rebuild_database([document]) == (1, 3)
+    assert verify.validate_database({"1": document}) == []
+
+
+def test_round_two_removes_inline_title_repeated_after_table_header() -> None:
+    title = "[142] A 주사제 (품명: 예시주)"
+    text = f"[변경]\n{title}\n1. 앞 기준\n- 2 -\n구분\n세부인정기준 및 방법\n{title}\n2. 뒤 기준"
+    (item,) = ingest.split_blocks(text)
+    assert item["body"] == "1. 앞 기준\n2. 뒤 기준"
+
+
+@pytest.mark.parametrize("heading", ["2. 약제별 세부인정 기준 및 방법 [삭제]", "2. 약제별\n세부인정 기준 및 방법\n[삭제]",
+                                     "Ⅱ.\n약제\n2.\n약제별 세부인정 기준 및 방법\n[삭제]"])
+def test_round_two_reads_numbered_action_heading(heading: str) -> None:
+    text = f"[변경]\n[142] A 주사제 (품명: 예시주)\n1. 첫째 기준\n{heading}\n[142] B 주사제\n1. 둘째 기준"
+    first, second = ingest.split_blocks(text)
+    assert first["body"] == "1. 첫째 기준"
+    assert second["action"] == "삭제"
+
+
+def test_round_two_keeps_bare_action_inside_prose() -> None:
+    text = "[변경]\n[142] A 주사제 (품명: 예시주)\n1. 첫째 기준\n설명 앞줄\n[삭제]\n설명 뒷줄\n[142] B 주사제\n1. 둘째 기준"
+    first, second = ingest.split_blocks(text)
+    assert first["body"] == "1. 첫째 기준\n설명 앞줄\n[삭제]\n설명 뒷줄"
+    assert second["action"] == "변경"
+
+
+@pytest.mark.parametrize("title", ["A 주사제 (품명: 예시주)  ", "B 주사제"])
+def test_round_two_keeps_first_prose_line_out_of_title(title: str) -> None:
+    (item,) = ingest.split_blocks(f"[142] {title}\n급여대상에 한함.\n1. 다음 조건")
+    assert item["title"] == title.rstrip()
+    assert item["body"] == "급여대상에 한함.\n1. 다음 조건"
+
+
+@pytest.mark.parametrize(("page", "positioned", "expected"), [
+    ("트렘피어프리\n필드시린지주", None, "트렘피어프리 필드시린지주"),
+    ("트렘피어프리필드시린지주", "트렘피어프리 필드시린지주", "트렘피어프리 필드시린지주"),
+    ("심퍼니프리필드시 린지주(예시)", "심퍼니프리필드시린지주(예시)", "심퍼니프리필드시린지주(예시)"),
+])
+def test_round_two_uses_source_product_boundaries(page: str, positioned: str | None, expected: str) -> None:
+    def annex(product: str) -> str:
+        return f"[142] A 주사제 (품명: {product})\n1. 보기"
+
+    if positioned is None:
+        entries = ingest.split_blocks(annex(page))
+    else:
+        entries, _ = ingest._existing_annex_text(ingest.split_blocks(annex(positioned)), annex(page))
+    assert [item["title"] for item in entries] == [f"A 주사제 (품명: {expected})"]
+
+
+def test_round_two_selects_distinct_cross_format_names() -> None:
+    attachments = [
+        {"ordinal": ordinal, "original_name": name, "format": fmt, "role": "annex", "sha256": str(ordinal) * 64}
+        for ordinal, name, fmt in [
+            (1, "별지-1.hwpx", "hwpx"), (2, "별지 1.hwp", "hwp"), (3, "별지_1.pdf", "pdf"),
+        ]
+    ]
+    assert [item["ordinal"] for item in ingest.select_renditions(attachments)] == [1, 2, 3]
+
+
+def test_round_two_deduplicates_repacked_real_hwpx(tmp_path: Path) -> None:
+    from zipfile import ZipFile
+
+    original = next(REAL_ANNEX_PDF.parent.glob("001_*.hwpx"))
+    attachments = []
+    for ordinal, name in [(1, "별지-1.hwpx"), (2, "별지 1.hwpx"), (3, "다른 이름.hwpx")]:
+        copied = tmp_path / name
+        shutil.copyfile(original, copied)
+        if ordinal != 1:
+            with ZipFile(copied, "a") as archive:
+                archive.comment = f"alternate packaging {ordinal}".encode()
+        attachments.append({
+            "ordinal": ordinal, "original_name": name, "format": "hwpx", "role": "annex",
+            "sha256": hashlib.sha256(copied.read_bytes()).hexdigest(), "size": copied.stat().st_size,
+            "stored_name": name,
+        })
+    assert len({item["sha256"] for item in attachments}) == 3
+    assert [item["ordinal"] for item in ingest.select_renditions(attachments, tmp_path)] == [1]
+
+
+def test_round_two_retries_only_permanently_failed_supplement(
+    notice_with_supplement, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw, meta = notice_with_supplement
+    meta["attachments"][0]["role"] = "annex"
+    calls = []
+
+    def extract(path, _format, **_kwargs):
+        calls.append(path.stem)
+        if path.stem == "qa":
+            raise documents.ExtractionError("추출 실패")
+        return "[142] A 주사제 (품명: 예시주)\n1. 보기"
+
+    monkeypatch.setattr(ingest, "extract_document", extract)
+    results = [ingest._parse_version(raw, meta) for _ in range(3)]
+    assert results[0] == results[1] == results[2]
+    assert calls == ["notice", "qa", "qa", "qa"]
+
+
+@pytest.mark.parametrize("title_prefix", ["[142] ", ""])
+def test_positioned_title_and_body_keep_their_column_boundaries(title_prefix: str) -> None:
+    table = _table(
+        [(True, "구분"), (True, "세부인정기준 및 방법")],
+        [(False, "[142] A 주사제 (품명: 예시주)"), (False, "1. 첫째 기준\n[삭제]\n본문 설명")],
+        [(False, f"{title_prefix}한글성분 주사제"), (False, "급여대상에 한함\n1. 둘째 기준")],
+    )
+    table.update(index=0, section=0, paragraph=2, control=0)
+    extracted = documents._reconstruct_tables(
+        [table], [(None, "[변경]"), (None, "[142] 면역억제제"), ((0, 2, 0), "")],
+    )
+    first, second = ingest.split_blocks(extracted)
+    assert first["action"] == second["action"] == "변경"
+    assert first["body"] == "1. 첫째 기준\n[삭제]\n본문 설명"
+    assert (second["class_header"], second["title"], second["body"]) == (
+        "[142] 면역억제제", "한글성분 주사제", "급여대상에 한함\n1. 둘째 기준",
+    )
+
+
+def test_hwp_page_fallback_recovers_product_space_from_source_paragraph(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = "[142] A 주사제 (품명: 트렘피어프리필드시린지주)\n1. 보기"
+    monkeypatch.setattr(documents, "_rhwp_json", lambda *_: {"tables": [], "tableCount": 0})
+    monkeypatch.setattr(documents, "_extract_text_payload", lambda _: page)
+    monkeypatch.setattr(documents, "_document_events", lambda _: [
+        (None, "[142] A 주사제 (품명: 트렘피어프리 필드시린지주)"),
+    ])
+    (item,) = ingest.split_blocks(documents.extract_document(tmp_path / "source.hwp", "hwp"))
+    assert item["title"] == "A 주사제 (품명: 트렘피어프리 필드시린지주)"
+
+
+def test_pdf_page_fallback_keeps_uncertain_product_boundary() -> None:
+    pdf_text = documents.ExtractedText("[142] A 주사제 (품명: 심퍼니프리필드시\n린지주)\n1. 보기", [])
+    (item,) = ingest.split_blocks(pdf_text)
+    assert item["title"] == "A 주사제 (품명: 심퍼니프리필드시 린지주)"

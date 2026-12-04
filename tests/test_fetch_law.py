@@ -201,3 +201,26 @@ def test_fetch_version_rejects_response_without_service_envelope(tmp_path, monke
     with pytest.raises(RuntimeError, match="AdmRulService"):
         fetch_law.fetch_version(item)
     assert not (tmp_path / "20260101_1" / "meta.json").exists()
+
+
+@pytest.mark.parametrize("url", ["https://www.law.go.kr:443/file", "https://files.law.go.kr/file"])
+def test_round_two_collected_source_links_pass_normalized_validation(url):
+    from verify import _validate_normalized_links
+
+    [(ordinal, source, name)] = attachment_pairs(url, "notice.pdf")
+    assert (ordinal, source, name) == (1, url, "notice.pdf")
+    _validate_normalized_links({"source_url": source})
+
+
+@pytest.mark.parametrize("url", [
+    "https://user@www.law.go.kr/file",
+    "https://www.law.go.kr:444/file",
+    "https://law.go.kr.example.test/file",
+])
+def test_collector_and_normalized_validation_reject_the_same_source_urls(url):
+    from verify import _validate_normalized_links
+
+    with pytest.raises(ValueError, match="신뢰할 수 없는 첨부파일 URL"):
+        attachment_pairs(url, "notice.pdf")
+    with pytest.raises(ValueError, match="허용된 HTTPS"):
+        _validate_normalized_links({"source_url": url})
