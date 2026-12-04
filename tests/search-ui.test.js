@@ -221,6 +221,8 @@ test('HIRA links are added only for official HTTPS hosts', () => {
     ['mailto:review@example.invalid', false],
   ]) {
     const revision = run(`revisionNode({hira_url:${JSON.stringify(url)},effective_date:'20260101',notice_number:'2026-1',action:'기준'},true)`);
+    assert.equal(revision.children[1].firstElementChild.className, 'source-label');
+    assert.equal(revision.children[1].firstElementChild.textContent, '기준 본문 출처 ·');
     assert.equal(revision.children[1].children.some(child => child.tagName === 'A'), allowed, url);
   }
 });
@@ -490,6 +492,10 @@ test('completed document-only results open once per query and leave attachments 
   assert.equal(section.open, true);
   assert.equal(document.activeElement, input);
   assert.match(section.children[1].textContent, /급여기준·허가 품목은 없습니다/);
+  const link = nodes.get('#result-counts').firstElementChild;
+  assert.equal(link.textContent, '고시 목록으로 이동');
+  assert.equal(link.className, 'documents-shortcut');
+  assert.match(section.firstElementChild.textContent, /첨부자료 1건/);
   section.fire('toggle');
   const notice = section.children[2], attachment = notice.children[2];
   assert.equal(attachment.tagName, 'DETAILS');
@@ -499,6 +505,9 @@ test('completed document-only results open once per query and leave attachments 
   run('renderStatus(); render()');
   assert.equal(section.open, false);
   assert.equal(document.getElementById('sec-docs'), section);
+  link.fire('click', { preventDefault() {} });
+  assert.equal(section.open, true);
+  assert.equal(document.activeElement, section.firstElementChild);
   run("q.value='GLP1';q.fire('keydown',{key:'Enter'})");
   await settled();
   assert.equal(document.getElementById('sec-docs').open, true);
@@ -512,6 +521,7 @@ test('criteria results keep an accompanying document list closed until its count
   assert.ok(docs && !docs.open);
   const link = nodes.get('#result-counts').children.at(-1);
   assert.equal(link.textContent, '관련 고시문 및 첨부자료 1건 보기');
+  assert.equal(link.className, '');
   link.fire('click', { preventDefault() {} });
   assert.equal(docs.open, true);
   assert.equal(document.activeElement, docs.firstElementChild);
@@ -550,7 +560,8 @@ test('partial failures put retries beside their own sections and preserve availa
   assert.ok(criteria);
   assert.equal(top.children.length, 0);
   assert.doesNotMatch(status.textContent, /다시 불러오기|0건/);
-  assert.match(status.textContent, /식약처 허가 품목·관련 문서 검색 자료/);
+  assert.match(status.firstElementChild.textContent, /^식약처 허가 품목 검색 결과를 불러오지 못했습니다\. 식약처 복구로 이동$/);
+  assert.match(status.children[1].textContent, /관련 문서 검색 자료를 불러오지 못했습니다/);
   assert.match(local.children[0].textContent, /식약처 허가 품목 다시 불러오기/);
   assert.match(local.children[1].textContent, /관련 문서 검색 자료 다시 불러오기/);
   const jumpToRecovery = status.firstElementChild.children.at(-1);
@@ -564,6 +575,7 @@ test('partial failures put retries beside their own sections and preserve availa
   assert.equal(local.children.length, 1);
   assert.doesNotMatch(local.textContent, /식약처/);
   assert.doesNotMatch(status.textContent, /식약처 복구로 이동/);
+  assert.doesNotMatch(status.textContent, /식약처 허가 품목 검색 결과를 불러오지 못했습니다/);
 });
 
 test('criteria failure links to surviving documents and total failure keeps every retry together', async () => {

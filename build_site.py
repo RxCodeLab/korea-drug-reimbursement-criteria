@@ -475,6 +475,7 @@ h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
 @media(width > 600px){.bar{position:sticky;top:0;z-index:1;background:var(--bg);padding:0 0 .1rem}}
 @media(max-width:600px){.bar{display:contents}.bar-input{position:sticky;top:0;z-index:1;background:var(--bg);padding:0 0 .1rem}}
 #result-counts a{text-decoration:underline}
+#result-counts .documents-shortcut{color:var(--muted);font-size:.875rem;font-weight:400}
 #status,.item-status{font-size:.875rem;line-height:1.5}#status>p,.item-status{margin:.25rem 0 0}
 #status a[href="#recovery-mfds"]{color:inherit}
 .search-failure{display:grid;justify-items:start;gap:.5rem;margin:1rem 0 0;font-size:1rem;line-height:1.5;color:var(--fg)}
@@ -501,6 +502,7 @@ h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
 .revision-badges:empty{display:none}
 .recent-revision{font-size:inherit}
 .revision-source,.group-source{margin:.25rem 0 0;font-size:1.125rem;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.criterion .revision-source .source-label{color:var(--muted);font-size:.875rem;font-weight:400}
 .criterion-revision>.rev{margin-top:.5rem}
 .criterion-revision.is-primary>.rev:not([open])>summary{font-size:1.25rem;font-weight:700;line-height:1.35;color:var(--accent)}
 .criterion-revision.is-primary>.rev[open]>summary{color:var(--muted)}
@@ -976,7 +978,7 @@ def static_drug_list(catalog: list[dict]) -> str:
         + "</ul>"
         for class_no in sorted(by_class, key=class_sort_key)
     )
-    return (f'<details class="catalog"><summary><h2>수록된 약제 급여기준 {len(catalog):,}건 목록</h2></summary>'
+    return (f'<details class="catalog"><summary><h2>수록된 약제 급여기준 {len(catalog):,}개 목록</h2></summary>'
             f"{sections}</details>")
 
 

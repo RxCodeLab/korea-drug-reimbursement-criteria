@@ -80,7 +80,7 @@ function revisionNode(record,latest,primary=false,recent=null){
   const source=el('p',undefined,'meta revision-source');
   if(hira){
     const label='건강보험심사평가원 보험인정기준';
-    source.append('기준 본문 출처 · ');
+    source.append(el('span','기준 본문 출처 ·','source-label'),' ');
     const url=officialHiraUrl(record.hira_url);
     if(url){
       const link=el('a',label);
@@ -372,13 +372,14 @@ function stateNotes(empty,localFailures){
   if(view&&PRODUCT_NOTES[view.products.state])message(`products:${view.products.state}`,PRODUCT_NOTES[view.products.state]);
   if(view&&data.documents.state==='idle')message('documents-idle','관련 문서 검색 자료를 기다리는 중…');
   if(view&&data.documents.state==='loading')message('documents-loading','관련 문서 검색 자료를 불러오는 중…');
-  if(localFailures.length){
-    const labels=localFailures.map(failure=>failure.label).join('·');
-    notes.push([`partial:${labels}`,()=>{
-      const note=el('p',`${labels} 일부 자료를 불러오지 못했습니다.`);
-      if(localFailures.some(failure=>failure.id==='mfds'))note.append(' ',jump('식약처 복구로 이동','recovery-mfds'));
-      return note;
-    }]);
+  for(const failure of localFailures){
+    if(failure.id==='mfds'){
+      notes.push(['failed:mfds',()=>{
+        const note=el('p','식약처 허가 품목 검색 결과를 불러오지 못했습니다.');
+        note.append(' ',jump('식약처 복구로 이동','recovery-mfds'));
+        return note;
+      }]);
+    }else message(`failed:${failure.id}`,failure.message);
   }
   if(empty)notes.push([`empty:${view.query}`,()=>{
     const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
@@ -402,20 +403,24 @@ function documentsNode(documents){
   return related;
 }
 function renderStatus(){
+  const productCount=view.products.state==='ready'?view.products.matches.length:0;
+  const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&['ready','short','none'].includes(view.products.state);
+  const documentsOnly=complete&&view.documents.length>0&&!view.criteria.length&&!productCount;
   const count=(n,label,unit,id)=>{
     if(!n)return null;
-    const text=`${label} ${n.toLocaleString()}${unit} 보기`,link=countRows.get(id);
-    if(link&&link.textContent!==text)link.textContent=text;
-    return [id,()=>jump(text,id)];
+    const shortcut=documentsOnly&&id==='sec-docs';
+    const text=shortcut?'고시 목록으로 이동':`${label} ${n.toLocaleString()}${unit} 보기`;
+    const link=countRows.get(id)||jump(text,id);
+    if(link.textContent!==text)link.textContent=text;
+    link.className=shortcut?'documents-shortcut':'';
+    return [id,()=>link];
   };
   const links=[
     count(view.criteria.length,'급여기준','개','sec-criteria'),
-    view.products.state==='ready'&&count(view.products.matches.length,'식약처 허가 품목','개','sec-mfds'),
+    count(productCount,'식약처 허가 품목','개','sec-mfds'),
     data.documents.rows&&count(view.documents.length,'관련 고시문 및 첨부자료','건','sec-docs'),
   ].filter(Boolean);
-  const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&['ready','short','none'].includes(view.products.state);
   const empty=complete&&!links.length;
-  const documentsOnly=complete&&links.length===1&&view.documents.length>0;
   setStatus(links,empty);
   const documents=view.documentsSection;
   if(documents){
@@ -534,7 +539,7 @@ function loadCriteria(){
       revisionsOf.set(record.key,(revisionsOf.get(record.key)||0)+1);
     }
     data.criteria={rows,latest,revisionsOf,revisions:rows.length,state:'ready'};
-    catalogStats.textContent=`급여기준 ${latest.size.toLocaleString()}개 · 개정 이력 ${rows.length.toLocaleString()}건 수록`;
+    catalogStats.textContent=`개정 이력 ${rows.length.toLocaleString()}건 수록`;
   }).catch(error=>{data.criteria.state='failed';console.error(error)}).then(updateCriteria);
 }
 function ensureDocuments(){
