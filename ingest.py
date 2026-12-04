@@ -5,6 +5,7 @@ import os
 import sqlite3
 import tempfile
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -182,14 +183,27 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
     return versions, entries
 
 
-def main() -> None:
-    from hira_drug_site import select_baselines
-
-    documents = []
+def parse_notices() -> list[dict[str, Any]]:
+    sources: dict[str, tuple[Path, dict[str, Any]]] = {}
     for version_dir in sorted(RAW.iterdir()):
         meta_path = version_dir / "meta.json"
         if version_dir.is_dir() and meta_path.is_file():
-            documents.append(_parse_version(version_dir, _validate_meta(meta_path)))
+            meta = _validate_meta(meta_path)
+            sequence = meta["version"]["행정규칙일련번호"]
+            if sequence in sources:
+                previous_dir, _ = sources[sequence]
+                raise RuntimeError(f"고시 일련번호가 중복되었습니다: {sequence} ({previous_dir.name}, {version_dir.name})")
+            sources[sequence] = (version_dir, meta)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        pending = [pool.submit(_parse_version, version_dir, meta) for version_dir, meta in sources.values()]
+        return [result.result() for result in pending]
+
+
+def main() -> None:
+    from hira_drug_site import select_baselines
+
+    documents = parse_notices()
     select_baselines(documents, DATA)
     versions, entries = _rebuild_database(documents)
     print(f"버전={versions}개 항목={entries}개 → {DB_PATH}")
