@@ -174,28 +174,33 @@ const productNameOrder=new Intl.Collator('ko',{numeric:true});
 function mfdsNode(index,matches,query){
   const section=el('section',undefined,'block mfds');section.id='sec-mfds';
   section.append(el('h2',`식약처 허가 품목 ${matches.length.toLocaleString()}개`));
-  const ingredients=indicationGroups(index,matches,productSuffixes);
+  const baseRows=baseProductRows(index,matches,query);
+  const ingredients=indicationGroups(index,matches,productSuffixes,baseRows);
   const {best:[tier,row]}=groupRepresentative(index,ingredients[0].groups[0]);
   const ingredientId=index.ingr.ids[row],englishId=index.ingrEng.ids[row];
   const ingredientQuery=index.ingrLow[ingredientId].includes(query)||index.ingrEngLow[englishId].includes(query);
   const isFamily=matches.length<=MATCHED_FAMILY_LIMIT&&matches.every(([tier])=>tier<2);
   const nameMatches=(matches.length<=MATCHED_PRODUCT_LIMIT||isFamily)&&tier<3&&!ingredientQuery
     ?matches.filter(([tier])=>tier<3):[];
-  const showSummary=nameMatches.length>0;
-  const productName=showSummary?shortProductName(index.names[row],index.ingr.table[ingredientId]):'';
+  const baseOnly=!nameMatches.length&&baseRows.size>0;
   const notice=el('p',undefined,'meta mfds-notice');
   section.append(notice);
-  const productTargets=showSummary?new Map():null;
+  const productTargets=nameMatches.length||baseOnly?new Map():null;
   appendIngredientList(section,index,ingredients,productTargets);
+  let productName='',productSummaryCount=0;
   if(productTargets){
     const products=el('section',undefined,'matched-products'),entries=el('ul');
     products.id='mfds-product';
-    products.append(el('h3','검색된 품목과 허가 상태'),entries);
+    products.append(el('h3',baseOnly?'검색어와 가까운 품목과 허가 상태':'검색된 품목과 허가 상태'),entries);
     const expandedFamily=nameMatches.length>MATCHED_PRODUCT_LIMIT;
-    const primaryBrand=expandedFamily?nameMatches.reduce((shortest,[,row])=>
+    const primaryBrand=expandedFamily&&!baseRows.size?nameMatches.reduce((shortest,[,row])=>
       index.brands[row].length<shortest.length?index.brands[row]:shortest,index.brands[nameMatches[0][1]]):null;
     const otherEntries=el('ul');
-    const ordered=[...nameMatches].sort(([aTier,a],[bTier,b])=>aTier-bTier||productNameOrder.compare(index.names[a],index.names[b]));
+    const compare=([aTier,a],[bTier,b])=>Number(baseRows.has(b))-Number(baseRows.has(a))||
+      aTier-bTier||productNameOrder.compare(index.names[a],index.names[b]);
+    const ordered=baseOnly
+      ?matches.filter(([,row])=>baseRows.has(row)&&productTargets.has(row)).sort(compare).slice(0,MATCHED_FAMILY_LIMIT)
+      :nameMatches.sort(compare);
     for(const [tier,row] of ordered){
       const item=materializeMfds(index,row,tier),entry=el('li');
       const name=shortProductName(item.item_name,item.main_item_ingr);
@@ -205,7 +210,9 @@ function mfdsNode(index,matches,query){
       link.setAttribute('aria-label',`${name} ${label}`);
       entry.append(el('span',name,'matched-product-name'),
         el('span',item.withdrawn||(item.permit_date?`허가 ${dateLabel(item.permit_date)}`:'허가일 미상'),'product-status'),link);
-      (expandedFamily&&item.brand!==primaryBrand?otherEntries:entries).append(entry);
+      const primary=baseRows.size?baseRows.has(row):item.brand===primaryBrand;
+      (expandedFamily&&!primary?otherEntries:entries).append(entry);
+      productName||=name;
     }
     if(otherEntries.childElementCount){
       const other=el('details',undefined,'matched-products-other');
@@ -213,8 +220,9 @@ function mfdsNode(index,matches,query){
       products.append(other);
     }
     notice.after(products);
+    productSummaryCount=ordered.length;
   }
-  return {section,notice,productName,productSummaryCount:nameMatches.length};
+  return {section,notice,productName,productSummaryCount};
 }
 function updateMfdsNotice(){
   const notice=view.products.notice;

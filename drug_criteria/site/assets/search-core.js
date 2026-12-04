@@ -95,10 +95,24 @@ function cachedBase(part,suffixes){
 }
 // Parts are sorted so one combination has one heading whatever order the permit lists them in.
 const productBaseLabel=(raw,suffixes)=>[...new Set(ingredientParts(raw).map(part=>cachedBase(part,suffixes)))].sort().join('|');
+const DOSAGE_FORM=/^(?:정|필름코팅정|캡슐|경질캡슐|연질캡슐|산|과립|시럽|액|내복액|현탁액|주|주사|주사액|점안액|점비액|크림|연고|겔|패취|패치|좌약)$/;
+function baseProductRows(index,matches,query){
+  const rows=new Set();
+  if(!query)return rows;
+  for(const [tier,row] of matches){
+    if(tier>1)break;
+    const suffix=index.brands[row].slice(query.length).trim();
+    if(suffix&&!DOSAGE_FORM.test(suffix))continue;
+    if(index.ingrLow[index.ingr.ids[row]].includes(query)||index.ingrEngLow[index.ingrEng.ids[row]].includes(query))continue;
+    rows.add(row);
+  }
+  return rows;
+}
 // Groups by ingredient name without salts (productBase), then by identical current indication. Ordered by best
 // tier, single ingredients before combinations. Names are worked out once per distinct ingredient.
-function indicationGroups(index,matches,suffixes=[]){
+function indicationGroups(index,matches,suffixes=[],baseRows){
   const byIngredient=new Map(),rankOf=new Map(),labelOf=new Map();
+  const baseIngredients=new Set(),baseBuckets=new Set();
   for(const match of matches){
     const row=match[1],id=index.ingr.ids[row];
     let label=labelOf.get(id);
@@ -110,13 +124,16 @@ function indicationGroups(index,matches,suffixes=[]){
     let bucket=groups.get(contentId);
     if(!bucket){bucket=[];groups.set(contentId,bucket)}
     bucket.push(match);
+    if(baseRows?.has(row)){baseIngredients.add(label);baseBuckets.add(bucket)}
   }
   // Oldest permit first, then name. Permit dates are fixed-width digits and rows are already in name order
   // (build_site sorts them), so plain comparisons do; localeCompare was the slowest step for broad terms.
   const permitOf=row=>index.permit.table[index.permit.ids[row]]||'99999999';
   const byPermit=(a,b)=>{const pa=permitOf(a[1]),pb=permitOf(b[1]);return pa<pb?-1:pa>pb?1:a[1]-b[1]};
-  return [...byIngredient].sort((a,b)=>rankOf.get(a[0])-rankOf.get(b[0])).map(([ingredient,groups])=>({
-    ingredient,groups:[...groups.values()].map(bucket=>bucket.sort(byPermit))
+  return [...byIngredient].sort((a,b)=>Number(baseIngredients.has(b[0]))-Number(baseIngredients.has(a[0]))||
+    rankOf.get(a[0])-rankOf.get(b[0])).map(([ingredient,groups])=>({
+    ingredient,groups:[...groups.values()].sort((a,b)=>Number(baseBuckets.has(b))-Number(baseBuckets.has(a)))
+      .map(bucket=>bucket.sort(byPermit))
   }));
 }
 // The whole input is one phrase (lowercased, spaces collapsed); input without a letter or digit searches nothing.
@@ -191,6 +208,6 @@ function numberedLines(text){
     return(next===2&&!space?'':'\n')+number+'. ';
   }).replace(/^\n/,'');
 }
-return {productBase,productBaseLabel,groupRepresentative,shortProductName,numberedLines,MFDS_DETAIL_URL,GRAM_BUCKETS,searchTerms,NOTICE_TERM,FULL_INDEX_BLOCKS,MIN_PRODUCT_TERM,productTerms,gramsOf,gramBucket,candidateBlocks,mergeBlocks,productResults,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,baseName,brandName,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,ingredientParts,ingredientLabel,indicationGroups};
+return {productBase,productBaseLabel,baseProductRows,groupRepresentative,shortProductName,numberedLines,MFDS_DETAIL_URL,GRAM_BUCKETS,searchTerms,NOTICE_TERM,FULL_INDEX_BLOCKS,MIN_PRODUCT_TERM,productTerms,gramsOf,gramBucket,candidateBlocks,mergeBlocks,productResults,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,baseName,brandName,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,ingredientParts,ingredientLabel,indicationGroups};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SearchCore;

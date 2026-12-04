@@ -132,6 +132,38 @@ test('indicationGroups keeps tier order', () => {
   assert.deepEqual(groups.map(g => g.ingredient), ['메트포르민', '다파글리플로진']);
 });
 
+test('baseProductRows accepts only the query and an optional dosage form after stripping strength', () => {
+  const index = core.buildMfdsIndex(columnar([
+    product(1, '아모잘탄엑스큐정5/50/10/10밀리그램'),
+    product(2, '아모잘탄정5/50밀리그램(성분 표기)'),
+    product(3, '아모잘탄 필름코팅정 5/100밀리그램'),
+    product(4, '아모잘탄서방정'),
+    product(5, '뉴아모잘탄정'),
+    product(6, '아모잘탄'),
+    product(7, '아모잘탄액', { main_item_ingr_eng: '아모잘탄' }),
+    product(8, '아모잘탄과립', { main_item_ingr: '아모잘탄' }),
+  ]));
+  const query = '아모잘탄';
+  assert.deepEqual([...core.baseProductRows(index, core.matchMfds(index, [query]), query)], [5, 1, 2]);
+});
+
+test('indicationGroups puts base combinations and their indication buckets first and keeps other ranks', () => {
+  const index = core.buildMfdsIndex(columnar([
+    product(1, '아모잘탄엑스큐정', { main_item_ingr: '가나|다라', content: 'a' }),
+    product(2, '아모잘탄서방정', { main_item_ingr: '마바|사아', content: 'b' }),
+    product(3, '아모잘탄정5/50밀리그램', { main_item_ingr: '마바|사아', content: 'c' }),
+    product(4, '아모잘탄정5/100밀리그램', { main_item_ingr: '마바|사아', content: 'c', permit_date: '20190101' }),
+    product(5, '아모잘탄플러스정', { main_item_ingr: '자차|카타', content: 'd' }),
+  ]));
+  const query = '아모잘탄';
+  const matches = core.matchMfds(index, [query]);
+  const baseRows = core.baseProductRows(index, matches, query);
+  const groups = core.indicationGroups(index, matches, [], baseRows);
+  assert.deepEqual(groups.map(group => group.groups.map(bucket => bucket.map(([, row]) => row))),
+    [[[3, 2], [1]], [[0]], [[4]]]);
+  assert.equal(core.baseProductRows(index, matches, '아모').size, 0);
+});
+
 test('searchableCriterion normalizes each field independently', () => {
   const record = core.searchableCriterion({
     title: 'Dapagliflozin 경구제', body: '제2형 당뇨병', class_header: '[219] 당뇨병용제',
