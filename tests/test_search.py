@@ -141,7 +141,7 @@ def test_static_index_is_deterministic_and_contains_provenance(tmp_path, monkeyp
     assert '"notice":"고시문"' in page and '"comparison":"변경대비표"' in page
     assert 'const roleRanks={"notice":0' in page
     assert "관련 고시문 및 첨부자료" in page
-    assert "효능·효과가 같은 품목을 ${units.length.toLocaleString()}개 묶음으로 표시합니다." in page
+    assert "급여 적용 여부는 공식 고시에서 확인하세요." in page
     assert "source_sha256.slice" not in page
     assert "const list=el('ul')" not in page
     assert "el('h4',shortProductName(representative.item_name,representative.main_item_ingr))" in page
@@ -1544,13 +1544,13 @@ def test_only_search_input_can_be_sticky_on_mobile():
     page = build_site.render_index_page([], "")
     assert re.search(r"@media\(width > 600px\)\{\.bar\{position:sticky;", page)
     assert re.search(r"@media\(max-width:600px\)\{\.bar\{display:contents\}\.bar-input\{position:sticky;", page)
-    assert re.search(r'id="q"[^>]*></div><p id="result-counts"', page)
+    assert re.search(r'id="q"[^>]*></div><nav[^>]*aria-label="검색 결과 바로가기"><p id="result-counts"', page)
 
 
 def test_product_prose_wraps_by_word_without_the_latest_revision_box():
     page = build_site.render_index_page([], "")
     assert re.search(r"\.ee\{[^}]*word-break:keep-all;overflow-wrap:break-word;[^}]*background:var\(--soft\)", page)
-    assert "#sec-mfds>.product+.product" in page
+    assert ".product+.product{border-block-start:1px solid var(--line)}" in page
     assert not re.search(r"(?:details\.product|\.product \.current)\{[^}]*border", page)
 
 
@@ -1563,8 +1563,8 @@ def test_mobile_revision_source_and_summary_have_separate_touch_targets():
 
 def test_search_section_heading_uses_spacing_and_sibling_dividers():
     page = build_site.render_index_page([], "")
-    assert re.search(r"\.block>h2,\.related>summary>h2\{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0\}", page)
-    assert "#results>.block{margin:2rem 0 0}" in page
+    assert re.search(r"\.block>h2,\.related>summary>h2\{[^{}]*font-weight:700", page)
+    assert re.search(r"\.single-criterion>\.criterion\{[^{}]*border-inline-start", page)
     assert re.search(r"\.criterion\+\.criterion[^{}]+\{border-top:1px solid var\(--line\)", page)
 
 

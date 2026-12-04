@@ -151,7 +151,7 @@ function renderStatus(){
   const count=(n,label,unit,id)=>{
     if(!n)return null;
     const shortcut=documentsOnly&&id==='sec-docs';
-    const text=shortcut?'고시 목록으로 이동':resultCountLabel(label,n,unit);
+    const text=shortcut?'고시 목록으로 이동':`${label} ${n.toLocaleString()}${unit}`;
     const link=countRows.get(id)||jump(text,id);
     if(link.textContent!==text)link.textContent=text;
     link.className=shortcut?'documents-shortcut':'';

@@ -116,18 +116,37 @@ function mfdsGroupNode(index,bucket){
   }
   return group;
 }
+function ingredientNode(index,{ingredient,groups},expandable){
+  const heading=el('h3',undefined,'ingredient-label');
+  const count=groups.reduce((total,bucket)=>total+bucket.length,0);
+  heading.append(el('span',ingredient,'ingredient-name'),el('span',`${count.toLocaleString()}개`,'ingredient-count'));
+  const draw=container=>{
+    const list=el('div',undefined,'ingredient-products');
+    container.append(list);
+    paged(list,groups.length,MFDS_GROUP_LIMIT,(i,frag)=>frag.append(mfdsGroupNode(index,groups[i])),
+      left=>`남은 품목 묶음 ${left}개 더 보기`);
+  };
+  if(expandable){
+    const summary=el('summary',undefined,'ingredient-summary');
+    summary.append(heading);
+    return lazyDetails(summary,draw,'ingredient-group');
+  }
+  const group=el('section',undefined,'ingredient-group');
+  group.append(heading);
+  draw(group);
+  return group;
+}
 function mfdsNode(index,matches){
   const section=el('section',undefined,'block mfds');section.id='sec-mfds';
   section.append(el('h2',`식약처 허가 품목 ${matches.length.toLocaleString()}개`));
-  const units=[];
-  for(const ingredient of indicationGroups(index,matches,productSuffixes))for(const bucket of ingredient.groups)units.push([ingredient.ingredient,bucket]);
-  section.append(el('p',`효능·효과가 같은 품목을 ${units.length.toLocaleString()}개 묶음으로 표시합니다. 급여 적용 여부는 공식 고시에서 확인하세요.`,'meta'));
-  let heading=null;
-  paged(section,units.length,MFDS_GROUP_LIMIT,(i,frag)=>{
-    const[ingredient,bucket]=units[i];
-    if(ingredient!==heading){heading=ingredient;frag.append(el('h3',ingredient))}
-    frag.append(mfdsGroupNode(index,bucket));
-  },left=>`남은 품목 묶음 ${left}개 더 보기`);
+  const ingredients=indicationGroups(index,matches,productSuffixes);
+  const expandable=ingredients.length>1;
+  const guidance=expandable?`성분 조합 ${ingredients.length.toLocaleString()}개 중 필요한 조합을 펼쳐 보세요. `:'';
+  section.append(el('p',`${guidance}급여 적용 여부는 공식 고시에서 확인하세요.`,'meta'));
+  const list=el('div',undefined,'ingredient-list');
+  section.append(list);
+  paged(list,ingredients.length,MFDS_GROUP_LIMIT,(i,frag)=>frag.append(ingredientNode(index,ingredients[i],expandable)),
+    left=>`남은 성분 조합 ${left}개 더 보기`);
   return section;
 }
 function showProducts(current,terms){

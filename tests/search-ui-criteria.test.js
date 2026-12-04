@@ -71,7 +71,9 @@ test('the primary toggle uses latest wording only for the actual latest revision
   const earlier = { ...criterion, action: '신설' };
   const { document, run } = page('?q=20260101', url => url === 'search-index.json' ? [latest, earlier] : []);
   await settled();
-  const article = document.getElementById('sec-criteria').children[1];
+  const section = document.getElementById('sec-criteria');
+  assert.equal(section.className, 'block criteria single-criterion');
+  const article = section.children[1];
   const revision = article.children[1], toggle = revision.children[2];
   assert.equal(revision.className, 'criterion-revision is-primary');
   assert.match(revision.firstElementChild.textContent, /2026-01-01 시행.*최근 개정 2026-02-01 시행/);

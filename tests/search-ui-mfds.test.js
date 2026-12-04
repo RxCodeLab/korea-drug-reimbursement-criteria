@@ -112,3 +112,32 @@ test('product metadata keeps the official link with its representative product',
   assert.equal(source.firstElementChild.textContent, '식약처 원문');
   assert.match(source.firstElementChild.href, /^https:\/\/nedrug\.mfds\.go\.kr\//);
 });
+
+test('ingredient rows keep their order and counts and build only the opened product lists', () => {
+  const { run, calls } = page();
+  run(`const index=buildMfdsIndex({
+    item_seq:[1,2,3],item_name:['가정','나정','다정'],entp_name:[0,0,0],main_item_ingr:[0,1,0],main_item_ingr_eng:[0,0,0],
+    permit_date:[0,0,0],revision_count:[1,1,1],content_group:[0,1,2],withdrawn:[0,0,0],detail_version:['1','2','3'],
+    dicts:{entp_name:['제조사'],main_item_ingr:['가','가 + 나'],main_item_ingr_eng:['Test'],permit_date:['20200101'],withdrawn:['']}
+  });`);
+  const section = run('mfdsNode(index,[[0,0],[0,1],[0,2]])');
+  assert.equal(section.firstElementChild.textContent, '식약처 허가 품목 3개');
+  assert.match(section.children[1].textContent, /성분 조합 2개.*공식 고시/);
+  const [single, combination] = section.children[2].children;
+  for (const [group, label, count] of [[single,'가','2개'],[combination,'가 + 나','1개']]) {
+    assert.equal(group.tagName, 'DETAILS');
+    assert.equal(group.children.length, 1);
+    assert.deepEqual(group.firstElementChild.firstElementChild.children.map(node => node.textContent), [label, count]);
+    group.open = true;
+    group.fire('toggle');
+    group.fire('toggle');
+    assert.equal(group.children.length, 2);
+  }
+  assert.ok(single.open && combination.open);
+  const products = single.children[1].children.filter(node => node.className === 'product');
+  assert.deepEqual(products.map(node => node.firstElementChild.textContent), ['가정', '다정']);
+  assert.ok(!calls.some(call => call.url.startsWith('mfds/items/')));
+  const direct = run('mfdsNode(index,[[0,1]])').children[2].firstElementChild;
+  assert.equal(direct.tagName, 'SECTION');
+  assert.equal(direct.children[1].firstElementChild.className, 'product');
+});

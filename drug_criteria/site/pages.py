@@ -40,7 +40,7 @@ __BASE_CSS__
 __SEARCH_CSS__
 </style></head><body>
 <h1>약제 급여기준 변경 이력 검색</h1>
-<div class="bar"><div class="bar-input" role="search" aria-label="약제 급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"></div><p id="result-counts" class="meta" role="status"></p></div>
+<div class="bar"><div class="bar-input" role="search" aria-label="약제 급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"></div><nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
 <div id="search-guidance">
 <p class="scope">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다.</p>
 <p id="query-help">입력한 문구가 포함된 결과를 바로 표시합니다. 시행일은 <span>YYYY-MM-DD</span>로 입력하세요.</p>

@@ -18,7 +18,7 @@ function revisionNode(record,latest,primary=false,recent=null){
   if(hira)badges.append(badge('수록 기준'));
   else if(latest)badges.append(badge('최신','latest'));
   if(!hira||record.action!=='기준')badges.append(badge(actionLabel(record.action),record.action));
-  head.append(versionHeader(record,''),badges);
+  head.append(versionHeader(record,' '),badges);
   if(recent)head.append(el('span',`최근 개정 ${dateLabel(recent.effective_date)} 시행`,'recent-revision'));
   head.id=`revision-${++revisionId}`;head.tabIndex=-1;
   const source=el('p',undefined,'meta revision-source');
@@ -46,10 +46,6 @@ function criterionNode(items){
   const article=el('article',undefined,'criterion'),newest=items[0],latest=data.criteria.latest.get(newest.key);
   article.append(el('h3',newest.title));
   article.append(revisionNode(newest,latest===newest,true,latest!==newest?latest:null));
-  if(items.length>1){
-    const older=items.slice(1);
-    article.append(lazyDetails(el('summary',`이전 개정 ${older.length.toLocaleString()}건`),details=>{for(const record of older)details.append(revisionNode(record,false))},'older'));
-  }
   const meta=[];
   if(distinctClassHeader(newest))meta.push(newest.class_header);
   const revisionCount=data.criteria.revisionsOf.get(newest.key)||items.length;
@@ -59,10 +55,14 @@ function criterionNode(items){
     const[ingredient,brands]=newest.aliases.split('\n');
     article.append(el('p',`식약처 허가 성분명: ${ingredient}`+(brands?` · 허가 품목: ${brands} 등`:''),'meta names'));
   }
+  if(items.length>1){
+    const older=items.slice(1);
+    article.append(lazyDetails(el('summary',`이전 개정 ${older.length.toLocaleString()}건`),details=>{for(const record of older)details.append(revisionNode(record,false))},'older'));
+  }
   return article;
 }
 function criteriaNode(groups){
-  const section=el('section',undefined,'block');section.id='sec-criteria';
+  const section=el('section',undefined,groups.length===1?'block criteria single-criterion':'block criteria');section.id='sec-criteria';
   section.append(el('h2',`급여기준 ${groups.length.toLocaleString()}개`));
   paged(section,groups.length,CRITERIA_LIMIT,(i,frag)=>frag.append(criterionNode(groups[i])),left=>`남은 급여기준 ${left}개 더 보기`);
   return section;
