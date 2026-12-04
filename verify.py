@@ -19,8 +19,11 @@ from common import (
 )
 from documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document, normalize_punctuation
 from tables import llm_view, round_trip_error, table_grid, view_ranges, walk_tables as _walk_tables
-from fetch_mfds import CAUTIONS_PATH, EE, SCHEMA_VERSION, UD, DocSpec
-from ingest import FTS_TABLE_SQL, RE_PUMMYEONG, _SCHEMA_VERSION, _fingerprint, norm_title, parse_annex_entries, select_renditions
+from criteria_constants import CRITERIA_SCHEMA_VERSION as _SCHEMA_VERSION
+from criteria_constants import EE, FTS_TABLE_SQL, MFDS_SCHEMA_VERSION as SCHEMA_VERSION, RE_ANNEX_START
+from criteria_constants import RE_PUMMYEONG, UD, DocSpec, norm_title
+from fetch_mfds import CAUTIONS_PATH
+from ingest import _fingerprint, parse_annex_entries, select_renditions
 from outline import entry_trees, render_text, walk_nodes
 
 NORMALIZED = DATA / "normalized"
@@ -32,8 +35,6 @@ UNBALANCED_SOURCE_TITLES = frozenset({
      "Valganciclovir 경구제 (품명: 발싸이트정450밀리그람 등, 발싸이트액제용분말))"),
 })
 RE_ITEM_HEADER_LINE = re.compile(r"^\[(\d{3}|일반원칙)\]$")
-# Same marker as ingest.RE_ANNEX_START: a new annex, which must never be inside a criterion body.
-RE_ANNEX_START = re.compile(r"^\[별지\s*\d*\]$")
 REQUIRED_ROLES = {"annex", "notice"}
 LINK_DOMAINS = {"source_url": "law.go.kr", "hira_url": "hira.or.kr"}
 

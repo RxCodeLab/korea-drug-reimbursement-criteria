@@ -8,7 +8,7 @@ from pathlib import Path
 
 import mfds_match
 from common import DATA
-from fetch_mfds import CLASS_HEADER, term_groups_from_titles
+from criteria_constants import CLASS_HEADER, term_groups_from_titles
 
 
 NORMALIZED = DATA / "normalized"

@@ -11,8 +11,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from common import BASE
-from fetch_mfds import FORM_SUFFIX
-from search import ACTION_LABELS, ROLE_ORDER
+from criteria_constants import ACTION_LABELS, FORM_SUFFIX, ROLE_ORDER
 from site_data import HANGUL, TITLE_NAME_MAX, annex_page_path, iso_date, title_head
 from tables import body_views, cells_in_prose, human_view, walk_tables
 

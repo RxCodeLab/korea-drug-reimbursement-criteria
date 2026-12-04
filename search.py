@@ -6,19 +6,8 @@ import urllib.parse
 import webbrowser
 
 from common import DB_PATH, DATA
+from criteria_constants import ACTION_LABELS, ROLE_ORDER
 
-ACTION_LABELS = {
-    "notice": "고시문",
-    "comparison": "변경대비표",
-    "reason": "개정이유",
-    "qa": "질의응답",
-    "transition": "경과규정",
-    "other": "기타자료",
-    "annex": "별지",
-    "": "기준",
-}
-
-ROLE_ORDER = ("notice", "reason", "comparison", "annex", "transition", "qa", "other")
 _ROLE_RANK = {role: rank for rank, role in enumerate(ROLE_ORDER)}
 
 SITE_URL = "https://rxcodelab.github.io/korea-drug-reimbursement-criteria/"

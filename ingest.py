@@ -17,18 +17,14 @@ from common import (
     DATA, DB_PATH, LAW_ATTACHMENT_FORMAT_RANK, RAW, has_credential_query,
     supported_attachment_type, validate_notice_dates,
 )
+from criteria_constants import CRITERIA_SCHEMA_VERSION as _SCHEMA_VERSION
+from criteria_constants import FTS_TABLE_SQL, RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from documents import PARSER_VERSION, ExtractedText, ExtractionError, RhwpVersionError, extract_document, normalize_punctuation
 from outline import heading_path
 from tables import entry_views, matrix_tables, replace_flat_matrix
 
 NORMALIZED = DATA / "normalized"
-_SCHEMA_VERSION = 1
 _REQUIRED_ROLES = {"annex", "notice"}
-FTS_TABLE_SQL = (
-    "CREATE VIRTUAL TABLE fts USING fts5(title, body, content='entries', "
-    "content_rowid='id', tokenize='unicode61 remove_diacritics 2')"
-)
-
 # These patterns expect text already passed through documents.normalize_punctuation (ASCII punctuation).
 RE_CLASS_HEADER = re.compile(r"^\[(\d{3}|일반원칙)\]\s*(\S.*)$")
 RE_ITEM_NO = re.compile(r"^\[(\d{3}|일반원칙)\]$")
@@ -38,14 +34,11 @@ RE_ACTION_HEADING = re.compile(
     + RE_ACTION.pattern
 )
 RE_ACTION_HEADING_START = re.compile(r"^(?:[ⅠⅡⅢⅣⅤ]\.(?:$|\s*약제)|(?:\d+\.|\.)(?:$|\s*약제별))")
-RE_PUMMYEONG = re.compile(r"\(품명\s*:")
 RE_DOSAGE_FORM = re.compile(r"^(?:복합)?(?:경구|주사|흡입|외용)제$")
 RE_NUMBERED_CONDITION = re.compile(r"^\d+[.)]")
 RE_PAGE_NUMBER = re.compile(r"^-\s*\d+\s*-$")
 # First body line that directly follows a title; it is not part of the title.
 RE_BODY_START = re.compile(r"^(허가사항|식품의약품안전처장|각\s*약제|동\s*약제|약값|아래와|[○※●□■-]\s*\S)")
-# Starts another annex (e.g. the TB pre-review procedure after the last criterion). Ends the current criterion.
-RE_ANNEX_START = re.compile(r"^\[별지\s*\d*\]$")
 # Running page header repeated at the top of annex pages.
 RE_RUNNING_HEADER = re.compile(r"^[ⅠⅡⅢⅣⅤ]\.\s*약제")
 _PRODUCT_LABEL = r"\(품명\s*:[^()\[\]\n]*(?:\n[^()\[\]]+)?\)"
@@ -694,15 +687,6 @@ def _restore_title_tail(
             if position > 0:
                 return restore(position, position + len(fragment))
     return title, body
-
-
-def norm_title(class_no: str, title: str) -> str:
-    """Item identity: the title before (품명, lowercased without spaces or middle dots.
-
-    NFKC folds compatibility characters (Ⅷ→VIII, ㎍→μg) so spelling variants across notices stay one history.
-    """
-    head = re.split(r"\(품명", title)[0]
-    return f"[{class_no}]" + re.sub(r"[\s·ㆍ]+", "", unicodedata.normalize("NFKC", head)).lower()
 
 
 def _attachment_path(version_dir: Path, attachment: dict[str, Any]) -> Path:

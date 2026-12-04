@@ -12,8 +12,8 @@ from unicodedata import normalize
 from urllib.parse import urlencode
 
 from common import DATA, atomic_json, today_kst, validate_credential_urls
-from documents import normalize_punctuation
-from ingest import norm_title
+from criteria_constants import norm_title
+from text_normalization import normalize_punctuation
 
 SNAPSHOT = "hira_drug_baselines.json"
 MANIFEST = "hira_drug_baselines.manifest.json"

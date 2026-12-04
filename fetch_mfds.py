@@ -23,13 +23,16 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from threading import Lock
 from time import perf_counter
 
+from criteria_constants import (
+    ATTACHMENT_NAME, CLASS_HEADER, DOC_SPECS, EE, FORM_SUFFIX, LATIN, PUMMYEONG, UD, WHITESPACE,
+    DocSpec, MFDS_SCHEMA_VERSION as SCHEMA_VERSION, term_groups_from_titles,
+)
 from common import (
     DATA, DATE_YYYYMMDD, atomic_json, http_get, parse_changes_since, redact_text, today_kst,
 )
@@ -39,7 +42,6 @@ DETAIL_URL = "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail"
 HISTORY_URL = "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemChangeHistList"
 NORMALIZED_DIR = DATA / "normalized"
 ITEMS_DIR = DATA / "mfds" / "items"
-SCHEMA_VERSION = 1
 DEFAULT_PAGE_SIZE = 100
 DEFAULT_INCREMENTAL_WORKERS = 8
 # 요청 간 대기 없음. 차단이 잦아지면 이 값을 올려 완화한다(예: 0.3).
@@ -52,33 +54,10 @@ DEFAULT_HISTORY_BACKFILL_LIMIT = 200
 # 공공데이터포털 numOfRows 상한(1000 이상은 코드=11 오류). 전량 열거는 이 값으로 42,985건을 86회 호출로 받는다(실측).
 UNIVERSE_PAGE_SIZE = 500
 
-CLASS_HEADER = re.compile(r"^\[[^\]]*\]\s*")
-PUMMYEONG = re.compile(r"\(\s*품명\s*[:∶]?\s*([^)]*)\)")
-ATTACHMENT_NAME = re.compile(r"\.(hwpx?|pdf|docx?|xlsx?|zip|txt)$", re.IGNORECASE)
-WHITESPACE = re.compile(r"\s+")
-LATIN = re.compile(r"[A-Za-z0-9]")
-FORM_SUFFIX = re.compile(
-    r"\s+(?:경구제|주사제|외용제|흡입제|점안제|비강분무제|좌제|연고제|액제|패취제|서방형제제)$"
-)
 DEFAULT_USAGE_HISTORY_BACKFILL_LIMIT = 200
 CAUTIONS_PATH = DATA / "cautions" / "cautions.jsonl"
 HISTORY_TABLE_ID = "hist_list"
 HISTORY_ONCLICK = re.compile(r"detailHist\(\s*'([^']+)'\s*,\s*'(\d{4}-\d{2}-\d{2})'")
-
-
-@dataclass(frozen=True)
-class DocSpec:
-    doc_type: str
-    revisions: str
-    text: str
-    doc_id: str
-    fetched_at: str
-    history_revision: str
-
-
-EE = DocSpec("EE", "revisions", "ee_text", "ee_doc_id", "history_fetched_at", "history_revision")
-UD = DocSpec("UD", "usage_revisions", "text", "doc_id", "usage_history_fetched_at", "usage_history_revision")
-DOC_SPECS = (EE, UD)
 
 
 def now_utc() -> str:
@@ -240,40 +219,6 @@ def load_titles(normalized_dir: Path) -> list[str]:
             if title:
                 titles.append(str(title))
     return titles
-
-
-def term_groups_from_titles(titles: Iterable[str]) -> list[tuple[str, list[str]]]:
-    """제목 → (성분 검색어, 품명 예시 fallback) 목록.
-
-    '(품명' 앞머리를 성분 검색어로 쓰고, 첨부파일명과 한글 분류어(일반원칙 등
-    라틴 문자가 없는 앞머리)는 버린다. 품명 괄호 안 예시는 쉼표/등 기준으로 쪼개
-    item_name fallback 검색어로 쓴다. 대소문자를 무시하고 중복을 제거한다.
-    """
-    groups: list[tuple[str, list[str]]] = []
-    seen: set[str] = set()
-    for title in titles:
-        head = CLASS_HEADER.sub("", title.split("(품명", 1)[0])
-        head = WHITESPACE.sub(" ", head).strip()
-        head = FORM_SUFFIX.sub("", head)
-        if not head or ATTACHMENT_NAME.search(head) or not LATIN.search(head):
-            continue
-        head_key = head.casefold()
-        if head_key in seen:
-            continue
-        seen.add(head_key)
-        fallbacks: list[str] = []
-        for inner in PUMMYEONG.findall(title):
-            for part in re.split(r"[,등]", inner):
-                part = WHITESPACE.sub(" ", part).strip()
-                if not part:
-                    continue
-                part_key = part.casefold()
-                if part_key in seen:
-                    continue
-                seen.add(part_key)
-                fallbacks.append(part)
-        groups.append((head, fallbacks))
-    return groups
 
 
 def redact_message(service_key: str, text: object) -> str:
