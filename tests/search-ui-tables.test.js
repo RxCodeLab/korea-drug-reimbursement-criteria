@@ -146,3 +146,12 @@ test('matrix copy gets both paths even when explicit links omit the merged row l
   assert.match(copy,/^R4C3 · 열 머리글: "치료약제" > "약제 A" · 행 머리글: "분류" > "원인 B" = 인정$/m);
   assert.match(copy,/^R4C4 · 열 머리글: "치료약제" > "약제 B" · 행 머리글: "분류" > "원인 B" = \(빈칸\)$/m);
 });
+
+test('a short first line of a long full-width first cell names the table', () => {
+  const {run}=page();
+  const output=run(`NoticeTables.format({title:'결핵 서식'},'별지 > ⑱ 치료 중 결핵으로 인한 폐절제술 시행여부 및 시행일자를 기재',NoticeTables.structure([
+      [['이해관계확인서\\n본인은 위 신청 건의 심의와 관련하여 다음 사항에 대한 이해관계가 없음을 확인합니다.',1,2,0]],
+      [['문항',1,1,0],['예 / 아니오',1,1,0]]
+    ],0))`);
+  assert.match(output,/^표: 이해관계확인서$/m);
+});

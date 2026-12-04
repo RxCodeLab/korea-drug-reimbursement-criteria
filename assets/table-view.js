@@ -315,6 +315,8 @@ const NoticeTables=(()=>{
       (!table.headerCount||table.headerCount>1)){
       const candidate=compact(first.text);
       if(candidate.length<=40||/^◆/.test(candidate))return shortLine(candidate.split(/\s+\[출처:/)[0]);
+      const heading=first.text.split('\n').map(compact).find(Boolean);
+      if(first.text.trim().includes('\n')&&heading&&heading.length<=20&&!/^[□☐※(\[]/.test(heading))return heading;
     }
     if(leaf!==identity.title&&leaf.length<=43&&!leaf.startsWith('※'))return leaf;
     if(table.form)return '입력 서식';
