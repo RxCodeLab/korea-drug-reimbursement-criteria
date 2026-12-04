@@ -7,7 +7,8 @@ import pytest
 from drug_criteria.ingest import drug as ingest
 from drug_criteria.parsing.criteria_annex import parse_annex_entries
 from drug_criteria.parsing.documents import ExtractedText, PositionedTable, extract_document
-from drug_criteria.parsing.shared_qa import attachment_records, load_records, plan_blocks
+from drug_criteria.parsing.shared_qa import attachment_records, plan_blocks
+from drug_criteria.storage.shared_qa import load_records
 from drug_criteria.parsing.tables import llm_view
 from drug_criteria.verify.tables import _verify_table_attachment
 

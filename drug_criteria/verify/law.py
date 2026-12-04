@@ -12,7 +12,8 @@ from drug_criteria.infra.common import has_credential_query, is_official_https_u
 from drug_criteria.contracts.criteria_constants import CRITERIA_SCHEMA_VERSION, RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from drug_criteria.storage.criteria_source import _fingerprint, select_renditions
 from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
-from drug_criteria.parsing.shared_qa import attachment_records, load_records, plan_blocks
+from drug_criteria.parsing.shared_qa import attachment_records, plan_blocks
+from drug_criteria.storage.shared_qa import load_records
 from drug_criteria.contracts.text_normalization import normalize_punctuation
 from drug_criteria.verify.outline import outline_checks
 from drug_criteria.verify.tables import _verify_table_attachment, table_errors, verify_attachment_cells, verify_line_cells
@@ -284,7 +285,7 @@ def validate_law(
 
 def _published_hira_rows(documents, data: Path, *, required: bool = False) -> tuple[list[dict], list[str]]:
     try:
-        from drug_criteria.sources.hira.drug_site import select_baselines
+        from drug_criteria.verify.hira_snapshot import select_baselines
 
         rows, _ = select_baselines(documents, data, required=required)
     except (ImportError, OSError, KeyError, TypeError, ValueError) as exc:

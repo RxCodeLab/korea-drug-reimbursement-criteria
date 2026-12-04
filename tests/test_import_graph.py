@@ -22,7 +22,6 @@ CLI_MODULES = {
 IMPLEMENTATION_ENTRIES = {
     "ingest.drug", "search.local", "site.build", "sources.law.drug", "storage.outline_export",
     "verify.runner",
-    "storage.mfds_db",
 }
 PURE_MODULES = {
     "contracts.criteria_constants", "contracts.text_normalization", "parsing.outline",
@@ -51,7 +50,7 @@ UNSAFE_NAMES = {
 }
 
 ALLOWED_IMPORTS = {
-    "cli.build_mfds_db": {"storage.mfds_db"},
+    "cli.build_mfds_db": {"contracts.mfds_paths", "storage.mfds_db"},
     "cli.build_site": {"site.build"},
     "cli.fetch_law": {"sources.law.drug"},
     "cli.fetch_mfds": {"infra.common", "sources.mfds.collector", "storage.mfds_state"},
@@ -74,6 +73,7 @@ ALLOWED_IMPORTS = {
     "ingest.drug": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.criteria_annex",
         "parsing.documents", "parsing.shared_qa", "sources.hira.drug_site", "storage.criteria_source",
+        "storage.shared_qa",
     },
     "l1.drug_evidence": {"contracts.text_normalization", "parsing.hira_drug"},
     "parsing.annex_boundaries": {
@@ -89,7 +89,7 @@ ALLOWED_IMPORTS = {
     "parsing.hira_drug": {"contracts.text_normalization"},
     "parsing.mfds_text": {"contracts.criteria_constants"},
     "parsing.outline": {"parsing.tables"},
-    "parsing.shared_qa": {"contracts.text_normalization", "infra.common", "parsing.outline", "parsing.tables"},
+    "parsing.shared_qa": {"contracts.text_normalization", "parsing.outline", "parsing.tables"},
     "parsing.table_grid": {"contracts.table_records"},
     "parsing.table_ownership": {
         "contracts.criteria_constants", "contracts.text_normalization", "parsing.table_grid",
@@ -128,10 +128,11 @@ ALLOWED_IMPORTS = {
     "storage.class_names": {"infra.common"},
     "storage.criteria_source": {"infra.common"},
     "storage.hira_snapshot": {"infra.common"},
-    "storage.mfds": {"infra.common"},
-    "storage.mfds_db": {"contracts.criteria_constants", "storage.mfds", "verify.mfds"},
+    "storage.mfds": {"contracts.criteria_constants", "contracts.mfds_paths", "infra.clock", "infra.common"},
+    "storage.mfds_db": {"contracts.criteria_constants", "storage.mfds"},
     "storage.mfds_state": {"infra.common"},
     "storage.outline_export": {"infra.common", "parsing.outline", "parsing.tables"},
+    "storage.shared_qa": {"infra.common"},
     "storage.table_text": {"contracts.table_records"},
     "verify.db": {"contracts.criteria_constants"},
     "verify.hira_snapshot": {
@@ -140,10 +141,10 @@ ALLOWED_IMPORTS = {
     },
     "verify.law": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.documents",
-        "parsing.shared_qa", "sources.hira.drug_site", "storage.class_names", "storage.criteria_source",
-        "verify.outline", "verify.tables",
+        "parsing.shared_qa", "storage.class_names", "storage.criteria_source", "storage.shared_qa",
+        "verify.hira_snapshot", "verify.outline", "verify.tables",
     },
-    "verify.mfds": {"contracts.criteria_constants", "infra.common", "storage.mfds"},
+    "verify.mfds": {"storage.mfds"},
     "verify.outline": {"parsing.outline"},
     "verify.runner": {
         "infra.common", "parsing.documents", "parsing.outline", "storage.criteria_source", "storage.mfds",
@@ -169,8 +170,6 @@ LAYER_IMPORTS = {
     "site": {"contracts", "storage"},
 }
 DEFERRED_CROSS_LAYER_IMPORTS = {
-    ("storage.mfds_db", "verify.mfds"),
-    ("parsing.shared_qa", "infra.common"),
     ("search.indexes", "infra.common"),
     ("search.indexes", "parsing.tables"),
     ("search.indexes", "site.data"),

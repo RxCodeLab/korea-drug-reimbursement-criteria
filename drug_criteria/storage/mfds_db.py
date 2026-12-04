@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import argparse
 import os
 import sqlite3
 import tempfile
 from pathlib import Path
 
 from drug_criteria.contracts.criteria_constants import EE, UD
-from drug_criteria.storage.mfds import CAUTIONS_PATH, ITEMS_DIR, now_utc
-from drug_criteria.verify.mfds import MFDS_PRODUCT_COLUMNS, read_mfds_cautions, read_mfds_item
+from drug_criteria.storage.mfds import CAUTIONS_PATH, ITEMS_DIR, now_utc, MFDS_PRODUCT_COLUMNS, read_mfds_cautions, read_mfds_item
+
 
 SCHEMA = """
 CREATE TABLE products(
@@ -77,20 +76,3 @@ def build(output: Path, items_dir: Path = ITEMS_DIR, cautions_path: Path = CAUTI
     finally:
         temporary.unlink(missing_ok=True)
     return counts
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="식약처 허가 품목 SQLite(mfds.db) 생성")
-    parser.add_argument("--output", type=Path, default=Path("mfds.db"))
-    parser.add_argument("--data-dir", type=Path, default=ITEMS_DIR.parents[1], help="식약처 입력 자료 디렉터리")
-    args = parser.parse_args()
-    try:
-        counts = build(args.output, args.data_dir / "mfds" / "items",
-                       args.data_dir / "cautions" / "cautions.jsonl")
-    except (OSError, ValueError, sqlite3.Error) as exc:
-        parser.exit(1, f"식약처 SQLite 생성 실패: {exc}\n")
-    print("mfds.db: " + ", ".join(f"{table} {count:,}" for table, count in counts.items()))
-
-
-if __name__ == "__main__":
-    main()

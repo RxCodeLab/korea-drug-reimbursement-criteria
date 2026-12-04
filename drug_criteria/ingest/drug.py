@@ -19,7 +19,8 @@ from drug_criteria.contracts.criteria_constants import CRITERIA_SCHEMA_VERSION a
 from drug_criteria.contracts.criteria_constants import FTS_TABLE_SQL, RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from drug_criteria.storage.criteria_source import NORMALIZED, _attachment_path, _canonical, _fingerprint, select_renditions
 from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
-from drug_criteria.parsing.shared_qa import attachment_records, load_records
+from drug_criteria.parsing.shared_qa import attachment_records
+from drug_criteria.storage.shared_qa import load_records
 from drug_criteria.contracts.text_normalization import normalize_punctuation
 
 _REQUIRED_ROLES = {"annex", "notice"}
