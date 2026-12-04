@@ -216,7 +216,9 @@ def _nested_anchor(item: dict) -> int | None:
     return None
 
 
-def _nested_cell_lines(text: str, nested: list[dict], *, legacy_labels: bool = False) -> list[str]:
+def _nested_cell_lines(
+    text: str, nested: list[dict], *, legacy_labels: bool = False, cell_lines: list[bool] | None = None,
+) -> list[str]:
     paragraphs = text.split("\n")
     anchored: dict[int, list[str]] = {}
     pending: list[str] = []
@@ -227,24 +229,30 @@ def _nested_cell_lines(text: str, nested: list[dict], *, legacy_labels: bool = F
             anchored.setdefault(anchor, []).append(rendered)
         else:
             pending.append(rendered)
+    pieces = []
     if anchored:
-        pieces: list[str] = []
         for index, paragraph in enumerate(paragraphs):
-            tables = anchored.get(index)
-            if tables is None:
-                pieces.append(paragraph)
-                continue
-            if paragraph.strip():
-                pieces.append(paragraph)
-            pieces.extend(tables)
-        body = "\n".join(pieces).strip()
+            tables = anchored.get(index, ())
+            if not tables or paragraph.strip():
+                pieces.append((paragraph, True))
+            pieces.extend((table, False) for table in tables)
     else:
-        body = text.strip()
-    return [line for line in [body, *pending] if line]
+        pieces.append((text, True))
+    raw_body = "\n".join(piece for piece, _ in pieces)
+    body = raw_body.strip()
+    segments = [line for line in [body, *pending] if line]
+    if cell_lines is not None:
+        if body:
+            first = raw_body[:len(raw_body) - len(raw_body.lstrip())].count("\n")
+            flags = [origin for piece, origin in pieces for _ in range(piece.count("\n") + 1)]
+            cell_lines.extend(flags[first:first + body.count("\n") + 1])
+        cell_lines.extend(False for item in pending if item for _ in range(item.count("\n") + 1))
+    return segments
 
 
 def _table_lines(
     table: object, *, legacy_labels: bool = False, criterion_rows: list[tuple[int, int, int]] | None = None,
+    line_cells: list[tuple[int, int] | None] | None = None,
 ) -> list[str]:
     if not isinstance(table, dict):
         raise TableStructureError("rhwp JSON 표 항목이 잘못되었습니다")
@@ -280,7 +288,7 @@ def _table_lines(
 
     lines: list[str] = []
     position = 0
-    for _, row_cells in sorted(grouped.items()):
+    for row, row_cells in sorted(grouped.items()):
         if all(is_header for _, is_header, _, _, _ in row_cells):
             continue
         start = position
@@ -291,8 +299,11 @@ def _table_lines(
             if text.strip() or nested:
                 if column == 1 and cols == 2:
                     body_start = position
-                segments = _nested_cell_lines(text, nested, legacy_labels=legacy_labels)
+                flags = [] if line_cells is not None else None
+                segments = _nested_cell_lines(text, nested, legacy_labels=legacy_labels, cell_lines=flags)
                 lines.extend(segments)
+                if line_cells is not None:
+                    line_cells.extend((row, column) if flag else None for flag in flags)
                 position += sum(segment.count("\n") + 1 for segment in segments)
         if criterion_rows is not None and body_start is not None and start < body_start < position:
             criterion_rows.append((start, body_start, position))

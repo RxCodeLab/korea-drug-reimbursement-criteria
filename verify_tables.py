@@ -141,6 +141,58 @@ def revision_matrix_errors(documents: Iterable[dict]) -> list[str]:
     return errors
 
 
+def verify_line_cells(record: dict, entries: list[dict]) -> None:
+    ordinal = record["ordinal"]
+    error = f"정규화 본문의 표·셀 위치가 올바르지 않습니다: 첨부 {ordinal}"
+    catalog = record.get("cell_tables")
+    if catalog is None and "cell_tables" not in record and not any("line_cells" in entry for entry in entries):
+        return
+    if record["format"] == "pdf" or not isinstance(catalog, list):
+        raise ValueError(error)
+    known = {}
+    cell_count = 0
+    for table in catalog:
+        if not isinstance(table, list) or len(table) != 2:
+            raise ValueError(error)
+        path, coordinates = table
+        if (not isinstance(path, list) or not path or any(type(index) is not int or index < 0 for index in path)
+                or len(path) % 3 != 1 or not isinstance(coordinates, list)):
+            raise ValueError(error)
+        identity = tuple(path)
+        if identity in known or (len(path) > 1 and tuple(path[-3:-1]) not in known.get(identity[:-3], ())):
+            raise ValueError(error)
+        cells = set()
+        for cell in coordinates:
+            if (not isinstance(cell, list) or len(cell) != 2
+                    or any(type(index) is not int or index < 0 for index in cell) or tuple(cell) in cells):
+                raise ValueError(error)
+            cells.add(tuple(cell))
+        known[identity] = cells
+        cell_count += len(cells)
+    for entry in entries:
+        body = entry["body"]
+        cells = entry.get("line_cells")
+        if (not isinstance(cells, list) or len(cells) != (body.count("\n") + 1 if body else 0)
+                or any(cell is not None and (type(cell) is not int or cell >= cell_count) for cell in cells)):
+            raise ValueError(f"{error}, {entry['title']}")
+
+
+def verify_attachment_cells(version_dir: Path, attachment: dict, record: dict, entries: list[dict], *, extract) -> None:
+    ordinal = attachment["ordinal"]
+    try:
+        extracted = extract(version_dir / attachment["stored_name"], attachment["format"], annex=False)
+    except RhwpVersionError:
+        raise
+    except ExtractionError as exc:
+        raise ValueError(f"원본 첨부의 표·셀 위치를 다시 읽지 못했습니다: 첨부 {ordinal} ({exc})") from exc
+    positions = getattr(extracted, "line_cells", None)
+    if positions is None and "cell_tables" not in record:
+        return
+    if (len(entries) != 1 or entries[0].get("line_cells") != positions
+            or record.get("cell_tables") != getattr(extracted, "cell_tables", None)):
+        raise ValueError(f"원본 첨부의 표·셀 위치가 정규화 자료와 다릅니다: 첨부 {ordinal}")
+
+
 def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, entries: list[dict], *, extract=extract_document) -> None:
     ordinal = attachment["ordinal"]
     expected = {}
@@ -156,5 +208,6 @@ def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, 
         raise
     except ExtractionError as exc:
         raise ValueError(f"별지 원본 첨부를 다시 파싱하지 못했습니다: 첨부 {ordinal} ({exc})") from exc
-    if entries != expected_entries or record.get("unattached_tables", []) != expected.get("unattached_tables", []):
+    if (entries != expected_entries or record.get("unattached_tables", []) != expected.get("unattached_tables", [])
+            or record.get("cell_tables") != expected.get("cell_tables")):
         raise ValueError(mismatch)

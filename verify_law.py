@@ -14,7 +14,7 @@ from criteria_source import _fingerprint, select_renditions
 from documents import PARSER_VERSION, extract_document
 from text_normalization import normalize_punctuation
 from verify_outline import outline_checks
-from verify_tables import _verify_table_attachment, table_errors
+from verify_tables import _verify_table_attachment, table_errors, verify_attachment_cells, verify_line_cells
 
 
 MAX_TITLE_CHARS = 200
@@ -180,6 +180,12 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path, *, ext
         elif (record.get("table_count", 0) or record.get("unattached_tables")
               or any(entry.get("tables") or "source_body" in entry for entry in entries)):
             raise ValueError(f"선택된 별지 외 첨부에 정규화된 표 항목이 있습니다: 첨부 {ordinal}")
+        elif record["parser_status"] == "complete":
+            if attachment["format"] != "pdf":
+                verify_attachment_cells(version_dir, attachment, record, entries, extract=extract)
+        elif "cell_tables" in record:
+            raise ValueError(f"파싱이 완료되지 않은 첨부에 표·셀 위치가 있습니다: 첨부 {ordinal}")
+        verify_line_cells(record, entries)
 
 
 def validate_law(
@@ -226,10 +232,6 @@ def validate_law(
             document = json.loads(path.read_text(encoding="utf-8"))
             validate_notice_dates(document["version"])
             sequence = document["version"]["행정규칙일련번호"]
-            tree_errors, tree_warnings = check_outline(document, infos=outline_infos)
-            errors.extend(f"{path}: {error}" for error in tree_errors)
-            if outline_warnings is not None:
-                outline_warnings.extend(tree_warnings)
             if sequence in normalized:
                 raise ValueError(f"정규화 일련번호가 중복되었습니다: {sequence}")
             if document.get("complete") is not True or sequence not in metas:
@@ -238,6 +240,10 @@ def validate_law(
                 raise ValueError("정규화 문서의 고시 정보가 원본 매니페스트와 다릅니다")
             _validate_normalized_links(document)
             _normalized_provenance(document, metas[sequence], source_dirs[sequence], extract=extract)
+            tree_errors, tree_warnings = check_outline(document, infos=outline_infos)
+            errors.extend(f"{path}: {error}" for error in tree_errors)
+            if outline_warnings is not None:
+                outline_warnings.extend(tree_warnings)
             errors.extend(table_errors(document))
             boundary_errors = entry_boundary_errors(document)
             if boundary_errors:

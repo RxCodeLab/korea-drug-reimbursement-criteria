@@ -6,9 +6,9 @@ from collections import Counter, defaultdict
 from typing import Iterator
 
 from criteria_constants import RE_ANNEX_START, RE_PUMMYEONG, norm_title
-from documents import ExtractedText, ExtractionError
+from documents import ExtractionError, align_line_cells
 from outline import heading_path
-from tables import entry_views, matrix_tables, replace_flat_matrix
+from tables import entry_views, matrix_tables, replace_flat_matrix, view_ranges
 from text_normalization import normalize_punctuation
 
 
@@ -179,7 +179,7 @@ def split_annex(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Criteria blocks, and the other annex sections that follow a '[별지 N]' marker (title, body)."""
     lines = normalize_punctuation(text).split("\n")
-    keep_wrap_spacing = keep_wrap_spacing and not isinstance(text, ExtractedText)
+    keep_wrap_spacing = keep_wrap_spacing and getattr(text, "keep_wrap_spacing", True)
     row_spans = getattr(text, "criterion_rows", ())
     title_positions = {start for start, _, _ in row_spans}
     body_positions = {line for _, start, end in row_spans for line in range(start, end)}
@@ -585,6 +585,28 @@ def _restore_title_tail(
     return title, body
 
 
+def _rendered_line_cells(entry, cells):
+    if "source_body" not in entry:
+        return cells
+    source = entry["source_body"]
+    origins = [cell for line, cell in zip(source.split("\n"), cells) for _ in range(len(line) + 1)]
+    rendered = []
+    offset = 0
+    for table in view_ranges(entry["tables"]):
+        view = table["view"]
+        rendered.extend(origins[offset:view["source_start"]])
+        rendered.extend([-1] * (view["end"] - view["start"]))
+        offset = view["source_end"]
+    rendered.extend(origins[offset:])
+    positions = []
+    offset = 0
+    for line in entry["body"].split("\n"):
+        matches = set(rendered[offset:offset + max(len(line), 1)])
+        positions.append(next(iter(matches)) if len(matches) == 1 else -1)
+        offset += len(line) + 1
+    return positions
+
+
 def parse_annex_entries(text: str, attachment: dict, record: dict) -> list[dict]:
     entries = []
     parsed, sections = split_annex(text, include_matching_title=True)
@@ -614,6 +636,22 @@ def parse_annex_entries(text: str, attachment: dict, record: dict) -> list[dict]
             entry["body"], entry["tables"] = entry_views(source_body, entry["title"], tables, heading_path)
             if entry["body"] != source_body:
                 entry["source_body"] = source_body
+    if getattr(text, "line_cells", None) is not None:
+        record["cell_tables"] = text.cell_tables
+        blocks = [*parsed, *sections]
+        sources = [entry.get("source_body", entry["body"]) for entry in blocks]
+        body = "\n".join(sources)
+        positioned = list(zip(text.split("\n"), text.line_cells))
+        projected = align_line_cells(positioned, body)
+        if text.page_line_cells is not None:
+            pages = list(zip(text.page_text.split("\n"), text.page_line_cells))
+            page_projection = align_line_cells(pages, body)
+            projected = [page if page != -1 else original for page, original in zip(page_projection, projected)]
+        start = 0
+        for entry, source in zip(blocks, sources):
+            end = start + source.count("\n") + 1
+            entry["line_cells"] = _rendered_line_cells(entry, projected[start:end]) if source else []
+            start = end
     row_counts: Counter[tuple[str, str]] = Counter()
     for block in parsed:
         key = norm_title(block["class_no"], block["title"])
@@ -629,5 +667,5 @@ def parse_annex_entries(text: str, attachment: dict, record: dict) -> list[dict]
                         "title": section["title"], "body": section["body"],
                         "attachment_ordinal": attachment["ordinal"], "attachment_sha256": attachment["sha256"],
                         "block_identity": f"__annex__{attachment['sha256']}__{number}",
-                        **({key: section[key] for key in ("tables", "source_body") if key in section})})
+                        **({key: section[key] for key in ("tables", "source_body", "line_cells") if key in section})})
     return entries

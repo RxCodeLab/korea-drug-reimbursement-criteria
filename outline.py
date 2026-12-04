@@ -141,7 +141,7 @@ def _starts_nested_numbering(lines, markers, indents, index, stack, table_bounda
     return False
 
 
-def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_role=None):
+def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_role=None, line_cells=None):
     metadata = {} if front_matter is None else dict(front_matter)
     identity = metadata.get("block_identity", "") if entry_id is None else entry_id
     tree = {"id": identity, "front_matter": metadata, "children": [], "warnings": []}
@@ -160,7 +160,24 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
                   if (view := table["view"])["start"] in line_numbers and view["end"] in line_numbers}
     table_boundaries = {*structured, *(end for end, _ in structured.values()),
                         *(index for index, line in enumerate(stripped) if line == "[표]")}
-    allow_nesting = attachment_role == "annex"
+    scopes = scope_starts = None
+    if line_cells is not None:
+        positions = list(line_cells)
+        boundaries = set(table_boundaries)
+        for start, (end, _) in structured.items():
+            if 0 < start < end < len(positions):
+                outer = positions[start - 1]
+                if outer is not None and outer >= 0 and outer == positions[end]:
+                    positions[start:end] = [outer] * (end - start)
+                    boundaries.difference_update((start, end))
+        scopes = []
+        for index, cell in enumerate(positions):
+            if index == 0 or cell == -1 or cell != positions[index - 1] or index in boundaries:
+                scope = index
+            scopes.append(scope)
+        scope_starts = {index for index, scope in enumerate(scopes) if index == scope}
+        table_boundaries.update(scope_starts)
+    allow_nesting = line_cells is not None or attachment_role == "annex"
     form_fields = _form_fields(markers, indents, table_boundaries) if allow_nesting else {}
     stack = []
     sibling_counts = {}
@@ -175,6 +192,9 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
         line = stripped[start]
         marker, rank, number = markers[start] or ("", None, None)
         indent = indents[start]
+        if scope_starts is not None and start in scope_starts:
+            stack.clear()
+            special = None
         if start in form_fields:
             rank = FORM_FIELD_RANK
         if rank is not None:
@@ -229,7 +249,7 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
         parent["children"].append(node)
 
         if rank is not None:
-            key = form_fields.get(start, parent_id), rank
+            key = form_fields.get(start, parent_id), rank, None if scopes is None else scopes[start]
             if key in last_numbers:
                 previous_number, previous_marker, previous_line, previous_range = last_numbers[key]
                 if number > previous_number + 1:
@@ -309,4 +329,4 @@ def entry_trees(document):
             "attachment_sha256": entry["attachment_sha256"],
         }
         yield entry, parse(entry["body"], entry.get("tables"), front_matter=metadata,
-                           entry_id=entry_id, attachment_role=roles.get(ordinal))
+                           entry_id=entry_id, attachment_role=roles.get(ordinal), line_cells=entry.get("line_cells"))

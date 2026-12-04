@@ -105,9 +105,12 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
             else:
                 identity = f"__{attachment['role']}__{attachment['sha256']}"
                 entries.append({"action": attachment["role"], "class_no": "", "class_header": "",
-                                "title": attachment["original_name"], "body": text,
+                                "title": attachment["original_name"], "body": str(text),
                                 "attachment_ordinal": attachment["ordinal"], "attachment_sha256": attachment["sha256"],
                                 "block_identity": identity})
+                if getattr(text, "line_cells", None) is not None:
+                    record["cell_tables"] = text.cell_tables
+                    entries[-1]["line_cells"] = text.line_cells
         except RhwpVersionError:
             raise
         except (ExtractionError, RuntimeError) as exc:

@@ -1315,7 +1315,33 @@ def test_hwp_page_fallback_recovers_product_space_from_source_paragraph(
     assert item["title"] == "A 주사제 (품명: 트렘피어프리 필드시린지주)"
 
 
-def test_pdf_page_fallback_keeps_uncertain_product_boundary() -> None:
-    pdf_text = documents.ExtractedText("[142] A 주사제 (품명: 심퍼니프리필드시\n린지주)\n1. 보기", [])
-    (item,) = ingest.split_blocks(pdf_text)
-    assert item["title"] == "A 주사제 (품명: 심퍼니프리필드시 린지주)"
+def test_hwpx_cell_catalog_and_alignment_follow_nested_grid(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    path = tmp_path / "source.hwpx"
+    inner = _table([(False, "①∼⑥ (생략)"), (False, "(생략)")], [(False, "⑦ 다음"), (False, "2.0")])
+    inner.update(index=0)
+    table = _table([(False, "제목"), (False, "개정안")])
+    table.update(index=4, section=0, paragraph=1, control=0)
+    table["cells"][1]["nested"] = [inner]
+
+    def cell(row, col, value):
+        return f'<tc><cellAddr rowAddr="{row}" colAddr="{col}"/><subList><p><run>{value}</run></p></subList></tc>'
+
+    nested = "<tbl>" + "".join(
+        "<tr>" + "".join(cell(row, item["col"], f'<t>{item["text"]}</t>')
+                        for item in inner["cells"] if item["row"] == row) + "</tr>"
+        for row in range(2)
+    ) + "</tbl>"
+    xml = "<section><p><run><t>첨부 본문</t></run></p><p><run><tbl><tr>"
+    xml += cell(0, 0, "<t>제목</t>") + cell(0, 1, "<t>개정안</t>" + nested)
+    xml += "</tr></tbl></run></p></section>"
+    with ZipFile(path, "w") as output:
+        output.writestr("Contents/section0.xml", xml)
+    body = "첨부 본문\n제목\n개정안\n①∼⑥ (생략)\n(생략)\n⑦ 다음\n2.0"
+    monkeypatch.setattr(documents, "_extract_text_payload", lambda _: body)
+    monkeypatch.setattr(documents, "_rhwp_json", lambda *_: {"tableCount": 1, "tables": [table]})
+    result = documents.extract_document(path, "hwpx", annex=False)
+    assert result == body
+    assert result.cell_tables == [[[4], [[0, 0], [0, 1]]], [[4, 0, 1, 0], [[0, 0], [0, 1], [1, 0], [1, 1]]]]
+    assert result.line_cells == [None, 0, 1, 2, 3, 4, 5]

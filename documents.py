@@ -7,7 +7,11 @@ import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from bisect import bisect_left
+from collections import defaultdict
 from dataclasses import dataclass
+from difflib import SequenceMatcher
+from itertools import count, groupby
 from functools import lru_cache
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
@@ -21,11 +25,13 @@ from tables import (
 )
 from text_normalization import normalize_punctuation
 
-PARSER_VERSION = "documents-26-inline-table-views-rhwp-0.8.4"
+PARSER_VERSION = "documents-28-cell-positions-rhwp-0.8.4"
 RHWP_VERSION = "0.8.4"
 _MAX_RHWP_OUTPUT = 128 * 1024 * 1024
 _MAX_STDERR = 8 * 1024
 _HEADER = re.compile(r"^\[(?:\d{3}|일반원칙)\](?:\s+\S.*)?$")
+_PAGE_NUMBER = re.compile(r"^\s*-\s*\d+\s*-\s*$")
+_CIRCLED_NUMBERS = {0xF02B1 + index: 0x2460 + index for index in range(20)}
 _ACTION = re.compile(r"\[\s*(신\s*설|변\s*경|삭\s*제)\s*\]")
 def _is_class_header(line: str) -> bool:
     return _HEADER.fullmatch(normalize_punctuation(line.strip())) is not None
@@ -142,17 +148,186 @@ class ExtractedText(str):
     def __new__(
         cls, text: str, tables: list[PositionedTable], page_text: str = "",
         *, criterion_rows: tuple[tuple[int, int, int], ...] = (), source_paragraphs: str = "",
+        keep_wrap_spacing: bool = False,
     ) -> ExtractedText:
         output = super().__new__(cls, normalize_punctuation(text))
         output.tables = tables
         output.page_text = page_text
         output.criterion_rows = criterion_rows
         output.source_paragraphs = normalize_punctuation(source_paragraphs)
+        output.keep_wrap_spacing = keep_wrap_spacing
+        output.cell_tables = []
+        output.line_cells = None
+        output.page_line_cells = None
         return output
 
 
-def _paragraph_events(path: Path) -> list[tuple[tuple[int, int, int] | None, str]]:
-    events = []
+def _compact_lines(text: str) -> list[str]:
+    return ["".join(line.split()) for line in normalize_punctuation(text).translate(_CIRCLED_NUMBERS).split("\n")]
+
+
+def _matching_spans(source: str, target: str):
+    if source == target:
+        yield 0, 0, len(source)
+        return
+    width = 16
+    source_keys = {}
+    for index in range(0, len(source) - width + 1, width):
+        key = source[index:index + width]
+        source_keys[key] = index if key not in source_keys else None
+    target_keys = {}
+    for index in range(len(target) - width + 1):
+        key = target[index:index + width]
+        if source_keys.get(key) is not None:
+            target_keys[key] = index if key not in target_keys else None
+
+    anchors = sorted((source_keys[key], index) for key, index in target_keys.items() if index is not None)
+    tails = []
+    chain = []
+    for left, right in anchors:
+        slot = bisect_left(tails, right - width + 1)
+        previous = chain[slot - 1] if slot else None
+        if slot == len(tails):
+            tails.append(right)
+            chain.append((left, right, previous))
+        elif right < tails[slot]:
+            tails[slot] = right
+            chain[slot] = left, right, previous
+
+    ordered = []
+    link = chain[-1] if chain else None
+    while link is not None:
+        left, right, link = link
+        ordered.append((left, right))
+    a = b = 0
+    for left, right in [*reversed(ordered), (len(source), len(target))]:
+        if left - a <= 1024 and right - b <= 1024:
+            for match in SequenceMatcher(None, source[a:left], target[b:right], autojunk=False).get_matching_blocks():
+                if match.size:
+                    yield a + match.a, b + match.b, match.size
+        elif source[a:left] == target[b:right]:
+            yield a, b, left - a
+        if left < len(source):
+            yield left, right, width
+        a, b = left + width, right + width
+
+
+def _line_candidates(source, origins, target, start, end, anchors):
+    width = min(12, end - start)
+    if not width:
+        return set()
+    seed = target[start:start + width]
+    if seed not in anchors:
+        anchors[seed] = []
+        if width < 12:
+            location = source.find(seed)
+            while location != -1:
+                anchors[seed].append(location)
+                location = source.find(seed, location + 1)
+    locations = anchors[seed]
+    length = end - start
+    scores = {}
+    for left in locations:
+        right = left + length
+        if source[left:right] != target[start:end]:
+            continue
+        cell = origins[left]
+        if any(origin != cell for origin in origins[left:right]):
+            continue
+        before = after = 0
+        while (before < min(left, start, 384)
+               and source[left - before - 1] == target[start - before - 1]):
+            before += 1
+        while (after < min(len(source) - right, len(target) - end, 384)
+               and source[right + after] == target[end + after]):
+            after += 1
+        scores[cell] = max(scores.get(cell, 0), length + before + after)
+    best = max(scores.values(), default=0)
+    return {cell for cell, score in scores.items() if score == best and (best >= 12 or len(scores) == 1)}
+
+
+def align_line_cells(source, target: str) -> list[int | None]:
+    source_parts = []
+    origins = []
+    for text, cell in source:
+        compact = "".join(_compact_lines(text))
+        source_parts.append(compact)
+        origins.extend([cell] * len(compact))
+    original = "".join(source_parts)
+    target_lines = _compact_lines(target) if target else []
+    target_lines = ["" if _PAGE_NUMBER.fullmatch(line) else line for line in target_lines]
+    body = "".join(target_lines)
+    mapped = [-1] * len(body)
+    for left, right, length in _matching_spans(original, body):
+        mapped[right:right + length] = origins[left:left + length]
+
+    anchors = defaultdict(list)
+    for index in range(len(original) - 11):
+        anchors[original[index:index + 12]].append(index)
+    position = 0
+    options = []
+    for line in target_lines:
+        end = position + len(line)
+        matches = set(mapped[position:end])
+        if line:
+            candidates = _line_candidates(original, origins, body, position, end, anchors)
+            if len(candidates) == 1 or (candidates and not matches <= candidates):
+                matches = candidates
+        options.append(matches)
+        position = end
+
+    result = [next(iter(cells)) if len(cells) == 1 else -1 for cells in options]
+    known = defaultdict(list)
+    for index, cell in enumerate(result):
+        if cell != -1:
+            known[cell].append(index)
+    for index, choices in enumerate(options):
+        if result[index] != -1 or len(choices) < 2:
+            continue
+        distances = {}
+        for cell in choices - {-1}:
+            indices = known[cell]
+            following = bisect_left(indices, index)
+            distances[cell] = min((abs(index - at) for at in indices[max(0, following - 1):following + 1]),
+                                  default=129)
+        nearby = [cell for cell, distance in distances.items() if distance <= 128]
+        if len(nearby) == 1:
+            result[index] = nearby[0]
+    for unresolved, run in groupby(range(len(result)), key=lambda index: result[index] == -1):
+        if not unresolved:
+            continue
+        first, *rest = run
+        last = rest[-1] if rest else first
+        previous = result[first - 1] if first else -1
+        following = result[last + 1] if last + 1 < len(result) else -1
+        for index in range(first, last + 1):
+            neighbors = ({previous, following} & options[index]) - {-1}
+            if len(neighbors) == 1:
+                result[index] = next(iter(neighbors))
+            elif not target_lines[index] and previous == following:
+                result[index] = previous
+    return result
+
+
+def _cell_catalog(tables):
+    catalog = []
+    cells = {}
+
+    def visit(table, path):
+        coordinates = [[cell["row"], cell["col"]] for cell in table["cells"]]
+        catalog.append([path, coordinates])
+        for row, col in coordinates:
+            cells[(*path, row, col)] = len(cells)
+        for cell, (row, col) in zip(table["cells"], coordinates):
+            for child in cell.get("nested", []):
+                visit(child, [*path, row, col, child["index"]])
+
+    for table in tables:
+        visit(table, [table["index"]])
+    return catalog, cells
+
+
+def _section_roots(path):
     with ZipFile(path) as archive:
         sections = sorted(
             (int(match[1]), name) for name in archive.namelist()
@@ -161,30 +336,84 @@ def _paragraph_events(path: Path) -> list[tuple[tuple[int, int, int] | None, str
         if not sections:
             raise ExtractionError("HWPX 본문 구역을 찾지 못했습니다")
         for section, name in sections:
-            root = ET.fromstring(archive.read(name))
-            for paragraph, element in enumerate(root.findall("./{*}p")):
-                parts = []
-                tables = []
-                for run in element.findall("./{*}run"):
-                    for child in run:
-                        tag = child.tag.rsplit("}", 1)[-1]
-                        if tag == "t":
-                            parts.append(child.text or "")
-                            for inline in child:
-                                parts.append({"lineBreak": "\n", "tab": "\t", "nbSpace": " "}.get(
-                                    inline.tag.rsplit("}", 1)[-1], ""
-                                ))
-                                parts.append(inline.tail or "")
-                        elif tag == "tbl":
-                            tables.append(((section, paragraph, len(tables)), ""))
-                events.append((None, "".join(parts)))
-                events.extend(tables)
+            yield section, ET.fromstring(archive.read(name))
+
+
+def _inline_text(element):
+    return (element.text or "") + "".join(
+        {"lineBreak": "\n", "tab": "\t", "nbSpace": " "}.get(inline.tag.rsplit("}", 1)[-1], "")
+        + (inline.tail or "") for inline in element
+    )
+
+
+def _source_cell_text(path, tables, cells):
+    by_position = _tables_at_positions(tables)
+    blocks = count(-2, -1)
+
+    def shape_text(element, origin):
+        for paragraph in element.findall(".//{*}drawText/{*}subList/{*}p"):
+            for child in paragraph.findall("./{*}run/{*}t"):
+                yield _inline_text(child), origin
+
+    def read_table(element, table, path):
+        grid = {(cell["row"], cell["col"]): cell for cell in table["cells"]}
+        for row in element.findall("./{*}tr"):
+            for cell in row.findall("./{*}tc"):
+                address = cell.find("./{*}cellAddr")
+                if address is None:
+                    continue
+                coordinates = int(address.attrib["rowAddr"]), int(address.attrib["colAddr"])
+                source_cell = grid.get(coordinates, {})
+                nested = iter(source_cell.get("nested", []))
+                origin = cells.get((*path, *coordinates), -1)
+                for paragraph in cell.findall("./{*}subList/{*}p"):
+                    for child in paragraph.findall("./{*}run/*"):
+                        name = child.tag.rsplit("}", 1)[-1]
+                        if name == "t":
+                            yield _inline_text(child), origin
+                        elif name == "tbl":
+                            inner = next(nested, None)
+                            if inner is not None:
+                                yield from read_table(child, inner, [*path, *coordinates, inner["index"]])
+                        else:
+                            yield from shape_text(child, origin)
+
+    for section, root in _section_roots(path):
+        for paragraph, element in enumerate(root.findall("./{*}p")):
+            ordinal = 0
+            for child in element.findall("./{*}run/*"):
+                name = child.tag.rsplit("}", 1)[-1]
+                if name == "t":
+                    yield _inline_text(child), None
+                elif name == "tbl":
+                    table = by_position.get((section, paragraph, ordinal))
+                    ordinal += 1
+                    if table is not None:
+                        yield from read_table(child, table, [table["index"]])
+                elif child.find(".//{*}drawText") is not None:
+                    yield from shape_text(child, next(blocks))
+
+
+def _paragraph_events(path: Path) -> list[tuple[tuple[int, int, int] | None, str]]:
+    events = []
+    for section, root in _section_roots(path):
+        for paragraph, element in enumerate(root.findall("./{*}p")):
+            parts = []
+            tables = []
+            for child in element.findall("./{*}run/*"):
+                tag = child.tag.rsplit("}", 1)[-1]
+                if tag == "t":
+                    parts.append(_inline_text(child))
+                elif tag == "tbl":
+                    tables.append(((section, paragraph, len(tables)), ""))
+            events.append((None, "".join(parts)))
+            events.extend(tables)
     return events
 
 
-def _document_events(path: Path) -> list[tuple[tuple[int, int, int] | None, str]]:
+def _document_events(path: Path, read=_paragraph_events):
     if path.suffix.lower() == ".hwpx":
-        return _paragraph_events(path)
+        return read(path)
     with tempfile.TemporaryDirectory() as directory:
         converted = Path(directory) / "source.hwpx"
         executable = _rhwp_executable()
@@ -193,7 +422,7 @@ def _document_events(path: Path) -> list[tuple[tuple[int, int, int] | None, str]
                            check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
         except (OSError, subprocess.SubprocessError) as exc:
             raise ExtractionError(f"HWP 본문 문단 변환 실패: {path.name}") from exc
-        return _paragraph_events(converted)
+        return read(converted)
 
 
 def _table_position(table: dict) -> tuple[int, int, int]:
@@ -213,10 +442,12 @@ def _tables_at_positions(tables: list[dict]) -> dict[tuple[int, int, int], dict]
 
 
 def _reconstruct_tables(
-    tables: list[dict], events: list[tuple[tuple[int, int, int] | None, str]], *, preserve_prose: bool = False
+    tables: list[dict], events: list[tuple[tuple[int, int, int] | None, str]], *, preserve_prose: bool = False,
+    cells=None,
 ) -> ExtractedText:
     by_position = _tables_at_positions(tables)
     lines = []
+    positions = []
     placements = []
     deferred = []
     criterion_rows = []
@@ -226,6 +457,7 @@ def _reconstruct_tables(
             stripped = normalize_punctuation(text.strip())
             if stripped and (preserve_prose or _is_class_header(stripped) or _ACTION.search(stripped)):
                 lines.extend(stripped.split("\n"))
+                positions.extend([None] * (stripped.count("\n") + 1))
             continue
         source = by_position.pop(position, None)
         if source is None:
@@ -241,18 +473,21 @@ def _reconstruct_tables(
             is_comparison = _comparison_columns(table) is not None
             if is_comparison and not comparison:
                 lines.append("[변경]")
+                positions.append(None)
                 comparison = True
             table_rows = []
             is_criterion = _table_is_criterion(table)
             has_body_column = criterion_body_column(table)
+            line_cells = [] if cells is not None else None
             if is_criterion or is_comparison:
-                rendered = _table_lines(table, legacy_labels=not preserve_prose,
+                rendered = _table_lines(table, legacy_labels=not preserve_prose, line_cells=line_cells,
                                         criterion_rows=table_rows if has_body_column and not is_comparison else None)
                 if is_comparison:
                     heading = next((cell["text"] for cell in table["cells"]
                                     if cell["isHeader"] and _is_class_header(cell["text"])), "")
                     if heading and heading != "[일반원칙]":
                         lines.append(heading)
+                        positions.extend([-1] * (heading.count("\n") + 1))
             else:
                 rendered = [_render_table_grid(table)]
         except (ExtractionError, KeyError, TypeError, ValueError) as exc:
@@ -262,10 +497,17 @@ def _reconstruct_tables(
                               for start, body, end in table_rows)
         for segment in rendered:
             lines.extend(segment.split("\n"))
+        if line_cells is not None:
+            if not line_cells:
+                line_cells = [None] * sum(segment.count("\n") + 1 for segment in rendered)
+            positions.extend(cells.get((table["index"], *cell), -1) if cell is not None else -1 for cell in line_cells)
         placements.append(PositionedTable(len(lines), table))
     deferred.extend({**table, "fallback": "표의 본문 위치를 찾지 못했습니다"} for table in by_position.values())
     placements.extend(PositionedTable(-1, table) for table in deferred)
-    return ExtractedText("\n".join(lines), placements, criterion_rows=tuple(criterion_rows))
+    result = ExtractedText("\n".join(lines), placements, criterion_rows=tuple(criterion_rows))
+    if cells is not None:
+        result.line_cells = positions
+    return result
 
 
 def _has_positioned_criterion_layout(
@@ -300,30 +542,51 @@ def _has_positioned_criterion_layout(
 
 
 def extract_rhwp(path: Path, *, annex: bool = True) -> str:
-    if not annex:
-        return _extract_text_payload(path)
     payload = _rhwp_json(path, "export-tables")
     tables = payload.get("tables")
     if not isinstance(tables, list) or payload.get("tableCount") != len(tables):
         raise ExtractionError("rhwp JSON 표 목록이 잘못되었습니다")
+    if not annex:
+        result = ExtractedText(_extract_text_payload(path), [])
+        return _position_rhwp_text(path, tables, result)
     if not tables:
         page_text = _extract_text_payload(path)
         if re.search(r"\(품명\s*:", normalize_punctuation(page_text)):
             try:
                 paragraphs = "\n".join(text for position, text in _document_events(path) if position is None)
-                return ExtractedText(page_text, [], source_paragraphs=paragraphs)
+                return _position_rhwp_text(path, tables, ExtractedText(page_text, [], source_paragraphs=paragraphs))
             except (ExtractionError, BadZipFile, ET.ParseError, OSError):
                 pass
-        return page_text
+        return _position_rhwp_text(path, tables, ExtractedText(page_text, [], keep_wrap_spacing=True))
     try:
         events = _document_events(path)
     except (BadZipFile, ET.ParseError, OSError) as exc:
         raise ExtractionError(f"본문 문단 추출 실패: {path.name}") from exc
-    if _has_positioned_criterion_layout(tables, events):
-        return _reconstruct_tables(tables, events)
-    reconstructed = _reconstruct_tables(tables, events, preserve_prose=True)
-    return ExtractedText(reconstructed, reconstructed.tables, _extract_text_payload(path),
-                         criterion_rows=reconstructed.criterion_rows)
+    catalog, cells = _cell_catalog(tables)
+    use_pages = not _has_positioned_criterion_layout(tables, events)
+    result = _reconstruct_tables(tables, events, preserve_prose=use_pages, cells=cells)
+    result.cell_tables = catalog
+    if use_pages:
+        result.page_text = _extract_text_payload(path)
+        _position_rhwp_text(path, tables, result)
+    return result
+
+
+def _position_rhwp_text(path, tables, result):
+    if not tables:
+        result.line_cells = [None] * (result.count("\n") + 1)
+        return result
+    try:
+        catalog, cells = _cell_catalog(tables)
+        source = _document_events(path, lambda xml: list(_source_cell_text(xml, tables, cells)))
+    except (BadZipFile, ET.ParseError, KeyError, OSError, TypeError, ValueError) as exc:
+        raise ExtractionError(f"원본 표의 셀 위치를 읽지 못했습니다: {path.name} ({exc})") from exc
+    result.cell_tables = catalog
+    if result.page_text:
+        result.page_line_cells = align_line_cells(source, result.page_text)
+    else:
+        result.line_cells = align_line_cells(source, result)
+    return result
 
 
 def extract_pdf(path: Path) -> str:

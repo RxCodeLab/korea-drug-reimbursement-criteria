@@ -297,6 +297,7 @@ def test_validate_rechecks_normalized_links_despite_unchanged_fingerprint(
     monkeypatch.setattr(verify, "RAW", raw)
     monkeypatch.setattr(verify, "NORMALIZED", normalized)
     monkeypatch.setattr(verify, "validate_mfds_items", lambda: [])
+    monkeypatch.setattr(verify, "extract_document", lambda *args, **kwargs: entry["body"])
     monkeypatch.setattr(verify, "DATA", class_names_table.parent)
     monkeypatch.setattr(ingest, "DB_PATH", tmp_path / "criteria.db")
     monkeypatch.setattr(verify, "DB_PATH", ingest.DB_PATH)
@@ -581,3 +582,18 @@ def test_mfds_rejects_invalid_or_reversed_observation_times(tmp_path, last_obser
     item["revisions"][0]["last_observed_at"] = last_observed_at
     path.write_text(json.dumps(item))
     assert any("관찰 시각" in error for error in verify.validate_mfds_items(tmp_path))
+
+
+@pytest.mark.parametrize(("path", "coordinates", "positions"), [
+    ([2], [[0, 0]], [0]),
+    ([2], [[0, 0]], [0, 1]),
+    ([2], [[0, 0]], [0, True]),
+    ([4, 0, 1, 0], [[0, 0]], [0, None]),
+    ([2], [[0, 0], [0, 0]], [0, None]),
+])
+def test_verify_rejects_invalid_cell_positions(path, coordinates, positions):
+    from verify_tables import verify_line_cells
+
+    attachment = {"ordinal": 1, "format": "hwpx", "cell_tables": [[path, coordinates]]}
+    with pytest.raises(ValueError, match="정규화 본문의 표·셀 위치가 올바르지 않습니다"):
+        verify_line_cells(attachment, [{"title": "예시", "body": "1. 기준\n2. 기준", "line_cells": positions}])

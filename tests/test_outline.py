@@ -260,3 +260,103 @@ def test_omission_range_does_not_explain_a_gap_across_a_table(separator):
     assert (warning["previous_marker"], warning["marker"]) == ("1)", "3)")
     assert (warning["previous_line"], warning["line"]) == (1, len(body.splitlines()))
     assert not tree.get("infos")
+
+
+@pytest.mark.parametrize("role", ["notice", "comparison", "annex", "other", "qa"])
+def test_2025_169_nested_numbering_uses_a_single_cell_in_every_role(role):
+    body = "\n".join([
+        "나. 투여", " 3) 평가", "  다) 유지", "   (2) 기간", "    (가) 지속 투여",
+        "   - 다 음 -", "     1) 유전자 변이", "줄바꿈", "     2) 재발 가능성",
+        "", "    (나) 다른 경우", " 4) 다음 기준",
+    ])
+    tree = parse(body, attachment_role=role, line_cells=[0] * 12)
+    paths = {node["source_lines"][0]: node["id"] for node in walk_nodes(tree)}
+    assert paths[7] == "나./3)/다)/(2)/(가)/1)"
+    assert paths[9] == "나./3)/다)/(2)/(가)/2)"
+    assert paths[11] == "나./3)/다)/(2)/(나)"
+    assert paths[12] == "나./4)"
+    assert not tree["warnings"]
+    assert render_text(tree) == body
+
+
+def test_2022_312_circled_fields_belong_to_headings_in_one_text_box():
+    lines = [
+        "① 대상자", " ① 처방", "② 치료", " ② 시작",
+        *(f" {number} 항목" for number in "③④⑤⑥⑦⑧⑨⑩⑪"),
+        "", "③ 부작용", " ⑫ 발생", " ⑬ 경과", " ⑭ 검사",
+        "", "④ 검사결과", " ⑮ 배양", " ⑯ 음전일", " ⑰ 최대치", " ⑱ 수술",
+    ]
+    body = "\n".join(lines)
+    tree = parse(body, attachment_role="notice", line_cells=[-2] * len(lines))
+    fields = {node["id"] for node in walk_nodes(tree)}
+    assert {"③/⑫", "③/⑭", "④/⑮", "④/⑱"} <= fields
+    assert not tree["warnings"]
+    assert render_text(tree) == body
+
+
+def test_2024_186_reason_cell_cannot_be_the_parent_of_current_criteria():
+    body = "1. 투여\n 1) 이전 기준\n  가) 의견 등을 참조\n- 다 음 -\n  1) 증상\n  2) 소견\n줄바꿈\n  3) 환기"
+    tree = parse(body, attachment_role="notice", line_cells=[0, 0, 1, 2, 2, 2, 2, 2])
+    nodes = {node["source_lines"][0]: node["id"] for node in walk_nodes(tree)}
+    assert [nodes[line] for line in (3, 5, 6, 8)] == ["가)", "1)", "2)", "3)"]
+    assert render_text(tree) == body
+
+
+def test_2025_224_nested_pair_cannot_take_next_cell_as_lookahead_or_parent():
+    lines = [
+        "나. 투여", " 3) 평가", "  (가) 지속", "- 다 음 -", "   1) 변이",
+        "- 다 음 -", "   1) (현행과 같음)", "", "   2) (현행과 같음)",
+    ]
+    body = "\n".join(lines)
+    tree = parse(body, attachment_role="notice", line_cells=[0] * 5 + [1] * 4)
+    nodes = {node["source_lines"][0]: node["id"] for node in walk_nodes(tree)}
+    assert nodes[5] == "나./1)"
+    assert (nodes[7], nodes[9]) == ("1)", "2)")
+    assert render_text(tree) == body
+    other = parse(body, attachment_role="notice", line_cells=[0] * 5 + [1, 1, 1, 0])
+    assert next(node for node in walk_nodes(other) if node["source_lines"] == [9, 9])["id"] == "2)"
+
+
+@pytest.mark.parametrize("label", ["생략", "현행과 같음"])
+def test_2019_21_nested_grid_range_cannot_explain_a_marker_in_the_next_row(label):
+    body = f"①∼⑥ ({label})\n({label})\n⑦ 다음"
+    tree = parse(body, attachment_role="comparison", line_cells=[0, 1, 2])
+    assert not tree["warnings"]
+    assert not tree.get("infos")
+    assert render_text(tree) == body
+    if label == "생략":
+        same_cell = parse(body, attachment_role="comparison", line_cells=[0, 0, 0])
+        info, = same_cell["infos"]
+        assert (info["previous_marker"], info["marker"]) == ("①", "⑦")
+
+
+def test_2024_211_editorial_paragraph_does_not_interrupt_a_same_cell_range():
+    body = "(가)～(나) (현행과 같음)\n<삭 제>\n(다) 다음"
+    tree = parse(body, attachment_role="comparison", line_cells=[0, 0, 0])
+    assert not tree["warnings"]
+    assert not tree.get("infos")
+    assert render_text(tree) == body
+
+
+def test_nested_lookahead_stops_before_second_marker_in_next_cell():
+    body = "3) 평가\n (가) 지속\n- 다 음 -\n  1) 첫 조건\n  2) 둘째 조건"
+    tree = parse(body, attachment_role="notice", line_cells=[0, 0, 0, 0, 1])
+    nodes = {node["source_lines"][0]: node["id"] for node in walk_nodes(tree)}
+    assert (nodes[4], nodes[5]) == ("1)", "2)")
+    assert render_text(tree) == body
+
+
+def test_markers_resume_in_outer_cell_after_a_structured_table(monkeypatch):
+    import outline
+
+    first = "1. 기준"
+    inline = "[표] 중첩 표\n열 1"
+    body = f"{first}\n{inline}\n 가. 연속된 본문\n2 교체투여\n3. 다음"
+    start = len(first) + 1
+    monkeypatch.setattr(outline, "view_ranges", lambda _: [{"view": {"start": start, "end": start + len(inline)}}])
+    monkeypatch.setattr(outline, "table_block", lambda lines, *_: {"kind": "table", "text": "\n".join(lines)})
+    tree = parse(body, attachment_role="annex", line_cells=[0, -1, -1, 0, 0, 0])
+    warning, = tree["warnings"]
+    assert (warning["previous_marker"], warning["marker"]) == ("1.", "3.")
+    assert any(node["id"] == "1./가." for node in walk_nodes(tree))
+    assert render_text(tree) == body
