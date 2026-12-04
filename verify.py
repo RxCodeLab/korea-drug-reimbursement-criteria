@@ -13,7 +13,10 @@ from pathlib import Path
 from typing import Iterable
 
 from class_names import resolve_class_headings
-from common import DATA, DB_PATH, RAW, has_credential_query, is_official_https_url, validate_notice_dates
+from common import (
+    DATA, DB_PATH, RAW, has_credential_query, is_official_https_url, validate_credential_fields,
+    validate_mfds_source, validate_notice_dates,
+)
 from documents import PARSER_VERSION, normalize_punctuation, table_grid
 from fetch_mfds import CAUTIONS_PATH, EE, SCHEMA_VERSION, UD, DocSpec
 from ingest import FTS_TABLE_SQL, RE_PUMMYEONG, _SCHEMA_VERSION, _fingerprint, norm_title, select_renditions
@@ -229,13 +232,6 @@ def _validate_mfds_timestamp(value: object) -> datetime:
     return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
 
 
-def _validate_mfds_source(record: dict) -> None:
-    if "source_url" in record:
-        source = record["source_url"]
-        if not isinstance(source, str) or not source.startswith("https://") or has_credential_query(source):
-            raise ValueError("출처 URL 형식이 잘못되었거나 인증정보가 들어 있습니다")
-
-
 def _validate_mfds_revisions(item: dict, spec: DocSpec, label: str) -> None:
     revisions = item.get(spec.revisions, [])
     if not isinstance(revisions, list) or (spec is EE and not revisions):
@@ -263,7 +259,7 @@ def _validate_mfds_revisions(item: dict, spec: DocSpec, label: str) -> None:
             raise ValueError("관찰 시각의 순서가 올바르지 않습니다")
         if "official_revision_date" in revision:
             _validate_mfds_date(revision["official_revision_date"], legacy=spec is EE)
-        _validate_mfds_source(revision)
+        validate_mfds_source(revision)
 
 
 def read_mfds_item(path: Path) -> dict:
@@ -276,12 +272,13 @@ def read_mfds_item(path: Path) -> dict:
             raise ValueError(f"식약처 품목 필드가 없거나 형식이 잘못되었습니다: {column}")
     if not re.fullmatch(r"[0-9]+", item["item_seq"]) or item["item_seq"] != path.stem:
         raise ValueError("파일명과 품목기준코드가 다릅니다")
-    _validate_mfds_source(item)
+    validate_mfds_source(item)
     for field in ("permit_date", "cancel_date"):
         if item[field]:
             _validate_mfds_date(item[field])
     _validate_mfds_revisions(item, EE, "효능·효과")
     _validate_mfds_revisions(item, UD, "용법·용량")
+    validate_credential_fields(item)
     return item
 
 
@@ -384,7 +381,7 @@ def read_mfds_cautions(path: Path) -> Iterable[dict]:
                 if not re.fullmatch(r"[0-9]+", sequence) or sequence in seen:
                     raise ValueError("주의사항 품목기준코드가 잘못되었거나 중복되었습니다")
                 _validate_mfds_timestamp(caution["observed_at"])
-                _validate_mfds_source(caution)
+                validate_mfds_source(caution)
                 seen.add(sequence)
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{path}:{number}: {exc}") from None

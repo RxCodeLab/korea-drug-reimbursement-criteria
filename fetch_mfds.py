@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from threading import Lock
+from time import perf_counter
 
 from common import (
     DATA, DATE_YYYYMMDD, atomic_json, http_get, parse_changes_since, redact_text, today_kst,
@@ -72,10 +73,11 @@ class DocSpec:
     text: str
     doc_id: str
     fetched_at: str
+    history_revision: str
 
 
-EE = DocSpec("EE", "revisions", "ee_text", "ee_doc_id", "history_fetched_at")
-UD = DocSpec("UD", "usage_revisions", "text", "doc_id", "usage_history_fetched_at")
+EE = DocSpec("EE", "revisions", "ee_text", "ee_doc_id", "history_fetched_at", "history_revision")
+UD = DocSpec("UD", "usage_revisions", "text", "doc_id", "usage_history_fetched_at", "usage_history_revision")
 DOC_SPECS = (EE, UD)
 
 
@@ -399,33 +401,69 @@ def fetch_history(item_seq: str, observed_at: str, spec: DocSpec = EE) -> list[d
     return parse_history(raw, item_seq, observed_at, spec)
 
 
+def _conflicting_rows(row: dict, previous: dict, seq: str, doc_types: tuple[str, ...]) -> bool:
+    return row != previous and (
+        scalar_fields(row, seq) != scalar_fields(previous, seq)
+        or any(
+            str(row.get(f"{doc_type}_DOC_ID") or "").strip()
+            != str(previous.get(f"{doc_type}_DOC_ID") or "").strip()
+            or normalize_ee(row.get(f"{doc_type}_DOC_DATA"))
+            != normalize_ee(previous.get(f"{doc_type}_DOC_DATA"))
+            for doc_type in doc_types
+        )
+    )
+
+
+def _page_total(body: dict, previous: int | None) -> int:
+    count = str(body.get("totalCount", ""))
+    if not re.fullmatch(r"[0-9]+", count):
+        raise RuntimeError("MFDS API 응답에 유효한 전체 건수가 없습니다")
+    try:
+        total = int(count)
+    except ValueError:
+        raise RuntimeError("MFDS API 응답에 유효한 전체 건수가 없습니다") from None
+    if previous is not None and total != previous:
+        raise RuntimeError("MFDS API 응답의 전체 건수가 페이지 사이에 바뀌었습니다")
+    return total
+
+
 def collect_query(
     service_key: str, query: dict[str, str], page_size: int, max_items: int | None,
 ) -> list[dict]:
     """질의 조건을 totalCount에 맞춰 페이지 단위로 수집한다."""
     collected: list[dict] = []
+    seen: dict[str, dict] = {}
+    doc_types = tuple(spec.doc_type for spec in DOC_SPECS)
     page_no = 1
+    total = None
     while True:
         body = fetch_page(service_key, query, page_no, page_size)
         time.sleep(REQUEST_SLEEP)
         rows = body_items(body)
-        collected.extend(rows)
-        try:
-            total = int(body.get("totalCount") or 0)
-        except (TypeError, ValueError):
-            total = 0
+        total = _page_total(body, total)
+        before = len(collected)
+        for row in rows:
+            seq = str(row.get("ITEM_SEQ") or "").strip()
+            if not seq:
+                continue
+            if seq not in seen:
+                seen[seq] = row
+                collected.append(row)
+                continue
+            if _conflicting_rows(row, seen[seq], seq, doc_types):
+                raise RuntimeError("MFDS 변경분 조회에서 같은 품목의 수집 대상 데이터가 서로 다릅니다")
+        if len(collected) == before and (rows or total != 0):
+            raise RuntimeError(f"MFDS 변경분 조회 진전 없음: pageNo={page_no}에서 새 ITEM_SEQ 0건")
+        if len(collected) > total:
+            raise RuntimeError("MFDS API 응답의 고유 품목 수가 전체 건수를 초과했습니다")
         if max_items is not None and len(collected) >= max_items:
             return collected[:max_items]
-        if total and len(collected) >= total:
+        if len(collected) == total:
             return collected
-        if not rows or len(rows) < page_size:
-            if total:
-                # 전체 건수보다 적게 받았는데 페이지가 끝났다는 건 응답이 불완전하다는 뜻이다.
-                # 조용히 성공으로 넘기면 누락된 채 동기화 날짜가 전진한다.
-                raise RuntimeError(
-                    f"MFDS API 응답이 불완전합니다: {len(collected)}건 수신, 전체 {total}건 ({query})"
-                )
-            return collected
+        if len(rows) < page_size:
+            raise RuntimeError(
+                f"MFDS API 응답이 불완전합니다: {len(collected)}건 수신, 전체 {total}건 ({query})"
+            )
         page_no += 1
 
 
@@ -450,8 +488,8 @@ def collect_changed(
 def collect_universe(service_key: str, page_size: int = UNIVERSE_PAGE_SIZE) -> list[dict]:
     """조건 없는 질의(`{}`)로 전 품목을 열거한다.
 
-    첫 응답의 totalCount를 진실로 삼고, 수집한 고유 ITEM_SEQ 수가 그것과 다르면
-    RuntimeError로 실패한다(조용한 누락 금지). numOfRows 상한은 500(실측: 1000 이상은
+    페이지마다 totalCount가 같고 수집한 고유 ITEM_SEQ 수가 그 값과 일치해야 한다.
+    numOfRows 상한은 500(실측: 1000 이상은
     코드=11 오류). 42,985건 기준 86회 호출로 끝난다.
 
     종료 조건은 "빈 페이지 또는 부족한 페이지" 하나만 믿지 않는다. 범위 밖 페이지에서
@@ -460,14 +498,13 @@ def collect_universe(service_key: str, page_size: int = UNIVERSE_PAGE_SIZE) -> l
     그래서 두 가지 강제 종료 장치를 둔다:
     1) 페이지 상한 — totalCount/page_size로 기대 페이지 수를 구하고 여유를 더한다. 여유의
        최소값 2는 totalCount가 page_size의 정확한 배수일 때 정상 경로에서도 빈 페이지를
-       확인하려 한 번 더 호출하는 것을 흡수하기 위함이고, 나머지(기대 페이지의 10%)는
-       ~8분짜리 수집 도중 신규 품목이 등록돼 totalCount가 소폭 늘어나는 경우의 페이지
-       증가분을 흡수하기 위함이다.
+       확인하려 한 번 더 호출하는 것을 흡수하기 위함이다.
     2) 진전 없음 감지 — 한 페이지를 다 처리했는데 고유 ITEM_SEQ 수가 하나도 안 늘면
        같은 페이지 반복이나 순환으로 보고 즉시 실패한다.
     """
     collected: list[dict] = []
-    seen: set[str] = set()
+    seen: dict[str, dict] = {}
+    doc_types = (*tuple(spec.doc_type for spec in DOC_SPECS), "NB")
     page_no = 1
     total = None
     max_pages = None
@@ -475,19 +512,20 @@ def collect_universe(service_key: str, page_size: int = UNIVERSE_PAGE_SIZE) -> l
         body = fetch_page(service_key, {}, page_no, page_size)
         time.sleep(REQUEST_SLEEP)
         rows = body_items(body)
-        if total is None:
-            try:
-                total = int(body.get("totalCount") or 0)
-            except (TypeError, ValueError):
-                total = 0
+        total = _page_total(body, total)
+        if max_pages is None:
             expected_pages = max(1, -(-total // page_size))
             max_pages = expected_pages + max(2, expected_pages // 10)
         before = len(seen)
         for row in rows:
             seq = str(row.get("ITEM_SEQ") or "").strip()
-            if seq and seq not in seen:
-                seen.add(seq)
+            if not seq:
+                continue
+            if seq not in seen:
+                seen[seq] = row
                 collected.append(row)
+            elif _conflicting_rows(row, seen[seq], seq, doc_types):
+                raise RuntimeError("MFDS 전량 열거에서 같은 품목의 수집 대상 데이터가 서로 다릅니다")
         if not rows or len(rows) < page_size:
             break
         if len(seen) == before:
@@ -531,6 +569,14 @@ def scalar_fields(item: dict, seq: str) -> dict:
     }
 
 
+def _api_doc_id(revision: dict, spec: DocSpec) -> str:
+    return revision.get("api_doc_id", revision.get(spec.doc_id, ""))
+
+
+def _history_revision(revision: dict, spec: DocSpec) -> list[str]:
+    return [revision.get("content_sha256", ""), _api_doc_id(revision, spec)]
+
+
 def _merge_current(spec: DocSpec, revisions: list[dict], text: str, doc_id: str, seq: str,
                    observed_at: str) -> str:
     digest = content_sha256(text)
@@ -539,12 +585,8 @@ def _merge_current(spec: DocSpec, revisions: list[dict], text: str, doc_id: str,
         (r for r in revisions if r.get("content_sha256") == digest or revision_key(str(r.get(spec.text) or "")) == key),
         None,
     )
-    if known is None and revisions and _normalizer_version(revisions[0]) < NORMALIZER_VERSION:
-        # 현행 문서(revisions[0])를 이미 예전 normalize_ee 로직이 만든 텍스트로 가지고 있는데, 이번에도
-        # 매칭이 안 된다면 허가사항이 실제로 바뀜 게 아니라 normalize_ee 로직 변경으로 같은 EE_DOC_DATA의
-        # 추출 결과만 달라진 것이다(실측: 투엑스비듀얼정 202003660). 새 개정을 쌓지 않고 현행 레코드를
-        # 최신 정규화 결과로 제자리 갱신한다. 버전이 이미 최신인 레코드는 이 경로에 들어오지 않으므로
-        # 실제 개정은 여전히 새 레코드로 추가된다.
+    if (known is None and revisions and doc_id and _api_doc_id(revisions[0], spec) == doc_id
+            and _normalizer_version(revisions[0]) < NORMALIZER_VERSION):
         known = revisions[0]
         known[spec.text] = text
         known["content_sha256"] = digest
@@ -552,8 +594,13 @@ def _merge_current(spec: DocSpec, revisions: list[dict], text: str, doc_id: str,
     if known is not None:
         status = "unchanged" if revisions[0] is known else "changed"
         known["normalizer_version"] = NORMALIZER_VERSION
-        if not known.get(spec.doc_id):
+        if doc_id and doc_id != _api_doc_id(known, spec):
+            known.pop("api_doc_id", None)
+            if doc_id != known.get(spec.doc_id):
+                known.pop("official_revision_date", None)
             known[spec.doc_id] = doc_id
+        else:
+            known.setdefault(spec.doc_id, doc_id)
         if revisions[0] is not known:
             revisions.remove(known)
             revisions.insert(0, known)
@@ -594,6 +641,7 @@ def merge_item_docs(item: dict, items_dir: Path, observed_at: str) -> dict[str, 
     for spec in DOC_SPECS:
         old_revisions = previous.get(spec.revisions) or []
         revisions = [r.copy() for r in old_revisions if isinstance(r, dict)]
+        previous_revision = _history_revision(revisions[0], spec) if revisions else None
         text = normalize_ee(item.get(f"{spec.doc_type}_DOC_DATA"))
         if spec is not EE and not text:
             statuses[spec.doc_type] = "unchanged" if revisions else "absent"
@@ -603,10 +651,12 @@ def merge_item_docs(item: dict, items_dir: Path, observed_at: str) -> dict[str, 
             if revisions != old_revisions or (spec is EE and metadata_changed):
                 revisions[0]["last_observed_at"] = observed_at
         fetched_at = str(previous.get(spec.fetched_at) or "").strip()
-        if spec is UD and statuses[spec.doc_type] == "changed":
+        if revisions and _history_revision(revisions[0], spec) != previous_revision:
             fetched_at = ""
         if fetched_at:
             record[spec.fetched_at] = fetched_at
+            if spec.history_revision in previous:
+                record[spec.history_revision] = previous[spec.history_revision]
         if revisions or spec is EE:
             record[spec.revisions] = revisions
     if record != existing:
@@ -658,6 +708,8 @@ def merge_history(
                 existing["normalizer_version"] = official.get("normalizer_version", NORMALIZER_VERSION)
                 by_key[revision_key(official[spec.text])] = existing
                 by_doc_id.pop(official_doc_id, None)
+            if existing.get(spec.doc_id) != official[spec.doc_id]:
+                existing.setdefault("api_doc_id", existing.get(spec.doc_id, ""))
             existing[spec.doc_id] = official[spec.doc_id]
             existing["official_revision_date"] = official["official_revision_date"]
             continue
@@ -675,6 +727,8 @@ def merge_history(
     if not revisions and spec is not EE:
         del item[spec.revisions]
     item[spec.fetched_at] = observed_at or now_utc()
+    if current is not None:
+        item[spec.history_revision] = _history_revision(current, spec)
     atomic_json(path, item)
     return added
 
@@ -684,9 +738,20 @@ def history_pending(item_seq: str, items_dir: Path, spec: DocSpec = EE) -> bool:
         item = json.loads((items_dir / f"{item_seq}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return True
-    if spec is not EE and not item.get(spec.revisions):
+    revisions = item.get(spec.revisions) or []
+    if spec is not EE and not revisions:
         return False
-    return not str(item.get(spec.fetched_at) or "").strip()
+    fetched_at = str(item.get(spec.fetched_at) or "").strip()
+    if not fetched_at or not revisions:
+        return not fetched_at
+    current = revisions[0]
+    if spec.history_revision in item:
+        return item[spec.history_revision] != _history_revision(current, spec)
+    first_observed_at = current["first_observed_at"]
+    return first_observed_at > fetched_at or (
+        current["last_observed_at"] >= fetched_at
+        and any(first_observed_at <= revision["first_observed_at"] <= fetched_at for revision in revisions[1:])
+    )
 
 
 SYNC_PATH = DATA / "mfds" / "sync.json"
@@ -881,24 +946,33 @@ def main(argv: list[str] | None = None) -> int:
     end_date = today_kst()
     previous_full_run = str((sync or {}).get("last_full_run") or "") or None
 
-    def finish(save_state):
+    def finish(save_state, *, full_sweep: bool = False):
         if budget_exhausted():
             print("--max-items 상한에 도달해 동기화 상태를 갱신하지 않습니다. 다음 실행이 같은 범위를 다시 처리합니다.")
         else:
             save_state()
+        if full_sweep:
+            backfill_start = perf_counter()
         if history_state["enabled"] and args.history_backfill_limit:
             backfill_pending_history(args.history_backfill_limit)
         if history_state["enabled"] and args.usage_history_backfill_limit:
             backfill_pending_history(args.usage_history_backfill_limit, UD)
+        if full_sweep:
+            print(f"이력 백필 소요 시간 {perf_counter() - backfill_start:.2f}초")
         _print_summary(stats)
         return 0
 
     if args.full or (not args.changes_since and (sync is None or not has_items)):
+        enumeration_start = perf_counter()
         try:
             universe = collect_universe(service_key)
+            if not universe:
+                raise RuntimeError("MFDS 전량 열거 결과가 비어 있습니다")
         except RuntimeError as exc:
             print(f"전량 열거 실패: {exc}")
             return 1
+        print(f"전량 열거 소요 시간 {perf_counter() - enumeration_start:.2f}초")
+        processing_start = perf_counter()
         CAUTIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
         partial = None
         try:
@@ -915,7 +989,8 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             if partial is not None:
                 partial.unlink(missing_ok=True)
-        return finish(lambda: save_sync(end_date, now_utc()))
+        print(f"품목 처리 소요 시간 {perf_counter() - processing_start:.2f}초")
+        return finish(lambda: save_sync(end_date, now_utc()), full_sweep=True)
 
     def process_changed_range(start_date: str, range_end: str) -> bool:
         try:

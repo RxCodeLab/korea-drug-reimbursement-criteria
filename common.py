@@ -123,9 +123,9 @@ def has_credential_query(url: str) -> bool:
     if not isinstance(url, str):
         return True
     try:
-        for decode_html in (False, True):
-            parts, query = parse_url_query(url, decode_html=decode_html)
-            if ("@" in parts.netloc or "law_oc" in parts.geturl().casefold()
+        for candidate, decode_html in ((url, False), (url, True), (unescape(url), False)):
+            parts, query = parse_url_query(candidate, decode_html=decode_html)
+            if ("@" in parts.netloc or "law_oc" in candidate.casefold() or "law_oc" in parts.geturl().casefold()
                     or any(key.casefold() in CREDENTIAL_QUERY_KEYS for key, _ in query)):
                 return True
     except ValueError:
@@ -201,6 +201,28 @@ def validate_credential_urls(text: str, *, replacement: str | None = None, direc
             output.extend((text[end:first], replacement))
         end = max(end, last)
     return "".join([*output, text[end:]])
+
+
+def validate_mfds_source(record: dict) -> None:
+    if "source_url" not in record:
+        return
+    url = record["source_url"]
+    try:
+        if not isinstance(url, str) or not url.startswith("https://"):
+            raise ValueError
+        for candidate in (url, unescape(url)):
+            parts = urllib.parse.urlsplit(candidate)
+            authority = re.fullmatch(r"(\[[0-9a-fA-F:.]+\]|[^:\[\]]+)(?::([0-9]*))?", parts.netloc)
+            if not authority or parts.username is not None or (authority[2] and int(authority[2]) > 65535):
+                raise ValueError
+            host = authority[1]
+            if not host.startswith("["):
+                labels = host.encode("idna").decode("ascii").removesuffix(".").split(".")
+                if any(not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label) for label in labels):
+                    raise ValueError
+        validate_credential_urls(url, direct=True)
+    except ValueError:
+        raise ValueError("출처 URL 형식이 잘못되었거나 인증정보가 들어 있습니다") from None
 
 
 def validate_credential_fields(value, *, replacement: str | None = None, direct: bool = False):

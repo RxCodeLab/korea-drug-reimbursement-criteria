@@ -16,8 +16,8 @@ from html import escape as html_escape
 
 import mfds_match
 from class_names import CLASS_NAMES_PATH, resolve_class_headings
-from common import BASE, DATA
-from fetch_mfds import CLASS_HEADER, FORM_SUFFIX, UD, term_groups_from_titles
+from common import BASE, DATA, validate_mfds_source
+from fetch_mfds import CLASS_HEADER, FORM_SUFFIX, term_groups_from_titles
 from search import ACTION_LABELS, ROLE_ORDER
 
 ASSETS = BASE / "assets"
@@ -221,6 +221,17 @@ def write_mfds_indexes(output, rows: list[list[object]]) -> str:
     return build
 
 
+MFDS_PUBLIC_ITEM_FIELDS = (
+    "schema_version", "complete", "item_seq", "item_name", "entp_name", "permit_date",
+    "cancel_date", "status", "main_item_ingr", "main_item_ingr_eng", "edi_code", "atc_code",
+    "source_url", "history_fetched_at",
+)
+MFDS_PUBLIC_REVISION_FIELDS = (
+    "revision_id", "content_sha256", "ee_text", "ee_doc_id", "first_observed_at",
+    "last_observed_at", "normalizer_version", "official_revision_date",
+)
+
+
 def build_mfds_public(products: list[dict] | None = None, *, public: Path | None = None) -> tuple[list[list[object]], str]:
     """Writes the MFDS search index and per-item JSON, regardless of reimbursement status.
 
@@ -242,10 +253,15 @@ def build_mfds_public(products: list[dict] | None = None, *, public: Path | None
             raise RuntimeError(f"incomplete MFDS item: {path}")
         if not has_clean_current_text(record):
             continue
+        validate_mfds_source(record)
         revisions = record.get("revisions") or []
-        record.pop(UD.revisions, None)
-        record.pop(UD.fetched_at, None)
-        detail_version = hashlib.sha256(_compact_json(record).encode("utf-8")).hexdigest()[:16]
+        published = {field: record[field] for field in MFDS_PUBLIC_ITEM_FIELDS if field in record}
+        if "revisions" in record:
+            published["revisions"] = [
+                {field: revision[field] for field in MFDS_PUBLIC_REVISION_FIELDS if field in revision}
+                for revision in revisions
+            ]
+        detail_version = hashlib.sha256(_compact_json(published).encode("utf-8")).hexdigest()[:16]
         rows.append([
             record["item_seq"],
             record["item_name"],
@@ -261,7 +277,7 @@ def build_mfds_public(products: list[dict] | None = None, *, public: Path | None
         ])
         if products is not None:
             products.append({key: record.get(key) or "" for key in PRODUCT_FIELDS})
-        (items_dir / path.name).write_text(_compact_json({**record, "detail_version": detail_version}), encoding="utf-8")
+        (items_dir / path.name).write_text(_compact_json({**published, "detail_version": detail_version}), encoding="utf-8")
     rows.sort(key=lambda r: (r[1], r[0]))
     return rows, write_mfds_indexes(output, rows)
 
