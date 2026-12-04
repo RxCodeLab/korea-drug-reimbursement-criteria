@@ -1,6 +1,7 @@
 import hashlib
 import json
 import shutil
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -149,6 +150,131 @@ def test_same_notice_mohw_copy_requires_identity_and_text_match(hira_input):
     assert excluded == [(row, "동일 보건복지부 고시 2017-215")]
 
 
+@pytest.mark.parametrize("original,changed", [
+    ("1.5 이상", "15 이상"),
+    ("0.3이하", "03이하"),
+    (".5 이상", "5 이상"),
+    ("5–10mg", "510mg"),
+    ("≥5mg", "≤5mg"),
+    ("5%", "5"),
+    ("5", "5%"),
+    ("1:2", "12"),
+    ("5/10mg", "510mg"),
+    ("-5", "5"),
+])
+def test_mohw_copy_distinguishes_quantities(hira_input, original, changed):
+    data, popup, row, save = hira_input
+    shutil.rmtree(popup.parent)
+    row["text"] = f"급여 기준 수치 {original}"
+    save(excluded=[])
+    version = {"발령번호": row["notice_no"], "시행일자": row["effective"]}
+    entry = {"class_no": row["class_no"], "block_identity": row["item_id"], "body": row["text"]}
+    documents = [{"version": version, "entries": [entry]}]
+    assert select_baselines(documents, data)[0] == []
+    evidence = hira_drug_site.mohw_copy_evidence(version, entry)
+    entry["body"] = f"급여 기준 수치 {changed}"
+    assert select_baselines(documents, data) == ([row], [])
+    excluded = [{"popup_id": row["popup_id"], "reason_code": "mohw_copy", "mohw_copy": evidence}]
+    with pytest.raises(ValueError, match="동일 보건복지부 고시 근거"):
+        hira_drug_site.validate_mohw_copies(excluded, hira_drug_site.mohw_index(documents)[0])
+
+
+@pytest.mark.parametrize("hira_text,mohw_text", [
+    ("1〜2회", "12회"),
+    ("1⁄2정", "12정"),
+    ("용량 1,\t5mg", "용량 1,5mg"),
+    ("기준값 1.\n5회", "기준값 1.5회"),
+    ("기준값 1.\t5회", "기준값 1.5회"),
+    ("기준값 1 .5회", "기준값 1.5회"),
+    ("횟수 1 5회", "횟수 15회"),
+    ("1.5", "1 5"),
+    ("12", "1 2"),
+    ("≧0.3", "≦0.3"),
+    ("≦0.3", "≧0.3"),
+    ("≥0.3", ">=0.3"),
+    ("≤0.3", "<=0.3"),
+    ("1~2회", "1∼2회"),
+    ("용량 5mg", "용량 5MG"),
+    ("용량 5mg", "용량 5mg."),
+    ("용량 5mg", "용량 5mg 및 추가 기준"),
+    ("1.투여 기준", "1. 투여 기준\n2. 경과규정"),
+])
+def test_same_notice_mohw_copy_allows_only_whitespace_differences(hira_input, hira_text, mohw_text):
+    data, popup, row, save = hira_input
+    shutil.rmtree(popup.parent)
+    row["text"] = hira_text
+    save(excluded=[])
+    version = {"발령번호": row["notice_no"], "시행일자": row["effective"]}
+    entry = {"class_no": row["class_no"], "block_identity": row["item_id"], "body": mohw_text}
+    documents = [{"version": version, "entries": [entry]}]
+    assert select_baselines(documents, data) == ([row], [])
+    different = hira_drug_site.mohw_copy_evidence(version, entry)
+    entry["body"] = hira_text
+    matching = hira_drug_site.mohw_copy_evidence(version, entry)
+    assert matching != different
+    entry["body"] = "\r\n " + "\t\u00a0".join(hira_text.split()) + " \n"
+    assert select_baselines(documents, data) == ([], [(row, f"동일 보건복지부 고시 {row['notice_no']}")])
+    assert hira_drug_site.mohw_copy_evidence(version, entry) == matching
+
+
+@pytest.mark.parametrize("hira_text,mohw_text", [
+    ("투 여", "투여"),
+    ("투여 소견서", "투여소견서"),
+    ("2.중간", "2. 중간"),
+    ("(2)비정신자극제", "(2) 비정신자극제"),
+    ("가.눈물대치제", "가. 눈물대치제"),
+])
+def test_same_notice_mohw_copy_ignores_spacing_outside_numeric_boundaries(hira_input, hira_text, mohw_text):
+    data, popup, row, save = hira_input
+    shutil.rmtree(popup.parent)
+    row["text"] = hira_text
+    save(excluded=[])
+    version = {"발령번호": row["notice_no"], "시행일자": row["effective"]}
+    entry = {"class_no": row["class_no"], "block_identity": row["item_id"], "body": mohw_text}
+    documents = [{"version": version, "entries": [entry]}]
+    assert select_baselines(documents, data) == ([], [(row, f"동일 보건복지부 고시 {row['notice_no']}")])
+    assert hira_drug_site.mohw_copy_evidence(version, entry) == hira_drug_site.mohw_copy_evidence(
+        version, {**entry, "body": hira_text}
+    )
+
+
+@pytest.mark.parametrize("body,complete", [
+    ("1. 급여 기준", True),
+    ("1. (현행과 같음)", False),
+    ("가. 일부 생략", False),
+    ("1. 아래 표는 첨부 파일 참조", False),
+])
+def test_refresh_snapshot_works_without_external_audit_module(hira_input, monkeypatch, body, complete):
+    data, popup, row, _ = hira_input
+    monkeypatch.setitem(sys.modules, "consolidate_drug", None)
+    payload = popup.read_text(encoding="utf-8").replace(row["text"], body).encode()
+    popup.write_bytes(payload)
+    atomic_json(data / "versions.json", [])
+    atomic_json(data / PORTAL / "drug_items.json", {
+        "items": [{"id": row["popup_id"], "item_id": row["item_id"], "match": "hira_only",
+                   "effective": row["effective"], "notice_no": row["notice_no"], "superseded": False,
+                   "basis": row["notice_no"]}],
+        "current_reference_issues": [],
+    })
+    ledger = data / "items" / "mohw_drug.jsonl"
+    ledger.parent.mkdir()
+    ledger.write_text(json.dumps({
+        "item_id": row["item_id"], "title": row["title"], "text": body,
+        "valid_from": row["effective"], "valid_to": None, "action": "baseline", "status": "in_force",
+        "source": {"publisher": "HIRA", "locator": row["popup_id"] + "#.view",
+                   "notice_no": row["notice_no"], "url": row["popup_url"], "posted": row["effective"],
+                   "issued": row["issued"], "attachment_sha256": hashlib.sha256(payload).hexdigest()},
+    }) + "\n", encoding="utf-8")
+    if complete:
+        hira_drug_site.refresh_snapshot([], "20261203", data)
+        (record,) = json.loads((data / SNAPSHOT).read_text(encoding="utf-8"))
+        assert record["text"] == body
+        assert json.loads((data / MANIFEST).read_text(encoding="utf-8"))["included_ids"] == [row["popup_id"]]
+    else:
+        with pytest.raises(ValueError, match="HIRA 팝업 원문·고시번호"):
+            hira_drug_site.refresh_snapshot([], "20261203", data)
+
+
 def test_predecessor_history_joins_amlodipine_atorvastatin_across_class_buckets():
     title = "Amlodipine + Atorvastatin 경구제(품명: 카듀엣정 등)"
     older = {"popup_id": "20140701/0008/1", "class_no": "미상", "notice_no": "2014-102",
@@ -242,6 +368,20 @@ def test_cache_free_gate_rejects_coordinated_source_claim_changes(hira_input):
                date_evidence={"kind": "popup", "reference": reference, "sha256": digest(reference)})
     save(review=False)
     assert "원문·근거 SHA-256" in verify.validate_hira_baselines([], data)[0]
+
+
+def test_reviewed_voretigene_copy_rejects_decimal_removal():
+    manifest = json.loads((hira_drug_site.DATA / MANIFEST).read_text(encoding="utf-8"))
+    item = next(item for item in manifest["excluded"] if item["popup_id"] == "20240201/0001/4")
+    documents = build_site.load_normalized()
+    index = hira_drug_site.mohw_index(documents)[0]
+    hira_drug_site.validate_mohw_copies([item], index)
+    candidates = index[item["mohw_copy"]["item_id"]]
+    entry = next(entry for version, entry in candidates if version["행정규칙일련번호"] == "2100000235970")
+    assert "0.3이하" in entry["body"]
+    entry["body"] = entry["body"].replace("0.3이하", "03이하", 1)
+    with pytest.raises(ValueError, match="동일 보건복지부 고시 근거"):
+        hira_drug_site.validate_mohw_copies([item], index)
 
 
 @pytest.mark.parametrize("change", ["missing", "body", "notice", "effective"])

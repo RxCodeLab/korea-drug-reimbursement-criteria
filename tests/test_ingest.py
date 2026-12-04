@@ -52,6 +52,8 @@ def test_select_renditions_prefers_hwpx_per_role_and_stem() -> None:
 def test_rhwp_extracts_ordered_pages_for_hwp_and_hwpx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = tmp_path / "source.hwp"
     source.write_bytes(b"fixture")
+    binary = str(tmp_path / "rhwp")
+    monkeypatch.setenv("RHWP_BIN", binary)
     calls: list[list[str]] = []
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
@@ -68,8 +70,8 @@ def test_rhwp_extracts_ordered_pages_for_hwp_and_hwpx(tmp_path: Path, monkeypatc
     assert documents.extract_document(source, "hwp") == "first\nsecond"
     assert documents.extract_document(source, "hwpx") == "first\nsecond"
     assert calls == [
-        ["rhwp", "export-tables", str(source), "--json"],
-        ["rhwp", "export-text", str(source), "--json", "--max-chars", "32000000"],
+        [binary, "export-tables", str(source), "--json"],
+        [binary, "export-text", str(source), "--json", "--max-chars", "32000000"],
     ] * 2
 
 

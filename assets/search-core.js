@@ -125,9 +125,8 @@ const searchTerms=text=>{const phrase=normalizeSearchText(text);return /[\p{L}\p
 // Dates and notice numbers ('2026-06-01', '고시 제2026-117호') name criteria, never products.
 const NOTICE_TERM=/^(\d{4}-\d{2}-\d{2}|\d{8}|(고시 )?제?\d{4}-\d+호?)$/;
 const productTerms=terms=>terms.filter(term=>Array.from(term).length>=MIN_PRODUCT_TERM&&!NOTICE_TERM.test(term));
-// Code-point pairs of letters and digits, as build_site indexes them (Python str.isalnum()).
-const INDEXED_GRAM=/^[\p{L}\p{N}]{2}$/u;
-function gramsOf(term){const chars=Array.from(term),grams=new Set();for(let i=0;i+1<chars.length;i++){const gram=chars[i]+chars[i+1];if(INDEXED_GRAM.test(gram))grams.add(gram)}return[...grams]}
+const CASE_STABLE_GRAM=/^[0-9a-zㄱ-ㆎ一-鿿가-힣]{2}$/u;
+function gramsOf(term){const chars=Array.from(term),grams=new Set();for(let i=0;i+1<chars.length;i++){const gram=chars[i]+chars[i+1];if(CASE_STABLE_GRAM.test(gram))grams.add(gram)}return[...grams]}
 const gramBucket=gram=>{const[a,b]=Array.from(gram);return(a.codePointAt(0)*65599+b.codePointAt(0))%GRAM_BUCKETS};
 // A block holding a term holds every fragment of it, so the blocks listed under all of the term's fragments
 // are a complete candidate set. load(path) resolves a parsed file under mfds/. Null when a term has no

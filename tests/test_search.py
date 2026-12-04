@@ -1,6 +1,7 @@
 import collections
 import json
 import re
+import subprocess
 from urllib.parse import quote, unquote
 
 import pytest
@@ -328,15 +329,49 @@ def test_build_mfds_public_writes_search_and_detail_indexes(tmp_path, monkeypatc
     assert not (public / "mfds" / "items" / "202600003.json").exists()
 
 
-def test_mfds_build_id_changes_when_shard_layout_changes(monkeypatch):
+@pytest.mark.parametrize("setting", ["MFDS_BLOCK_ROWS", "MFDS_GRAM_BUCKETS", "MFDS_SHARD_FORMAT_VERSION"])
+def test_mfds_build_id_changes_when_shard_layout_changes(monkeypatch, setting):
     encoded = build_site.encode_mfds_index([
         ["1", "약", "제약", "성분", "Ingredient", "20200101", 1, "a" * 64, "", "a1"],
     ])
     original = build_site.mfds_build_id(encoded)
-    monkeypatch.setattr(build_site, "MFDS_BLOCK_ROWS", build_site.MFDS_BLOCK_ROWS + 1)
+    monkeypatch.setattr(build_site, setting, getattr(build_site, setting) + 1)
     assert build_site.mfds_build_id(encoded) != original
-    monkeypatch.setattr(build_site, "MFDS_GRAM_BUCKETS", build_site.MFDS_GRAM_BUCKETS + 1)
-    assert build_site.mfds_build_id(encoded) != original
+
+
+def test_mfds_pages_reject_shards_built_with_different_character_rules(tmp_path, monkeypatch):
+    name = "㐀㐁"
+    rows = [["1", name, "제약", "성분", "Ingredient", "20200101", 1, "a", "", "a1"]]
+    shard = f"grams/{build_site.gram_bucket(name)}.json"
+    current, previous = (tmp_path / version for version in ("current", "previous"))
+    for output in (current, previous):
+        output.mkdir()
+        if output == previous:
+            previous_gram = re.compile(f"{build_site.MFDS_GRAM.pattern}|[㐀-䶿]{{2}}")
+            monkeypatch.setattr(build_site, "MFDS_GRAM", previous_gram)
+        build = build_site.write_mfds_indexes(output, rows)
+        page = build_site.render_index_page([], "", mfds_build=build)
+        (output / "index.html").write_text(page, encoding="utf-8")
+
+    assert name not in json.loads((current / shard).read_text(encoding="utf-8"))["grams"]
+    assert json.loads((previous / shard).read_text(encoding="utf-8"))["grams"][name] == [0]
+    subprocess.run(["node", "-e", """
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
+const [current, previous, shard] = process.argv.slice(1);
+const read = (dir, file) => readFileSync(join(dir, file), 'utf8');
+for (const [pageDir, otherDir] of [[current, previous], [previous, current]]) {
+    const page = read(pageDir, 'index.html');
+    const guard = page.slice(page.indexOf('const mfdsBuild='), page.indexOf('const MFDS_FILE_CACHE='));
+    const checkBuild = runInNewContext(guard + '\\ncheckBuild');
+    const own = JSON.parse(read(pageDir, shard));
+    const other = JSON.parse(read(otherDir, shard));
+    assert.equal(checkBuild(own), own);
+    assert.throws(() => checkBuild(other), { name: 'Error', message: `product data build ${other.build}` });
+}
+""", str(current), str(previous), shard], check=True)
 
 
 def test_criterion_groups_and_items_are_newest_first():
@@ -865,6 +900,74 @@ def test_mfds_shards_cover_every_row_and_fragment(tmp_path):
     assert blocks[0]["withdrawn"] == ["", "", "2024-04-25 취하"]
     # Same value as gramBucket in assets/search-core.js (tests/search-core.test.js).
     assert build_site.gram_bucket("다파") == 40
+
+
+def test_python_mfds_indexes_match_node_search_core(tmp_path, monkeypatch):
+    newer_letter = "\U00010940"
+    rows = [
+        ["1", "다파진정", "시험제약", "다파글리플로진", "Dapagliflozin", "20200101", 1, "a", "", "a1"],
+        ["2", "다른정", "다른제약", "메트포르민", "Metformin", "20210101", 1, "b", "", "b1"],
+        ["3", "다파진정 10밀리그램", "시험제약", "다파글리플로진", "Dapagliflozin", "20220101", 1, "c", "", "c1"],
+        ["4", newer_letter * 2 + " 1", "시험제약", "별도성분", "", "20230101", 1, "d", "", "d1"],
+        ["5", f"혼합{newer_letter}", "시험제약", "혼합성분", "", "20240101", 1, "e", "", "e1"],
+        ["6", "ABΣ\uA7CE", "다른제약", "별도성분", "", "20250101", 1, "f", "", "f1"],
+    ]
+    monkeypatch.setattr(build_site, "MFDS_BLOCK_ROWS", 1)
+    build_site.write_mfds_indexes(tmp_path, rows)
+    subprocess.run(
+        ["node", "-e", """
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const [corePath, output, buckets, newerLetter] = process.argv.slice(1);
+const core = require(corePath);
+async function run() {
+    assert.equal(core.GRAM_BUCKETS, Number(buckets));
+    const read = async name => JSON.parse(await fs.readFile(path.join(output, name), 'utf8'));
+    const encoded = await read('search-index.json');
+    const full = core.buildMfdsIndex(encoded);
+    const results = ({ index, matches }) => matches.map(([tier, row]) => [tier, index.seqs[row]]);
+    for (const [query, expected, useFull] of [
+        ['다파진정', [[0, 1], [0, 3]], false],
+        ['다파', [[1, 1], [1, 3]], false],
+        ['Dapagliflozin', [[3, 1], [3, 3]], false],
+        ['시험제약', [[3, 1], [3, 3], [3, 4], [3, 5]], false],
+        ['다파진정 10밀리그램', [[2, 3]], false],
+        ['없는품목', [], false],
+        [newerLetter.repeat(2) + ' 1', [[0, 4]], true],
+        ['혼합' + newerLetter, [[0, 5]], false],
+        ['ABΣ\uA7CE', [[0, 6]], false],
+        ['BΣ\uA7CE', [[2, 6]], true],
+    ]) {
+        const terms = core.productTerms(core.searchTerms(query));
+        let fullLoads = 0;
+        const split = await core.productResults(terms, async name => {
+            const shard = await read(name);
+            assert.equal(shard.build, encoded.build);
+            return shard;
+        }, async () => { fullLoads++; return full; });
+        assert.deepEqual(results(split), results({ index: full, matches: core.matchMfds(full, terms) }), query);
+        assert.deepEqual(results(split), expected, query);
+        assert.equal(fullLoads, Number(useFull), query);
+    }
+    const indexed = new Set();
+    for (let bucket = 0; bucket < Number(buckets); bucket++) {
+        for (const gram of Object.keys((await read(`grams/${bucket}.json`)).grams)) {
+            assert.equal(core.gramBucket(gram), bucket);
+            indexed.add(gram);
+        }
+    }
+    for (const name of encoded.item_name) {
+        const grams = core.gramsOf(name.toLowerCase());
+        assert.ok(grams.every(gram => indexed.has(gram)), name);
+    }
+    assert.deepEqual(core.gramsOf(core.searchTerms('ABΣ\uA7CE')[0]), ['ab']);
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });
+""", str(build_site.ASSETS / "search-core.js"), str(tmp_path), str(build_site.MFDS_GRAM_BUCKETS),
+         newer_letter],
+        check=True,
+    )
 
 
 def test_product_link_searches_names_without_punctuation():
