@@ -53,6 +53,40 @@ def _document(entries: list[dict], attachments: list[dict] | None = None) -> dic
     }
 
 
+@pytest.fixture
+def class_names_table(tmp_path):
+    source = {
+        "title": "의약품분류표", "issuer": "식품의약품안전처", "rule": "예규 제223호",
+        "effective": "20260223", "url": "https://www.law.go.kr/",
+    }
+    path = tmp_path / "drug_class_names.json"
+    path.write_text(json.dumps({"source": source, "names": {"123": "자율신경제"}}), encoding="utf-8")
+    return path
+
+
+def test_class_name_check_covers_notices_and_published_hira_rows(class_names_table):
+    notices = [_document([_entry("고시 기준", "본문")])]
+    hira_rows = [{"class_no": "123"}, {"class_no": "일반원칙"}, {"class_no": "미상"}]
+    assert verify.validate_class_names(notices, hira_rows, class_names_table) == []
+
+    notices[0]["entries"][0]["class_header"] = "[142]"
+    hira_rows.append({"class_no": "999"})
+    errors = verify.validate_class_names(notices, hira_rows, class_names_table)
+    assert len(errors) == 2
+    assert "[142]" in errors[0] and "[999]" in errors[1]
+
+
+def test_class_name_check_rejects_missing_source_field_and_invalid_key(class_names_table):
+    table = json.loads(class_names_table.read_text(encoding="utf-8"))
+    del table["source"]["url"]
+    table["names"]["24"] = "잘못된 번호"
+    class_names_table.write_text(json.dumps(table), encoding="utf-8")
+
+    errors = verify.validate_class_names([], [], class_names_table)
+    assert len(errors) == 2
+    assert "[url]" in errors[0] and "[24]" in errors[1]
+
+
 def test_boundary_check_rejects_body_swallowed_into_title() -> None:
     title = "Sirolimus시럽제 (품명:라파뮨 시럽) " + "식품의약품안전처장이 인정한 범위 내에서 투여 시 약값 전액을 환자가 부담토록 함. " * 4
     errors = verify.entry_boundary_errors(_document([_entry(title, "본문")]))
@@ -198,7 +232,7 @@ def test_revision_title_check_rejects_balanced_prefix_of_sibling_revision() -> N
     ("attachments", "source_url", "https://law.go.kr/file", True),
 ])
 def test_validate_rechecks_normalized_links_despite_unchanged_fingerprint(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: str, field: str, url: str, allowed: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: str, field: str, url: str, allowed: bool, class_names_table: Path
 ) -> None:
     raw = tmp_path / "raw"
     version = raw / "version"
@@ -220,7 +254,7 @@ def test_validate_rechecks_normalized_links_despite_unchanged_fingerprint(
     monkeypatch.setattr(verify, "RAW", raw)
     monkeypatch.setattr(verify, "NORMALIZED", normalized)
     monkeypatch.setattr(verify, "validate_mfds_items", lambda: [])
-    monkeypatch.setattr(verify, "validate_hira_baselines", lambda _: [])
+    monkeypatch.setattr(verify, "DATA", class_names_table.parent)
     monkeypatch.setattr(ingest, "DB_PATH", tmp_path / "criteria.db")
     monkeypatch.setattr(verify, "DB_PATH", ingest.DB_PATH)
     ingest._rebuild_database([document])

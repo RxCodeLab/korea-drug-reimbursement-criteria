@@ -11,6 +11,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Iterable
 
+from class_names import resolve_class_headings
 from common import DATA, DB_PATH, RAW, has_credential_query, is_official_https_url
 from documents import normalize_punctuation, table_grid
 from ingest import RE_PUMMYEONG, norm_title
@@ -331,19 +332,57 @@ def validate(*, outline_warnings: list[str] | None = None) -> list[str]:
     errors.extend(validate_mfds_items())
 
     errors.extend(validate_database(normalized))
-    errors.extend(validate_hira_baselines(normalized.values()))
+    notices = list(normalized.values())
+    hira_rows, hira_errors = _published_hira_rows(notices, DATA)
+    errors.extend(hira_errors)
+    errors.extend(validate_class_names(notices, hira_rows, DATA / "drug_class_names.json"))
     return errors
 
 
 def validate_hira_baselines(documents, data: Path | None = None, *, required: bool = False) -> list[str]:
-    data = DATA if data is None else data
+    return _published_hira_rows(documents, DATA if data is None else data, required=required)[1]
+
+
+def _published_hira_rows(documents, data: Path, *, required: bool = False) -> tuple[list[dict], list[str]]:
     try:
         from hira_drug_site import select_baselines
 
-        select_baselines(documents, data, required=required)
+        rows, _ = select_baselines(documents, data, required=required)
     except (ImportError, OSError, KeyError, TypeError, ValueError) as exc:
-        return [f"HIRA 단독 기준 검증 실패: {exc}"]
-    return []
+        return [], [f"HIRA 단독 기준 검증 실패: {exc}"]
+    return rows, []
+
+
+def validate_class_names(notices: list[dict], hira_rows: list[dict], path: Path) -> list[str]:
+    try:
+        table = json.loads(path.read_text(encoding="utf-8"))
+        source, names = table["source"], table["names"]
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        return [f"{path}: 분류명 표를 읽을 수 없습니다: {exc}"]
+
+    errors = []
+    for field in ("title", "issuer", "rule", "effective", "url"):
+        value = source.get(field) if isinstance(source, dict) else None
+        if not isinstance(value, str) or not value.strip():
+            errors.append(f"{path}: 분류명 표 출처 필드 누락 또는 오류 [{field}]")
+    if not isinstance(names, dict):
+        return errors + [f"{path}: 분류명 표 names는 객체여야 합니다"]
+
+    table_names = {}
+    for number, name in names.items():
+        if not re.fullmatch(r"[0-9]{3}", number):
+            errors.append(f"{path}: 분류명 표 키는 세 자리 숫자여야 합니다 [{number}]")
+        elif not isinstance(name, str) or not name.strip():
+            errors.append(f"{path}: 분류명 표에 이름이 없습니다 [{number}]")
+        else:
+            table_names[number] = name
+
+    headings = resolve_class_headings(notices, table_names)
+    numbers = {entry["class_no"] for notice in notices for entry in notice["entries"]}
+    numbers.update(row["class_no"] for row in hira_rows)
+    errors.extend(f"공개 급여기준의 분류명이 없습니다 [{number}]" for number in sorted(numbers)
+                  if re.fullmatch(r"[0-9]{3}", number) and number not in headings)
+    return errors
 
 
 def validate_database(normalized: dict[str, dict]) -> list[str]:
