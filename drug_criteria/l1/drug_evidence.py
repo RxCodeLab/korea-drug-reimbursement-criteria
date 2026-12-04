@@ -1,4 +1,5 @@
 import hashlib
+import random
 import re
 import sys
 from collections import defaultdict
@@ -6,8 +7,15 @@ from difflib import SequenceMatcher
 from unicodedata import normalize
 
 from drug_criteria.contracts.publication import hira_document
+from drug_criteria.contracts.criteria_constants import norm_title
+from drug_criteria.contracts.drug_l1 import item_key
 from drug_criteria.contracts.text_normalization import normalize_punctuation
-from drug_criteria.parsing.hira_drug import DATE, POPUP_ID, date_ok, title_head
+from drug_criteria.infra.common import DATA, validate_credential_fields
+from drug_criteria.l1.mohw_drug import omissions
+from drug_criteria.parsing.hira_drug import DATE, LIST_NOTICE as PORTAL_NOTICE, POPUP_ID, date_ok, parse_popup, title_head, title_parts
+from drug_criteria.sources.hira.cache import HANDBOOK_CITATION, cached_handbooks, popup_path
+from drug_criteria.sources.hira.drug_portal import NOTICE_CACHE
+
 
 
 NOTICE = re.compile(r"[0-9]{4}-[0-9]+")
@@ -287,3 +295,187 @@ def baseline_documents(rows, excluded):
     for row, reason in excluded:
         print(f"HIRA 기준 제외 [{row['popup_id']}] {row['title']} · {reason}")
     return [hira_document(row) for row in rows]
+
+
+QA_TITLE = re.compile(r"질의\s*(?:및\s*)?응답|Q\s*&\s*A", re.I)
+
+
+def tracker_index(data_root=DATA, notice_cache=NOTICE_CACHE):
+    from drug_criteria.contracts.law_fields import EFFECTIVE, ISSUED, NUMBER, SEQUENCE
+    from drug_criteria.storage.l1 import read_json
+
+    notices = read_json(data_root / "versions.json")
+    official = read_json(notice_cache) if notice_cache.exists() else []
+    validate_credential_fields(official)
+    by_notice = defaultdict(set)
+    for version in official + notices:
+        by_notice[version[NUMBER]].add((version[ISSUED], version[EFFECTIVE]))
+    by_notice = {number: {"issued": issued, "effective": effective}
+                 for number, dates in by_notice.items() if len(dates) == 1
+                 for issued, effective in dates}
+    tracker = defaultdict(set)
+    keys = set()
+    for notice in notices:
+        for entry in read_json(data_root / "normalized" / f"{notice[SEQUENCE]}.json")["entries"]:
+            if entry["action"] in {"신설", "변경", "삭제", ""} and entry["class_no"]:
+                key = item_key(notice[NUMBER], norm_title(entry["class_no"], entry["title"]), entry["title"])
+                tracker[norm_title("", entry["title"])].add(entry["class_no"])
+                keys.add(key)
+    return tracker, keys, by_notice
+
+
+def inventory_item(row, popup, tracker, notices, handbook):
+    item = dict(row)
+    class_no, head = title_parts(row["list_title"])
+    basis = PORTAL_NOTICE.search(row["basis"])
+    notice_no = basis[1] if basis else None
+    metadata = notices.get(notice_no, {})
+    item.update({"title": row["list_title"], "history": [], "text": None, "superseded": None,
+                 "html_sha256": None, "published": None})
+    current = []
+    if popup:
+        item.update(popup)
+        class_no, head = popup["class_no"], popup["head"]
+        current = [reference["effective"] for reference in popup["current_references"]
+                   if reference["notice_no"] == notice_no and reference["effective"]]
+    date_options = set(current)
+    local_date = metadata.get("effective")
+    effective = next(iter(date_options)) if len(date_options) == 1 else local_date if not date_options else None
+    effective_source = "본문 시행일" if len(date_options) == 1 else "수집 고시 시행일" if effective else None
+    title_key = norm_title("", head)
+    candidates = tracker.get(title_key, set())
+    class_source = "HIRA" if class_no else None
+    evidence = sorted(handbook.get((notice_no, title_key), set()))
+    reference_classes = {code for code, _, _ in evidence}
+    reference_dates = {date for _, _, date in evidence}
+    if not class_no and len(reference_classes) == 1:
+        class_no = next(iter(reference_classes))
+        class_source = "HIRA 약제 기준집"
+        item["class_reference"] = sorted({url for _, url, _ in evidence})
+    if not effective and not date_options and len(reference_dates) == 1:
+        effective = next(iter(reference_dates))
+        effective_source = "HIRA 약제 기준집 시행일"
+    if not class_no and len(candidates) == 1:
+        class_no = next(iter(candidates))
+        class_source = "트래커 제목에서 추정"
+    if class_no:
+        match = "matched" if class_no in candidates else "hira_only"
+    else:
+        match = "ambiguous" if candidates else "hira_only"
+    if QA_TITLE.search(item["title"]) or QA_TITLE.search(row["list_title"]):
+        match = "out_of_scope"
+    item.update({"notice_no": notice_no, "issued": metadata.get("issued"),
+                 "effective": effective, "effective_source": effective_source,
+                 "class_no": class_no, "class_source": class_source, "match": match,
+                 "item_id": item_key(notice_no, norm_title(class_no or "미상", head), item["title"]),
+                 "path": ["Ⅱ. 약제", *([f"[{class_no}]"] if class_no else [])]})
+    return item
+
+
+def collect_details(portal, drug_rows, *, data_root=DATA, notice_cache=NOTICE_CACHE):
+    tracker, keys, notices = tracker_index(data_root, notice_cache)
+    citations, _ = cached_handbooks(portal.portal_dir / "raw")
+    handbook = defaultdict(set)
+    for key, sources in citations.items():
+        for class_no, url, line in sources:
+            citation = HANDBOOK_CITATION.search(line)
+            date = f"20{citation[2]}{int(citation[3]):02}{int(citation[4]):02}"
+            handbook[key].add((class_no, url, date))
+    items = []
+    errors = []
+    for index, row in enumerate(drug_rows, 1):
+        if not POPUP_ID.fullmatch(row["id"]):
+            raise ValueError("약제 팝업 ID 형식이 올바르지 않습니다")
+        name = popup_path(portal.portal_dir / "raw", row["id"]).name
+        popup = None
+        try:
+            popup = parse_popup(portal.get(name, row["url"]), row)
+        except (RuntimeError, ValueError, OSError):
+            errors.append({"id": row["id"], "reason": "팝업을 가져오거나 읽지 못했습니다"})
+        items.append(inventory_item(row, popup, tracker, notices, handbook))
+        if index % 50 == 0 or index == len(drug_rows):
+            print(f"팝업 {index}/{len(drug_rows)}건 확인, 실패 {len(errors)}건", flush=True)
+    matches = {item["item_id"] for item in items if item["match"] == "matched"}
+    return {"items": items, "tracker_count": len(keys), "matched_tracker_ids": sorted(matches),
+            "tracker_only_ids": sorted(keys - matches), "detail_errors": errors}
+
+
+def audit_current_references(by_id, items, notices):
+    from drug_criteria.contracts.law_fields import EFFECTIVE, NUMBER
+    from drug_criteria.l1.mohw_drug import notice_order as drug_notice_order
+
+    known = {notice[NUMBER]: notice for notice in notices}
+    issues = []
+    for item in items:
+        if item["match"] == "out_of_scope":
+            continue
+        local = by_id.get(item["item_id"], [])
+        latest = next((row for row in reversed(local) if row["source"]["publisher"] == "MOHW"), None)
+        latest_no = latest["source"]["notice_no"] if latest else None
+        references = {(ref["notice_no"], ref["effective"]) for ref in item.get("current_references", [])}
+        if item["notice_no"] and not any(number == item["notice_no"] for number, _ in references):
+            references.add((item["notice_no"], item["effective"]))
+        for number, effective in sorted(references, key=lambda ref: (ref[0], ref[1] or "")):
+            date = effective or (known[number][EFFECTIVE] if number in known else None)
+            newer = latest is not None and (
+                (date_ok(date) and date > latest["valid_from"])
+                or (number in known and latest_no in known and
+                    drug_notice_order(known[number]) > drug_notice_order(known[latest_no])))
+            if number in known and latest and not newer:
+                continue
+            issues.append({"id": item["id"], "item_id": item["item_id"], "match": item["match"],
+                           "notice_no": number, "effective": date, "absent": number not in known,
+                           "newer": newer, "local_notice": latest_no,
+                           "local_effective": latest["valid_from"] if latest else None,
+                           "superseded": bool(item["superseded"]), "url": item["url"],
+                           "html_sha256": item["html_sha256"]})
+    return issues
+
+
+def compare_current(records, items, as_of, sample_size=30, seed=20261203):
+    current = {row["item_id"]: row for row in records if row["source"]["publisher"] == "MOHW"
+               and row["status"] == "in_force" and row["valid_from"] <= as_of
+               and (row["valid_to"] is None or as_of < row["valid_to"])}
+    pages = defaultdict(list)
+    for item in items:
+        if (item["match"] == "matched" and item["item_id"] in current and item["text"]
+                and not item["superseded"]
+                and (item["effective"] or item["mtgHmeDd"]) <= as_of):
+            pages[item["item_id"]].append(item)
+    eligible = {}
+    tied = []
+    for item_id, choices in pages.items():
+        newest = max(item["effective"] or item["mtgHmeDd"] for item in choices)
+        latest = [item for item in choices if (item["effective"] or item["mtgHmeDd"]) == newest]
+        if len(latest) == 1:
+            eligible[item_id] = latest[0]
+        else:
+            tied.append(item_id)
+    sample = []
+    for item_id in random.Random(seed).sample(sorted(eligible), min(sample_size, len(eligible))):
+        local, portal = current[item_id], eligible[item_id]
+        reasons = []
+        if local["source"]["notice_no"] != portal["notice_no"]:
+            reasons.append("notice_mismatch")
+        if not date_ok(portal["effective"]):
+            reasons.append("hira_effective_unknown")
+        elif local["valid_from"] != portal["effective"]:
+            reasons.append("effective_mismatch")
+        if local["source"].get("partial") or omissions(portal["text"]):
+            reasons.append("partial_text")
+        if local["source"].get("end_unknown"):
+            reasons.append("unverified_successor")
+        ratio = None
+        if reasons:
+            verdict = "not_comparable"
+        else:
+            left, right = (re.sub(r"\s+", "", text) for text in (local["text"], portal["text"]))
+            ratio = 1.0 if left == right else SequenceMatcher(None, left, right, autojunk=False).ratio()
+            verdict = "exact" if left == right else "minor" if ratio >= 0.98 else "major"
+        sample.append({"item_id": item_id, "hira_id": portal["id"],
+                       "local_notice": local["source"]["notice_no"], "hira_notice": portal["notice_no"],
+                       "local_effective": local["valid_from"], "hira_effective": portal["effective"],
+                       "verdict": verdict, "causes": reasons,
+                       "similarity": round(ratio, 4) if ratio is not None else None})
+    return {"as_of": as_of, "seed": seed, "eligible": len(eligible),
+            "tied_ids": sorted(tied), "sample": sample}

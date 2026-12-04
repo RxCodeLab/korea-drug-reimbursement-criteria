@@ -27,3 +27,15 @@ public/
 Thumbs.db
 
 data/publication-inputs.json
+
+/data/raw_benefit/
+/data/raw_hira/
+/data/hira_portal/
+/data/hira_books/
+/data/raw_law_pre2018/
+/data/versions_benefit.json
+/data/lineage_benefit.json
+/data/normalized_benefit/
+/data/items/
+/data/items_run1/
+/data/embeddings/

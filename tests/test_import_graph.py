@@ -15,14 +15,24 @@ PACKAGE = "drug_criteria"
 ROOT_SHIMS = {"build_site", "ingest", "search"}
 CLI_MODULES = {
     f"{PACKAGE}.cli.{name}" for name in (
-        "build_mfds_db", "build_site", "fetch_law", "fetch_mfds", "hira_drug",
-        "ingest", "outline_export", "search", "verify",
+        "audit_hira_drug",
+        "build_mfds_db",
+        "build_site",
+        "consolidate_drug",
+        "fetch_law",
+        "fetch_mfds",
+        "hira_drug",
+        "ingest",
+        "outline_export",
+        "search",
+        "verify",
     )
 }
 IMPLEMENTATION_ENTRIES = {
     "search.local", "sources.law.drug",
 }
 PURE_MODULES = {
+    "contracts.drug_l1", "contracts.law_fields",
     "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization", "parsing.outline",
     "contracts.table_records", "parsing.annex_titles", "parsing.hira_drug", "parsing.mfds_text",
     "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement",
@@ -47,11 +57,18 @@ UNSAFE_NAMES = {
 }
 
 ALLOWED_IMPORTS = {
+    "cli.audit_hira_drug": {
+        "contracts.paths", "infra.checked_files", "infra.common", "l1.drug_evidence", "l1.mohw_drug",
+        "parsing.hira_drug", "sources.hira.drug_portal", "storage.l1",
+    },
     "cli.build_mfds_db": {"contracts.mfds_paths", "storage.mfds_db"},
     "cli.build_site": {
         "contracts.paths", "contracts.publication", "infra.common", "ingest.publication", "site.build",
         "site.inputs", "site.publish", "storage.criteria_db", "storage.fingerprints", "storage.normalized",
         "l1.drug_evidence", "verify.hira_snapshot",
+    },
+    "cli.consolidate_drug": {
+        "infra.common", "l1.drug_evidence", "l1.mohw_drug", "parsing.hira_drug", "storage.l1",
     },
     "cli.fetch_law": {"sources.law.drug"},
     "cli.fetch_mfds": {"infra.common", "sources.mfds.collector", "storage.mfds_state"},
@@ -68,6 +85,8 @@ ALLOWED_IMPORTS = {
     "contracts.criterion_text": {
         "contracts.criteria_constants", "contracts.table_records", "contracts.text_normalization",
     },
+    "contracts.drug_l1": set(),
+    "contracts.law_fields": set(),
     "contracts.mfds_paths": {"contracts.paths"},
     "contracts.paths": set(),
     "contracts.product_names": set(),
@@ -76,6 +95,7 @@ ALLOWED_IMPORTS = {
     "contracts.table_records": set(),
     "contracts.table_text": {"contracts.table_records"},
     "contracts.text_normalization": set(),
+    "infra.checked_files": {"infra.common"},
     "infra.clock": set(),
     "infra.common": {"contracts.paths"},
     "ingest.drug": {
@@ -94,7 +114,16 @@ ALLOWED_IMPORTS = {
     "ingest.publication": {
         "contracts.criterion_text", "ingest.paragraphs",
     },
-    "l1.drug_evidence": {"contracts.publication", "contracts.text_normalization", "parsing.hira_drug"},
+    "l1.drug_evidence": {
+        "contracts.criteria_constants", "contracts.drug_l1", "contracts.law_fields", "contracts.publication",
+        "contracts.text_normalization", "infra.common", "l1.mohw_drug", "parsing.hira_drug",
+        "sources.hira.cache", "sources.hira.drug_portal", "storage.l1",
+    },
+    "l1.mohw_drug": {
+        "contracts.criteria_constants", "contracts.drug_l1", "contracts.law_fields",
+        "contracts.text_normalization", "infra.checked_files", "infra.common", "parsing.documents",
+        "parsing.hira_drug", "storage.l1",
+    },
     "parsing.annex_boundaries": {
         "contracts.criteria_constants", "contracts.text_normalization", "parsing.annex_titles",
         "parsing.table_ownership", "parsing.table_placement",
@@ -149,6 +178,9 @@ ALLOWED_IMPORTS = {
     "site.publish": set(),
     "site.urls": set(),
     "sources.hira.cache": {"contracts.criteria_constants", "contracts.text_normalization", "parsing.hira_drug"},
+    "sources.hira.drug_portal": {
+        "contracts.law_fields", "infra.checked_files", "infra.common", "parsing.hira_drug", "sources.law.drug",
+    },
     "sources.law.drug": {"infra.common"},
     "sources.law.renditions": {"infra.common"},
     "sources.mfds.client": {
@@ -168,6 +200,7 @@ ALLOWED_IMPORTS = {
     "storage.criteria_db": {"infra.common"},
     "storage.fingerprints": {"infra.common"},
     "storage.hira_snapshot": {"infra.common"},
+    "storage.l1": {"infra.checked_files", "infra.common"},
     "storage.mfds": {"contracts.criteria_constants", "contracts.mfds_paths", "infra.clock", "infra.common"},
     "storage.mfds_db": {"contracts.criteria_constants", "storage.mfds"},
     "storage.mfds_public": {"infra.common"},
