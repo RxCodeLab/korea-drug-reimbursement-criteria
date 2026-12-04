@@ -18,6 +18,7 @@ const columnar = rows => {
   index.item_seq = rows.map(row => row.seq);
   index.item_name = rows.map(row => row.name);
   index.revision_count = rows.map(row => row.revisions ?? 1);
+  index.detail_version = rows.map(row => row.version ?? String(row.seq));
   return index;
 };
 const product = (seq, name, overrides = {}) => ({
@@ -103,6 +104,7 @@ test('materializeMfds builds a row object', () => {
   assert.equal(item.main_item_ingr, '다파글리플로진');
   assert.equal(item.permit_date, '20200101');
   assert.equal(item.revision_count, 2);
+  assert.equal(item.detail_version, '1');
   assert.equal(item.withdrawn, '');
   assert.equal(item.source_url, 'https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=1');
   assert.equal(item.tier, 2);
@@ -192,7 +194,8 @@ const shards = (rows, blockRows) => {
       ...Object.fromEntries(['item_seq', 'item_name', 'revision_count', 'entp_name', 'main_item_ingr', 'main_item_ingr_eng', 'permit_date', 'withdrawn']
         .map(field => [field, ids.map(i => field === 'item_seq' ? rows[i].seq : field === 'item_name' ? rows[i].name
           : field === 'revision_count' ? (rows[i].revisions ?? 1) : fieldOf(rows[i], field))])),
-      content_group: ids.map(i => columnar(rows).content_group[i]) };
+      content_group: ids.map(i => columnar(rows).content_group[i]),
+      detail_version: ids.map(i => columnar(rows).detail_version[i]) };
     blocks.push(ids);
     for (const i of ids) for (const text of [rows[i].name, rows[i].main_item_ingr, rows[i].main_item_ingr_eng, rows[i].entp_name]) {
       const chars = Array.from(text.toLowerCase());
@@ -323,4 +326,43 @@ test('numberedLines breaks only at the next item number', () => {
 test('productBaseLabel gives one label for a combination in any order', () => {
   assert.equal(core.productBaseLabel('메트포르민염산염|다파글리플로진프로판디올수화물', SUFFIXES),
                core.productBaseLabel('다파글리플로진프로판디올수화물|메트포르민염산염', SUFFIXES));
+});
+
+test('criterion search normalizes whitespace in indexed text and ranking', () => {
+  const drug = { ...criterion('drug', 'Drug\t Name', '20240101'), body: '', aliases: 'Trial\u00a0\u00a0Name' };
+  const body = { ...criterion('body', 'Other', '20260601'), body: 'Drug\n   Name, Trial\nName' };
+  for (const phrase of ['Drug Name', 'Trial Name']) {
+    const terms = core.searchTerms(phrase);
+    const matching = [body, drug].map(core.searchableCriterion).filter(record => record.hay.includes(terms[0]));
+    assert.deepEqual(core.groupCriteria(matching, terms).map(group => group[0].key), ['drug', 'body']);
+  }
+});
+
+test('an older matching title ranks its criterion above a newer body-only group', () => {
+  const records = [
+    criterion('drug', 'Other title', '20250101'),
+    criterion('drug', 'Drug name', '20240101'),
+    criterion('body', 'Unrelated title', '20260101'),
+  ];
+  const groups = core.groupCriteria(records, ['drug name']);
+  assert.deepEqual(groups.map(group => group[0].key), ['drug', 'body']);
+  assert.deepEqual(groups[0].map(record => record.effective_date), ['20250101', '20240101']);
+});
+
+test('normalized product matches agree across full and shard indexes', async () => {
+  const rows = [
+    product(1, 'Trial\t\tName'),
+    product(2, 'Other', { entp_name: 'Trial\u00a0 Name' }),
+    product(3, 'Unrelated', { main_item_ingr: 'Trial\nName' }),
+    product(4, 'Different', { main_item_ingr_eng: 'Trial\r\nName' }),
+    product(5, 'Trial-Name'),
+  ];
+  const terms = core.searchTerms(' Trial   Name ');
+  const full = core.buildMfdsIndex(columnar(rows));
+  const sharded = await core.productResults(terms, shards(rows, 1), async () => assert.fail('Expected shard search'));
+  const keys = (index, matches) => matches.map(([tier, row]) => [tier, index.seqs[row]]);
+  const expected = [[0, 1], [3, 2], [3, 3], [3, 4]];
+  assert.deepEqual(keys(full, core.matchMfds(full, terms)), expected);
+  assert.deepEqual(keys(sharded.index, sharded.matches), expected);
+  assert.equal(core.materializeMfds(sharded.index, 0, 0).detail_version, '1');
 });

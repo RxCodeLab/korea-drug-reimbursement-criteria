@@ -49,6 +49,8 @@ function noticeBody(record){
   return {body,hasSections};
 }
 let revisionId=0;
+const officialHiraUrl=url=>typeof url==='string'&&!/[\\\x00-\x20\x7f]/.test(url)&&
+  /^https:\/\/(www|repository)\.hira\.or\.kr(?::443)?(?:[/?#]|$)/i.test(url);
 function revisionNode(record,latest){
   const hira=Boolean(record.hira_url);
   const revision=el('div',undefined,latest&&!hira?'criterion-revision latest':'criterion-revision');
@@ -61,9 +63,12 @@ function revisionNode(record,latest){
   head.id=`revision-${++revisionId}`;head.tabIndex=-1;
   const source=el('p',undefined,'meta revision-source');
   if(hira){
-    const link=el('a','건강보험심사평가원 보험인정기준');
-    link.href=record.hira_url;link.target='_blank';link.rel='noopener';
-    source.append('기준 본문 출처 · ',link);
+    const label='건강보험심사평가원 보험인정기준';
+    source.append('기준 본문 출처 · ');
+    if(officialHiraUrl(record.hira_url)){
+      const link=el('a',label);
+      link.href=record.hira_url;link.target='_blank';link.rel='noopener';source.append(link);
+    }else source.append(label);
   }else source.append(noticeLink(record.sequence,'보건복지부 고시 원문'));
   const summary=el('summary');
   summary.append(el('span','기준 본문 펼치기','show-body'),el('span','기준 본문 접기','hide-body'));
@@ -71,7 +76,7 @@ function revisionNode(record,latest){
     const {body,hasSections}=noticeBody(record);
     if(!hira)details.append(el('p',`첨부 자료: ${record.source_name}`,'meta attachment'));
     details.append(body);
-    if(hasSections||Array.from(record.body).length>=600)details.append(jump('시행일·원문 링크로 돌아가기',head.id,true));
+    if(hasSections||Array.from(record.body).length>=600)details.append(jump('시행일·원문 링크로 돌아가기',head.id));
   },'rev'));
   return revision;
 }
@@ -79,15 +84,17 @@ function revisionNode(record,latest){
 function paged(section,count,limit,drawOne,moreLabel,list=section){
   const more=el('button',undefined,'more');more.type='button';
   let drawn=0;
-  const draw=()=>{
+  const draw=(moveFocus=false)=>{
     const end=Math.min(drawn+limit,count),frag=document.createDocumentFragment();
     for(;drawn<end;drawn++)drawOne(drawn,frag);
+    const first=frag.firstElementChild;
     list.insertBefore(frag,list===section?more:null);
+    if(moveFocus&&first){first.tabIndex=-1;first.focus()}
     const left=count-drawn;
     more.hidden=!left;
     if(left)more.textContent=moreLabel(left.toLocaleString());
   };
-  more.addEventListener('click',draw);
+  more.addEventListener('click',()=>draw(true));
   section.append(more);
   draw();
 }
@@ -140,9 +147,13 @@ function loadOnOpen(details,body,label,load,draw){
   const run=async()=>{
     if(state==='busy'||state==='done')return;
     state='busy';status.textContent=`${label} 불러오는 중…`;
-    const doc=await load();
+    let failure=`${label} 자료를 불러오지 못했습니다.`;
+    const doc=await load().catch(error=>{
+      if(error instanceof StaleBuild)failure+=' 사이트가 갱신되었습니다. 계속 실패하면 새로고침해 주세요.';
+      return null;
+    });
     if(!doc){
-      state='failed';status.replaceChildren(retryNote(label,`${label} 자료를 불러오지 못했습니다.`,run));
+      state='failed';status.replaceChildren(retryNote(label,failure,run));
       return;
     }
     state='done';status.remove();draw(doc);
@@ -150,7 +161,19 @@ function loadOnOpen(details,body,label,load,draw){
   details.addEventListener('toggle',()=>{if(details.open)run()});
 }
 // Resolves the item file, or null when it could not be fetched.
-const loadItem=item=>getJson(`mfds/items/${item.item_seq}.json`).catch(()=>null);
+async function loadItem(item){
+  const version=item.detail_version,url=`mfds/items/${item.item_seq}.json?v=${version}`;
+  const check=file=>{
+    if(!version||file.detail_version!==version)throw new StaleBuild('품목 상세 자료가 갱신되었습니다.');
+    return file;
+  };
+  try{
+    return await getJson(url).then(check);
+  }catch(error){
+    if(!(error instanceof StaleBuild))return null;
+    return getJson(url,{cache:'reload'}).then(check);
+  }
+}
 const revisionDate=revision=>revision.official_revision_date?`허가사항 변경일 ${revision.official_revision_date}`
   :`${revision.first_observed_at.slice(0,10)} ~ ${revision.last_observed_at.slice(0,10)} 확인`;
 const eeText=text=>el('div',numberedLines(text),'ee');
@@ -230,14 +253,16 @@ function mfdsNode(index,matches){
   return section;
 }
 // Scrolls without touching location.hash so the ?q= URL stays intact.
-function jump(label,id,focus=false){
+function jump(label,id){
   const a=el('a',label);a.href=`#${id}`;
   a.addEventListener('click',event=>{
     event.preventDefault();const target=document.getElementById(id);if(!target)return;
     if(target.tagName==='DETAILS')target.open=true;
     const stickyHeight=bar.offsetHeight||q.parentElement.offsetHeight;
     target.style.scrollMarginTop=`${stickyHeight+12}px`;
-    if(focus)target.focus({preventScroll:true});
+    const focused=target.tagName==='DETAILS'?target.firstElementChild:target;
+    if(focused===target)target.tabIndex=-1;
+    focused.focus({preventScroll:true});
     target.scrollIntoView({block:'start'});
   });
   return a;
@@ -317,7 +342,9 @@ function renderStatus(){
   if(!root.childElementCount&&complete){
     const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
     edit.type='button';edit.addEventListener('click',()=>{q.focus();q.select()});
-    empty.append(el('h2','문구 일치 결과 0건'),
+    const message='문구 일치 결과 0건';
+    status.append(el('p',message));
+    empty.append(el('h2',message),
       el('p','성분명이나 제품명으로 다시 검색해 보세요. 결과가 없어도 급여 제외를 뜻하지 않습니다. 급여 여부는 공식 고시나 심평원에서 확인하세요.'),edit);
     root.append(empty);
   }
@@ -340,6 +367,7 @@ function render(){
   const documents=documentsNode(view.documents);if(documents)root.append(documents);
   if(products.length)showProducts(view,products);
   else renderStatus();
+  ensureDocuments();
 }
 function placeSection(id,node,before){
   document.getElementById(id)?.remove();
@@ -368,8 +396,9 @@ function refreshDocuments(){
   view.documents=matching(data.documents.rows,terms);
   placeSection('sec-docs',documentsNode(view.documents));
 }
-const initialQuery=new URLSearchParams(location.search).get('q');if(initialQuery){q.value=initialQuery;intro.hidden=true}
-const syncUrl=()=>{const term=q.value.trim();history.replaceState(null,'',term?`?q=${encodeURIComponent(term)}`:location.pathname)};
+const initialQuery=new URLSearchParams(location.search).get('q');
+if(initialQuery!==null)q.value=initialQuery;
+const syncUrl=()=>{history.replaceState(null,'',queryTerms().length?`?q=${encodeURIComponent(q.value.trim())}`:location.pathname)};
 let renderTimer=null;const scheduleRender=()=>{clearTimeout(renderTimer);renderTimer=setTimeout(render,150)};
 const getJson=(url,options)=>fetch(url,options).then(r=>{if(!r.ok)throw new Error(`HTTP ${r.status}`);return r.json()});
 // Product files of one build only: a file from another build would pair rows with the wrong row numbers.
@@ -378,7 +407,7 @@ class StaleBuild extends Error{}
 const checkBuild=file=>{if(file.build!==mfdsBuild)throw new StaleBuild(`product data build ${file.build}`);return file};
 // Bounded caches: a phone browsing many queries should not keep every block it ever loaded.
 const MFDS_FILE_CACHE=200,PRODUCT_QUERY_CACHE=8;
-const remember=(cache,key,value,limit)=>{cache.set(key,value);if(cache.size>limit)cache.delete(cache.keys().next().value);value.catch(()=>cache.delete(key))};
+const remember=(cache,key,value,limit)=>{cache.set(key,value);if(cache.size>limit)cache.delete(cache.keys().next().value);value.catch(()=>{if(cache.get(key)===value)cache.delete(key)})};
 const mfdsFiles=new Map();
 function loadMfds(path){
   if(!mfdsFiles.has(path))remember(mfdsFiles,path,getJson(`mfds/${path}?v=${mfdsBuild}`).then(checkBuild),MFDS_FILE_CACHE);
@@ -425,9 +454,9 @@ function loadCriteria(){
 // running is dropped when the full index starts and restarted afterwards.
 let documentsDownload=null;
 function ensureDocuments(){
-  if(data.documents.state!=='idle'||data.mfds.state==='loading')return;
+  if(!view||data.criteria.state==='loading'||data.documents.state!=='idle'||data.mfds.state==='loading')return;
   data.documents.state='loading';
-  if(view)renderStatus();else render();
+  renderStatus();
   const download=documentsDownload=new AbortController();
   getJson('documents-index.json',{priority:'low',signal:download.signal}).then(raw=>{
     if(download.signal.aborted)return;
@@ -441,11 +470,15 @@ function pauseDocuments(){
   data.documents.state='idle';
   if(view)renderStatus();
 }
-if(initialQuery)render();
+if(queryTerms().length)render();
+else if(initialQuery!==null)syncUrl();
 loadCriteria().then(ensureDocuments);
-q.addEventListener('input',()=>{syncUrl();scheduleRender()});
+const handleInput=()=>{syncUrl();scheduleRender()};
+q.addEventListener('compositionstart',()=>clearTimeout(renderTimer));
+q.addEventListener('compositionend',handleInput);
+q.addEventListener('input',event=>{if(!event.isComposing)handleInput()});
 // Enter searches at once; on touch screens it also closes the keyboard so the results are visible.
-q.addEventListener('keydown',event=>{if(event.key!=='Enter')return;clearTimeout(renderTimer);render();if(matchMedia('(pointer:coarse)').matches)q.blur()});
+q.addEventListener('keydown',event=>{if(event.key!=='Enter'||event.isComposing)return;clearTimeout(renderTimer);render();if(matchMedia('(pointer:coarse)').matches)q.blur()});
 // Focus the box only on a fresh desktop visit; on phones and ?q= links the keyboard would cover the results.
-if(!initialQuery&&matchMedia('(pointer:fine)').matches)q.focus();
+if(!queryTerms().length&&matchMedia('(pointer:fine)').matches)q.focus();
 intro.addEventListener('click',event=>{const button=event.target.closest('button[data-q]');if(!button)return;q.value=button.dataset.q;syncUrl();render()});

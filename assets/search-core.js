@@ -5,7 +5,8 @@ const dateLabel=date=>`${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6)}`;
 const byNewest=(a,b)=>b.effective_date.localeCompare(a.effective_date)||b.sequence.localeCompare(a.sequence);
 const baseName=name=>name.replace(/[(].*$/,'');
 const brandName=name=>baseName(name).replace(/[0-9][0-9./]*(밀리그램|밀리그람|그램|그람|밀리리터|리터|마이크로그램|mg|㎎|㎍|ml|㎖|g|iu|%|만단위|단위).*$/i,'').trim().toLowerCase();
-const searchableCriterion=record=>({...record,hay:(record.title+'\n'+record.body+'\n'+(record.class_header||'')+'\n'+dateLabel(record.effective_date)+'\n'+record.effective_date+'\n고시 제'+record.notice_number+'호'+(record.aliases?'\n'+record.aliases:'')).toLowerCase()});
+const normalizeSearchText=text=>text.toLowerCase().replace(/\s+/g,' ').trim();
+const searchableCriterion=record=>({...record,hay:normalizeSearchText(record.title+'\n'+record.body+'\n'+(record.class_header||'')+'\n'+dateLabel(record.effective_date)+'\n'+record.effective_date+'\n고시 제'+record.notice_number+'호'+(record.aliases?'\n'+record.aliases:''))});
 const distinctClassHeader=record=>{const header=record.class_header.replace(/^\[[^\]]+\]\s*/,'').replace(/\s+/g,''),title=record.title.replace(/\s+/g,'');return header&&!header.startsWith(title)&&!title.startsWith(header)};
 const TRUNCATED='\n\n[검색 색인에는 본문 일부만 표시됩니다. 전체 내용은 DB에서 확인하세요.]';
 // Results drawn per '더 보기' page; common one-letter terms match hundreds of criteria and thousands of products.
@@ -15,17 +16,24 @@ const MFDS_GROUP_LIMIT=200,CRITERIA_LIMIT=50;
 const GRAM_BUCKETS=256,FULL_INDEX_BLOCKS=80,MIN_PRODUCT_TERM=2;
 function groupsBy(records,field){const groups=new Map();for(const record of records){if(!groups.has(record[field]))groups.set(record[field],[]);groups.get(record[field]).push(record)}return[...groups.values()]}
 // Title or alias (Korean ingredient/product name) matches rank above body-only matches, then newest first.
-const titleHit=(record,terms)=>{const title=(record.title+'\n'+(record.aliases||'')).toLowerCase();return terms.some(term=>title.includes(term))?0:1};
-function groupCriteria(records,terms=[]){const groups=groupsBy(records,'key').map(items=>items.sort(byNewest)),hit=new Map(groups.map(items=>[items,titleHit(items[0],terms)]));return groups.sort((a,b)=>hit.get(a)-hit.get(b)||byNewest(a[0],b[0]))}
+const titleHit=(record,terms)=>{
+  const title=normalizeSearchText(record.title),aliases=normalizeSearchText(record.aliases||'');
+  return terms.some(term=>title.includes(term)||aliases.includes(term));
+};
+function groupCriteria(records,terms=[]){
+  const groups=groupsBy(records,'key').map(items=>items.sort(byNewest));
+  const hit=new Map(groups.map(items=>[items,items.some(record=>titleHit(record,terms))]));
+  return groups.sort((a,b)=>Number(hit.get(b))-Number(hit.get(a))||byNewest(a[0],b[0]));
+}
 // Kept column-oriented as shipped (build_site.encode_mfds_index): building ~40k row objects is too slow on
 // mobile. Use materializeMfds for rows being drawn.
 function buildMfdsIndex(index){
   const names=index.item_name,n=names.length,brands=new Array(n),nameKeys=new Array(n);
-  for(let r=0;r<n;r++){const name=names[r];brands[r]=brandName(name);nameKeys[r]=name.toLowerCase()}
+  for(let r=0;r<n;r++){nameKeys[r]=normalizeSearchText(names[r]);brands[r]=brandName(nameKeys[r])}
   const column=name=>({table:index.dicts[name],ids:Int32Array.from(index[name])});
   const entp=column('entp_name'),ingr=column('main_item_ingr'),ingrEng=column('main_item_ingr_eng'),permit=column('permit_date'),withdrawn=column('withdrawn');
-  const lower=table=>table.map(value=>String(value).toLowerCase());
-  return {n,names,brands,nameKeys,seqs:index.item_seq,revisions:index.revision_count,entp,ingr,ingrEng,permit,withdrawn,
+  const lower=table=>table.map(value=>normalizeSearchText(String(value)));
+  return {n,names,brands,nameKeys,seqs:index.item_seq,revisions:index.revision_count,detailVersions:index.detail_version,entp,ingr,ingrEng,permit,withdrawn,
           group:Int32Array.from(index.content_group),
           entpLow:lower(entp.table),ingrLow:lower(ingr.table),ingrEngLow:lower(ingrEng.table)};
 }
@@ -55,7 +63,7 @@ function materializeMfds(index,row,tier){
     main_item_ingr:index.ingr.table[index.ingr.ids[row]],
     main_item_ingr_eng:index.ingrEng.table[index.ingrEng.ids[row]],
     permit_date:index.permit.table[index.permit.ids[row]],
-    revision_count:index.revisions[row],withdrawn:index.withdrawn.table[index.withdrawn.ids[row]],
+    revision_count:index.revisions[row],detail_version:index.detailVersions[row],withdrawn:index.withdrawn.table[index.withdrawn.ids[row]],
     source_url:MFDS_DETAIL_URL+encodeURIComponent(seq),
     brand:index.brands[row],nameKey:index.nameKeys[row],tier};
 }
@@ -110,7 +118,7 @@ function indicationGroups(index,matches,suffixes=[]){
 }
 // The whole input is one phrase (lowercased, spaces collapsed); input without a letter or digit searches nothing.
 // Kept as a one-element list so matching code takes the same shape for criteria and products.
-const searchTerms=text=>{const phrase=text.trim().toLowerCase().replace(/\s+/g,' ');return /[\p{L}\p{N}]/u.test(phrase)?[phrase]:[]};
+const searchTerms=text=>{const phrase=normalizeSearchText(text);return /[\p{L}\p{N}]/u.test(phrase)?[phrase]:[]};
 // Dates and notice numbers ('2026-06-01', '고시 제2026-117호') name criteria, never products.
 const NOTICE_TERM=/^(\d{4}-\d{2}-\d{2}|\d{8}|(고시 )?제?\d{4}-\d+호?)$/;
 const productTerms=terms=>terms.filter(term=>Array.from(term).length>=MIN_PRODUCT_TERM&&!NOTICE_TERM.test(term));
@@ -121,13 +129,13 @@ const gramBucket=gram=>{const[a,b]=Array.from(gram);return(a.codePointAt(0)*6559
 // A block holding a term holds every fragment of it, so the blocks listed under all of the term's fragments
 // are a complete candidate set. load(path) resolves a parsed file under mfds/. Null when a term has no
 // indexed fragment (e.g. 'l-'), so only the full index can answer it.
-async function candidateBlocks(terms,load){
-  if(terms.some(term=>!gramsOf(term).length))return null;
-  const perTerm=await Promise.all(terms.map(async term=>{
-    const lists=await Promise.all(gramsOf(term).map(gram=>load(`grams/${gramBucket(gram)}.json`).then(file=>file.grams[gram]||[])));
+function candidateBlocks(terms,load){
+  const fragments=terms.map(gramsOf);
+  if(fragments.some(grams=>!grams.length))return null;
+  return Promise.all(fragments.map(async grams=>{
+    const lists=await Promise.all(grams.map(gram=>load(`grams/${gramBucket(gram)}.json`).then(file=>file.grams[gram]||[])));
     return lists.reduce((found,list)=>{const keep=new Set(list);return found.filter(id=>keep.has(id))});
-  }));
-  return[...new Set(perTerm.flat())].sort((a,b)=>a-b);
+  })).then(perTerm=>[...new Set(perTerm.flat())].sort((a,b)=>a-b));
 }
 // Joins blocks into the full index's shape, in global row order, so ranking ties break as in the full index.
 function mergeBlocks(blocks){
@@ -135,10 +143,10 @@ function mergeBlocks(blocks){
   const rows=[];
   for(const block of blocks)for(let i=0;i<block.row.length;i++)rows.push([block.row[i],block,i]);
   rows.sort((a,b)=>a[0]-b[0]);
-  const index={dicts:{},item_seq:[],item_name:[],revision_count:[],content_group:[]},ids={};
+  const index={dicts:{},item_seq:[],item_name:[],revision_count:[],content_group:[],detail_version:[]},ids={};
   for(const field of dictFields){index.dicts[field]=[];index[field]=[];ids[field]=new Map()}
   for(const[,block,i]of rows){
-    for(const field of['item_seq','item_name','revision_count','content_group'])index[field].push(block[field][i]);
+    for(const field of['item_seq','item_name','revision_count','content_group','detail_version'])index[field].push(block[field][i]);
     for(const field of dictFields){
       const value=block[field][i];let id=ids[field].get(value);
       if(id===undefined){id=index.dicts[field].length;ids[field].set(value,id);index.dicts[field].push(value)}
@@ -149,7 +157,7 @@ function mergeBlocks(blocks){
 }
 // {index, matches} for terms of at least MIN_PRODUCT_TERM characters. fullIndex() resolves the built full index.
 async function productResults(terms,load,fullIndex){
-  const ids=await candidateBlocks(terms,load);
+  const candidates=candidateBlocks(terms,load),ids=candidates&&await candidates;
   const index=!ids||ids.length>FULL_INDEX_BLOCKS?await fullIndex():buildMfdsIndex(mergeBlocks(await Promise.all(ids.map(id=>load(`blocks/${id}.json`)))));
   return {index,matches:matchMfds(index,terms)};
 }
