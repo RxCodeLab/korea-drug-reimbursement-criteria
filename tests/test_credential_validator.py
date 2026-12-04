@@ -404,6 +404,50 @@ def test_attachment_rescan_checks_both_roots_and_existing_cache(tmp_path, monkey
     assert audit_attachment_cache.main() == 0
 
 
+@pytest.mark.parametrize("secret", ["path-fixture-51a0dc2e", "xml"])
+@pytest.mark.parametrize("in_payload", [False, True])
+def test_attachment_rescan_masks_and_rejects_configured_value_in_filename(
+    tmp_path, monkeypatch, capsys, secret, in_payload
+):
+    import sys
+
+    from drug_criteria.cli import audit_attachment_cache
+
+    (tmp_path / "raw_benefit").mkdir()
+    hira = tmp_path / "raw_hira"
+    hira.mkdir()
+    (hira / f"detail-{secret}.bin").write_text(secret if in_payload else "공개 원문")
+    monkeypatch.setenv("LAW_OC", secret)
+    monkeypatch.setattr(sys, "argv", ["audit_attachment_cache", "--rescan", "--data-dir", str(tmp_path)])
+
+    assert audit_attachment_cache.main() == 1
+    output = capsys.readouterr()
+    assert "raw_hira/detail-***.bin: 거부됨" in output.out
+    assert secret not in output.out + output.err
+
+
+def test_attachment_rescan_masks_parser_log(tmp_path, monkeypatch, capsys):
+    import logging
+    import sys
+
+    from drug_criteria.cli import audit_attachment_cache
+
+    benefit = tmp_path / "raw_benefit"
+    benefit.mkdir()
+    (tmp_path / "raw_hira").mkdir()
+    (benefit / "detail.bin").write_text("공개 원문")
+    secret = "parser-fixture-51a0dc2e"
+    monkeypatch.setenv("LAW_OC", secret)
+    monkeypatch.setattr(sys, "argv", ["audit_attachment_cache", "--rescan", "--data-dir", str(tmp_path)])
+    monkeypatch.setattr(audit_attachment_cache, "scan_file",
+                        lambda *_: logging.getLogger("pypdf._cmap").error("첨부 해석 기록 %s", secret))
+
+    assert audit_attachment_cache.main() == 0
+    output = capsys.readouterr()
+    assert "첨부 해석 기록 ***" in output.err
+    assert secret not in output.out + output.err
+
+
 def test_attachment_refuses_secret_in_older_pdf_revision(monkeypatch):
     from io import BytesIO
 

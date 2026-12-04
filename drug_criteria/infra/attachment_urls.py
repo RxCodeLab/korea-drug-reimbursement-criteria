@@ -24,9 +24,7 @@ class AttachmentCredentialError(ValueError):
     pass
 
 
-def credential_bytes():
-    anywhere = set()
-    assigned = set()
+def credential_spellings():
     for key, value in os.environ.items():
         if key.casefold() not in CREDENTIAL_QUERY_KEYS or not value:
             continue
@@ -36,6 +34,13 @@ def credential_bytes():
             encoded = {quote(raw, safe=""), quote_plus(raw, safe="")}
             spellings.update(encoded)
             spellings.update(re.sub(r"%[0-9A-F]{2}", lambda match: match[0].lower(), form) for form in encoded)
+        yield value, spellings
+
+
+def credential_bytes():
+    anywhere = set()
+    assigned = set()
+    for value, spellings in credential_spellings():
         (anywhere if len(value) >= 16 else assigned).update(spellings)
 
     patterns = {spelling.encode(codec) for spelling in anywhere for codec in CREDENTIAL_ENCODINGS}

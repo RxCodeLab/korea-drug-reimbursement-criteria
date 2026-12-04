@@ -44,6 +44,14 @@ EFFECTIVE_EXCEPTIONS = {
 OMISSION_WORDS = r"(?:이하|중간|일부)?(?:생략|현행과같음)"
 
 
+COPY_OMISSION_PHRASES = r"이하\s*생략|앞부분\s*생략|이하\s*같음|중략|후략"
+COPY_OMISSION = re.compile(
+    rf"[([{{<〈《〔【「『〖〘〚]\s*(?P<bracketed>{COPY_OMISSION_PHRASES}|생략)\s*[)\]}}>〉》〕】」』〗〙〛]"
+    rf"|(?<!\w)(?P<bare>{COPY_OMISSION_PHRASES}(?!\w)|생략(?=[.。…⋯\s]*$|[ \t]+(?:[0-9]+|[가-힣])\.))",
+    re.MULTILINE,
+)
+
+
 BRACKETED_OMISSION = re.compile(
     rf"[([{{<〈《〔【「『〖〘〚](?:{OMISSION_WORDS}|[.…⋯·]{{2,}})[)\]}}>〉》〕】」』〗〙〛]|[⋯…]"
 )
@@ -377,8 +385,7 @@ def same_portal_path(item, copy):
 
 
 def incomplete_copy(text):
-    compact = SPACE.sub("", unicodedata.normalize("NFKC", text))
-    return omissions(text) or re.search(r"[([{<〈《〔【「『〖〘〚]중략[)\]}>〉》〕】」』〗〙〛]", compact)
+    return bool(COPY_OMISSION.search(unicodedata.normalize("NFKC", text)) or omissions(text))
 
 
 def add_portal_baselines(by_id, unplaced, portal_items, as_of, *, source_bodies=None):
@@ -397,9 +404,10 @@ def add_portal_baselines(by_id, unplaced, portal_items, as_of, *, source_bodies=
         if item["match"] in {"hira_only", "ambiguous"}:
             groups[item["item_id"]].append(item)
     for item_id, rows in sorted(groups.items()):
-        candidates = [item for item in rows if (item["effective"] or item["mtgHmeDd"]) <= as_of]
+        candidates = [item for item in rows if not item["superseded"]
+                      and (item["effective"] or item["mtgHmeDd"]) <= as_of]
         candidate_counts = Counter(item["effective"] or item["mtgHmeDd"] for item in candidates)
-        latest = max(candidates, key=lambda row: row["effective"] or row["mtgHmeDd"], default=None)
+        latest = max(candidates, key=lambda row: (row["effective"] or row["mtgHmeDd"], row["id"]), default=None)
         earlier_notices = {reference["notice_no"] for reference in latest["history"]} if latest else set()
         for item in rows:
             source = portal_source(item)

@@ -385,8 +385,62 @@ def test_unclassified_hira_keeps_ties_and_incomplete_mohw_copies(case):
 
     baseline, = history[hira_id]
     assert baseline["source"]["publisher"] == "HIRA"
-    assert baseline["source"]["locator"] == items[0]["id"] + "#.view"
+    assert baseline["source"]["locator"] == item["id"] + "#.view"
     assert not any(row["source"].get("superseded_by") for row in unplaced)
     if len(items) == 2:
         assert baseline["source"]["partial"]
-        assert [row["source"]["locator"] for row in unplaced] == [items[1]["id"] + "#.view"]
+        assert [row["source"]["locator"] for row in unplaced] == [alternate["id"] + "#.view"]
+
+
+@pytest.mark.parametrize("marker", ["중략", "후략", "생략", "이하 생략", "앞부분 생략", "이하 같음"])
+@pytest.mark.parametrize("wrapper", ["{}", "({})", "[{}]"])
+@pytest.mark.parametrize("both_bodies", [False, True])
+def test_unclassified_hira_keeps_excerpt_with_omission_marker(marker, wrapper, both_bodies):
+    from drug_criteria.l1.mohw_drug import add_portal_baselines, incomplete_copy, revision
+
+    official_id, hira_id = "[229]예시", "[미상]예시"
+    day, notice_no, locator = "20240301", "2024-37", "1:3:example"
+    body = f"가. {wrapper.format(marker)}\n나. 투여"
+    source = {"publisher": "MOHW", "notice_no": notice_no, "locator": locator, "attachment_sha256": DIGEST}
+    official = revision(official_id, day, "변경", "예시", ["Ⅱ. 약제", "[229] 기타"],
+                        body if both_bodies else "가. 다른 기준\n나. 투여", source)
+    item = portal_item(hira_id, notice_no, day, body, match="hira_only", issued="20240229",
+                       published=day, effective_source="본문 시행일", path=["Ⅱ. 약제"], title="예시")
+    history = {official_id: [official]}
+    unplaced = []
+    add_portal_baselines(history, unplaced, [item], "20261203", source_bodies={locator: body})
+
+    assert incomplete_copy(body)
+    assert history[hira_id][0]["source"]["publisher"] == "HIRA"
+    assert not unplaced
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ("가. 중략 나. 투여", True),
+    ("가. 생략 나. 투여", True),
+    ("가. 투여 (검사 결과 생략 가능)", False),
+])
+def test_inline_omission_markers(body, expected):
+    from drug_criteria.l1.mohw_drug import incomplete_copy
+
+    assert incomplete_copy(body) is expected
+
+
+@pytest.mark.parametrize("superseded_first", [True, False])
+def test_superseded_hira_popup_cannot_win_same_date_selection(superseded_first):
+    from drug_criteria.l1.mohw_drug import add_portal_baselines
+
+    day, notice_no, item_id = "20240301", "2024-37", "[미상]예시"
+    current = portal_item(item_id, notice_no, day, "현행 기준", match="hira_only", issued="20240229",
+                          published=day, effective_source="본문 시행일", path=["Ⅱ. 약제"], title="예시")
+    current["id"] = f"{day}/0001/1"
+    previous = {**current, "id": f"{day}/0001/2", "text": "이전 기준",
+                "superseded": {"notice_no": notice_no, "effective": day}}
+    items = [previous, current] if superseded_first else [current, previous]
+    history, unplaced = {}, []
+    add_portal_baselines(history, unplaced, items, "20261203")
+
+    assert history[item_id][0]["source"]["locator"] == current["id"] + "#.view"
+    assert [(row["source"]["locator"], row["reason"]) for row in unplaced] == [
+        (previous["id"] + "#.view", "HIRA가 표시한 삭제·변경 이전 게시물"),
+    ]
