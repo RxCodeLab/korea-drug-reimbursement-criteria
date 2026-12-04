@@ -30,7 +30,10 @@ def main():
     args.output_dir.mkdir(parents=True, exist_ok=True)
     outputs = [args.output_dir / f"{SERIES}{suffix}.jsonl" for suffix in ("", ".unplaced")]
     notices = read_json(args.data_dir / "versions.json")
-    by_id, unplaced = consolidate_notices(notices, args.data_dir / "normalized", raw=args.data_dir / "raw")
+    source_bodies = {}
+    by_id, unplaced = consolidate_notices(
+        notices, args.data_dir / "normalized", raw=args.data_dir / "raw", source_bodies=source_bodies,
+    )
     items = []
     if args.portal.exists():
         from drug_criteria.l1.drug_evidence import audit_current_references
@@ -39,7 +42,7 @@ def main():
         validate_credential_fields(items)
         attach_predecessors(by_id, items)
         flag_reference_gaps(by_id, audit_current_references(by_id, items, notices), unplaced)
-        add_portal_baselines(by_id, unplaced, items, args.as_of)
+        add_portal_baselines(by_id, unplaced, items, args.as_of, source_bodies=source_bodies)
     records = link_revisions(by_id)
     validate(records)
     validate_sources(records, notices, args.data_dir / "normalized", items, unplaced)

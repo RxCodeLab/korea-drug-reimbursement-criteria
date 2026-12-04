@@ -250,7 +250,8 @@ def entries_for_notice(notice, doc, unplaced, exception=None):
         candidates[record["item_id"]].append((record, entry, attachment))
     for rows in candidates.values():
         if len(rows) == 1:
-            yield rows[0][0]
+            record, entry, _ = rows[0]
+            yield record, entry["body"]
             continue
         signatures = {(record["action"], SPACE.sub("", record["text"])) for record, _, _ in rows}
         corrected = [row for row in rows if re.search(r"수정\.[^.]+$", row[2].get("original_name", ""))]
@@ -259,13 +260,14 @@ def entries_for_notice(notice, doc, unplaced, exception=None):
             for row in rows:
                 if row is not winner:
                     mark_unplaced(unplaced, "같은 고시의 중복 또는 수정 전 첨부", row[0]["source"], row[1])
-            yield winner[0]
+            record, entry, _ = winner
+            yield record, entry["body"]
         else:
             for record, entry, _ in rows:
                 mark_unplaced(unplaced, "같은 고시의 항목 ID 충돌", record["source"], entry)
 
 
-def consolidate_notices(notices, normalized, raw=RAW):
+def consolidate_notices(notices, normalized, raw=RAW, *, source_bodies=None):
     by_id = defaultdict(list)
     unplaced = []
     events = []
@@ -279,7 +281,9 @@ def consolidate_notices(notices, normalized, raw=RAW):
                              "sequence": seq, "notice_no": notice[NUMBER]})
             continue
         exception = effective_exception(notice, doc, raw)
-        for record in entries_for_notice(notice, doc, unplaced, exception):
+        for record, source_body in entries_for_notice(notice, doc, unplaced, exception):
+            if source_bodies is not None:
+                source_bodies[record["source"]["locator"]] = source_body
             events.append((record["valid_from"], notice_order(notice)[1:], record))
     for _, _, record in sorted(events, key=lambda event: event[:2]):
         history = by_id[record["item_id"]]
@@ -357,17 +361,30 @@ def portal_source(item):
 
 
 def portal_copy_key(item_id, notice_no, effective, text):
-    body = body_key(unicodedata.normalize("NFKC", normalize_punctuation(text or "")))
+    body = body_key(text or "")
     if date_ok(effective) and body:
         return item_id.partition("]")[2], notice_no, effective, body
 
 
-def add_portal_baselines(by_id, unplaced, portal_items, as_of):
+def same_portal_path(item, copy):
+    if item["path"] == copy["path"]:
+        return True
+    path = copy["path"]
+    class_prefix = copy["item_id"].partition("]")[0] + "]"
+    return (item["path"] in (["Ⅱ. 약제"], ["Ⅱ. 약제", "[미상]"])
+            and len(path) == 2 and path[0] == "Ⅱ. 약제"
+            and path[1].split("]", 1)[0] + "]" == class_prefix and class_prefix != "[미상]")
+
+
+def add_portal_baselines(by_id, unplaced, portal_items, as_of, *, source_bodies=None):
+    if source_bodies is None:
+        source_bodies = {}
     official = defaultdict(list)
     for history in by_id.values():
         for row in history:
             if row["source"]["publisher"] == "MOHW" and row["status"] == "in_force":
-                key = portal_copy_key(row["item_id"], row["source"]["notice_no"], row["valid_from"], row["text"])
+                body = source_bodies.get(row["source"]["locator"], row["text"])
+                key = portal_copy_key(row["item_id"], row["source"]["notice_no"], row["valid_from"], body)
                 if key:
                     official[key].append(row)
     groups = defaultdict(list)
@@ -382,6 +399,9 @@ def add_portal_baselines(by_id, unplaced, portal_items, as_of):
             source = portal_source(item)
             key = portal_copy_key(item_id, item["notice_no"], item["effective"], item["text"])
             copies = official.get(key, ())
+            copy = copies[0] if len(copies) == 1 else None
+            digest = source["attachment_sha256"]
+            verified_source = source["url"] and isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest)
             if item["superseded"]:
                 reason = "HIRA가 표시한 삭제·변경 이전 게시물"
                 source["successor_reference"] = item["superseded"]
@@ -390,8 +410,9 @@ def add_portal_baselines(by_id, unplaced, portal_items, as_of):
                 reason = "기준일 이후 HIRA 게시물"
             elif item is not latest:
                 reason = "HIRA 목록에 연결된 이전 게시물"
-            elif item_id.startswith("[미상]") and len(copies) == 1:
-                copy, = copies
+            elif (item_id.startswith("[미상]") and verified_source and item["match"] != "ambiguous"
+                  and copy is not None and copy is by_id[copy["item_id"]][-1] and copy["valid_to"] is None
+                  and same_portal_path(item, copy)):
                 reason = "동일 시행일·본문의 복지부 고시로 대체"
                 source["superseded_by"] = {
                     "item_id": copy["item_id"], "revision_id": copy["revision_id"], "effective": copy["valid_from"],
@@ -401,7 +422,7 @@ def add_portal_baselines(by_id, unplaced, portal_items, as_of):
                 }
             elif item_id in by_id:
                 reason = "HIRA와 트래커의 항목 ID 충돌"
-            elif not source["url"] or not source["attachment_sha256"]:
+            elif not verified_source:
                 reason = "HIRA 출처 확인 필요"
             else:
                 if item["match"] == "ambiguous" or any(

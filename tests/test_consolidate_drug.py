@@ -308,3 +308,49 @@ def test_drug_ledger_after_offline_inventory_refresh(tmp_path, monkeypatch):
             assert removed["source"]["superseded_by"]["attachment_sha256"] == DIGEST
         else:
             assert unplaced == []
+
+
+@pytest.mark.parametrize(("official_body", "portal_changes", "later_action", "second_candidate"), [
+    ("시험점수 10²점", {"text": "시험점수 102점"}, None, False),
+    ("시험점수（10）", {"text": "시험점수(10)"}, None, False),
+    ("시험점수 10점", {"path": ["항암제 급여"]}, None, False),
+    ("시험점수 10점", {"match": "ambiguous"}, None, False),
+    ("시험점수 10점", {"html_sha256": None}, None, False),
+    ("시험점수 10점", {}, "삭제", False),
+    ("시험점수 10점", {}, "변경", False),
+    ("시험점수 10점", {}, None, True),
+])
+def test_unclassified_hira_keeps_near_matches(tmp_path, official_body, portal_changes, later_action, second_candidate):
+    from drug_criteria.l1.mohw_drug import add_portal_baselines
+
+    version = notice("1", "2024-37", "20240229", "20240301")
+    save_notice(tmp_path, version, "신설", official_body)
+    if second_candidate:
+        path = tmp_path / "1.json"
+        document = json.loads(path.read_text())
+        document["entries"].append({
+            **document["entries"][0],
+            "class_no": "229", "class_header": "[229]", "block_identity": "[229]예시",
+        })
+        path.write_text(json.dumps(document))
+    notices = [version]
+    if later_action:
+        later = notice("2", "2025-1", "20250101", "20250101")
+        save_notice(tmp_path, later, later_action, "개정문")
+        notices.append(later)
+
+    source_bodies = {}
+    history, unplaced = consolidate_notices(notices, tmp_path, source_bodies=source_bodies)
+    item = portal_item("[미상]예시", "2024-37", "20240301", "시험점수 10점", match="hira_only",
+                       issued="20240229", published="20240301", effective_source="본문 시행일",
+                       path=["Ⅱ. 약제"], title="예시")
+    item.update(portal_changes)
+    add_portal_baselines(history, unplaced, [item], "20261203", source_bodies=source_bodies)
+
+    if item["html_sha256"]:
+        assert history[item["item_id"]][0]["source"]["publisher"] == "HIRA"
+        assert not unplaced
+    else:
+        assert item["item_id"] not in history
+        assert [(row["item_id"], row["reason"]) for row in unplaced] == [(item["item_id"], "HIRA 출처 확인 필요")]
+        assert unplaced[0]["source"]["locator"] == item["id"] + "#.view"

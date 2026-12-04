@@ -87,7 +87,10 @@ DATA_GO_KEY=… python -m drug_criteria.cli.fetch_mfds  # [--full | --changes-si
 python -m drug_criteria.cli.ingest && python -m drug_criteria.cli.verify && python -m drug_criteria.cli.build_site
 python -m drug_criteria.cli.search 다파글리플로진 --no-open
 python -m drug_criteria.cli.outline_export
+python -m drug_criteria.cli.audit_attachment_cache --rescan
 python -m drug_criteria.cli.build_mfds_db --output data/mfds.db
 ```
+
+원본 캐시 재검사는 설정된 인증정보로 `raw_benefit`와 `raw_hira`의 첨부파일을 검사하고 텍스트의 인증 주소도 확인합니다. `--data-dir`로 복원 캐시의 상위 경로를 지정할 수 있습니다.
 
 빌드 결과는 `public/`에, 고시별 구조 내보내기는 `data/outline/`에 생성됩니다. 별도 미리보기에는 `python -m drug_criteria.cli.build_site --output 새_디렉터리`를 사용합니다.

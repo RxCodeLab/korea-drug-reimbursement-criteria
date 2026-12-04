@@ -169,6 +169,8 @@ class Cache:
             self.next_request = time.monotonic() + 1
             response = http_get(address)
             body, charset = response if isinstance(response, tuple) else (response, None)
+            if not is_text:
+                validate_attachment_urls(body)
             if is_text or not format_of(body):
                 if charset:
                     try:
@@ -177,8 +179,6 @@ class Cache:
                         raise ValueError("HIRA 텍스트 응답의 문자 인코딩을 해석할 수 없습니다") from exc
                 text = decode_cache_text(body, charset)
                 validate_credential_urls(text)
-            else:
-                validate_attachment_urls(body)
             write_bytes(path, body)
             if is_text and charset:
                 write_checked_json(path.with_suffix(path.suffix + ".charset.json"), charset)

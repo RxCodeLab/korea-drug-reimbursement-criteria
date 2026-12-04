@@ -171,14 +171,16 @@ def test_cache_retains_http_charset_when_reopened(tmp_path, monkeypatch):
 
 
 @pytest.fixture(params=["pdf-annotation", "pdf-text", "hwpx", "xlsx", "hwp"])
-def credential_attachment(request):
+def credential_attachment(request, monkeypatch):
     from io import BytesIO
     from zipfile import ZIP_DEFLATED, ZipFile
 
     from pypdf import PdfReader, PdfWriter
     from pypdf.annotations import Link
 
-    url = "https://example.test/document?token=fixture"
+    fixture_value = "fixture-stage3a-0ff813"
+    monkeypatch.setenv("LAW_OC", fixture_value)
+    url = f"https://example.test/document?token={fixture_value}"
     output = BytesIO()
     kind = request.param
     if kind == "hwp":
@@ -250,3 +252,118 @@ def test_benefit_rejects_embedded_credential_before_promotion(tmp_path, monkeypa
     with pytest.raises(ValueError, match="인증정보"):
         benefit.fetch_version(version)
     assert list(benefit.version_dir(version).iterdir()) == []
+
+
+@pytest.mark.parametrize(("name", "encoding"), [
+    ("LAW_OC", "utf-8"), ("DATA_GO_KEY", "url"), ("ACCESS_TOKEN", "utf-16-le"),
+])
+def test_attachment_checks_configured_values_only(monkeypatch, name, encoding):
+    from urllib.parse import quote
+
+    from drug_criteria.infra.attachment_urls import validate_attachment_urls
+
+    secret = "합성-fixture /+?#3c6d"
+    public = b"public item?oc=ordinary&token=public"
+    monkeypatch.setenv(name, secret)
+    validate_attachment_urls(public)
+    payload = quote(secret, safe="").encode() if encoding == "url" else secret.encode(encoding)
+    with pytest.raises(ValueError, match="인증정보"):
+        validate_attachment_urls(public + payload)
+
+
+def test_attachment_refuses_ole_stream_read_error(monkeypatch):
+    import olefile
+
+    from drug_criteria.infra.attachment_urls import validate_attachment_urls
+
+    path = Path(__file__).parent / "fixtures/stage3a/embedded-link.hwp"
+    original_open = olefile.OleFileIO.openstream
+
+    def fail_on_docinfo(document, name):
+        if name == "DocInfo":
+            raise OSError("fixture")
+        return original_open(document, name)
+
+    monkeypatch.setattr(olefile.OleFileIO, "openstream", fail_on_docinfo)
+    with pytest.raises(ValueError, match="OLE 첨부파일을 읽거나 압축 해제할 수 없습니다"):
+        validate_attachment_urls(path.read_bytes())
+
+
+def test_attachment_refuses_corrupt_pdf_stream():
+    from io import BytesIO
+    from zlib import compress
+
+    from pypdf import PdfWriter
+    from pypdf.generic import EncodedStreamObject, NameObject
+
+    from drug_criteria.infra.attachment_urls import validate_attachment_urls
+
+    output = BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+    stream = EncodedStreamObject()
+    stream[NameObject("/Filter")] = NameObject("/FlateDecode")
+    stream._data = compress(b"public payload")[:-2]
+    writer._add_object(stream)
+    writer.write(output)
+    with pytest.raises(ValueError, match="PDF 첨부파일을 읽거나 압축 해제할 수 없습니다"):
+        validate_attachment_urls(output.getvalue())
+
+
+def test_attachment_rescan_checks_both_roots_and_existing_cache(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from drug_criteria.cli import audit_attachment_cache
+
+    benefit = tmp_path / "raw_benefit"
+    hira = tmp_path / "raw_hira"
+    benefit.mkdir()
+    hira.mkdir()
+    secret = "rescan-fixture-51a0dc2e"
+    monkeypatch.setenv("DATA_GO_KEY", secret)
+    (benefit / "existing.bin").write_bytes(secret.encode())
+    (hira / "detail.html").write_text('<a href="/open?%73erviceKey=other">기준</a>')
+    monkeypatch.setattr(sys, "argv", ["audit_attachment_cache", "--rescan", "--data-dir", str(tmp_path)])
+
+    assert audit_attachment_cache.main() == 1
+    output = capsys.readouterr().out
+    for root in ("raw_benefit", "raw_hira"):
+        assert f"{root} 검사 1건, 통과 0건, 거부 1건" in output
+    assert secret not in output
+
+    (benefit / "existing.bin").write_bytes(b"public attachment")
+    (hira / "detail.html").write_text('<a href="/open?item=1">기준</a>')
+    assert audit_attachment_cache.main() == 0
+
+
+def test_attachment_refuses_secret_in_older_pdf_revision(monkeypatch):
+    from io import BytesIO
+
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import DecodedStreamObject, IndirectObject, NameObject
+
+    from drug_criteria.infra.attachment_urls import validate_attachment_urls
+
+    secret = "pdf-prior-revision-fixture-6ef7f"
+    monkeypatch.setenv("DATA_GO_KEY", secret)
+    original = BytesIO()
+    writer = PdfWriter()
+    page = writer.add_blank_page(100, 100)
+    stream = DecodedStreamObject()
+    stream.set_data(secret.encode())
+    reference = writer._add_object(stream.flate_encode())
+    page[NameObject("/Contents")] = reference
+    writer.write(original)
+
+    rewritten = BytesIO()
+    writer = PdfWriter(BytesIO(original.getvalue()), incremental=True)
+    clean = DecodedStreamObject()
+    clean.set_data(b"updated public data")
+    writer._replace_object(reference.idnum, clean.flate_encode())
+    writer.write(rewritten)
+    payload = rewritten.getvalue()
+    assert secret.encode() not in payload
+    reader = PdfReader(BytesIO(payload))
+    assert IndirectObject(reference.idnum, 0, reader).get_object().get_data() == b"updated public data"
+    with pytest.raises(ValueError, match="인증정보"):
+        validate_attachment_urls(payload)

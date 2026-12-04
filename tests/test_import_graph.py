@@ -15,6 +15,7 @@ PACKAGE = "drug_criteria"
 ROOT_SHIMS = {"build_site", "ingest", "search"}
 CLI_MODULES = {
     f"{PACKAGE}.cli.{name}" for name in (
+        "audit_attachment_cache",
         "audit_hira_drug",
         "build_mfds_db",
         "build_site",
@@ -64,6 +65,9 @@ UNSAFE_NAMES = {
 }
 
 ALLOWED_IMPORTS = {
+    "cli.audit_attachment_cache": {
+        "contracts.research_paths", "infra.attachment_urls", "infra.common", "sources.hira.cache",
+    },
     "cli.audit_hira_drug": {
         "contracts.paths", "infra.checked_files", "infra.common", "l1.drug_evidence", "l1.mohw_drug",
         "parsing.hira_drug", "sources.hira.drug_portal", "storage.hira_snapshot", "storage.l1",
