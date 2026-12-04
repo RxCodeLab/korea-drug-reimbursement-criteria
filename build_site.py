@@ -42,6 +42,7 @@ MFDS_BLOCK_ROWS = 128
 # Must equal GRAM_BUCKETS in assets/search-core.js.
 MFDS_GRAM_BUCKETS = 256
 MFDS_GRAM = re.compile(r"[0-9a-z²³¹¼-¾à-öø-ɏα-ωℓⅰ-ⅿ①-⑳ㄱ-ㆎ一-鿿가-힣]{2}")
+MFDS_SHARD_FORMAT_VERSION = 1
 PRODUCT_FIELDS = ("item_seq", "item_name", "main_item_ingr", "main_item_ingr_eng", "permit_date", "status", "cancel_date")
 # HTML tags or unresolved entities left in ee_text by normalize_ee before v3.
 EE_MARKUP_LEFTOVER = re.compile(r"<[a-zA-Z/][^>]*>|&[a-zA-Z#][a-zA-Z0-9]*;")
@@ -145,7 +146,13 @@ def row_texts(row: list[object]) -> list[str]:
 
 
 def mfds_build_id(encoded: dict) -> str:
-    layout = {"block_rows": MFDS_BLOCK_ROWS, "gram_buckets": MFDS_GRAM_BUCKETS}
+    layout = {
+        "block_rows": MFDS_BLOCK_ROWS,
+        "gram_buckets": MFDS_GRAM_BUCKETS,
+        "gram_pattern": MFDS_GRAM.pattern,
+        "gram_flags": MFDS_GRAM.flags,
+        "shard_format_version": MFDS_SHARD_FORMAT_VERSION,
+    }
     return hashlib.sha256(_compact_json({"layout": layout, "index": encoded}).encode("utf-8")).hexdigest()[:12]
 
 

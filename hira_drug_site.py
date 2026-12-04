@@ -486,13 +486,15 @@ def validate_reviewed_membership(rows, manifest):
 
 def text_key(text):
     normalized = normalize_punctuation(text).casefold().translate(
-        str.maketrans("．，／％＋－＝＜＞～≧≦⩾⩽", ".,/%+-=<>~≥≤≥≤")
-    )
+        str.maketrans("．，／％＋－＝＜＞～∼≧≦⩾⩽", ".,/%+-=<>~~≥≤≥≤")
+    ).replace(">=", "≥").replace("<=", "≤")
     compact = re.sub(
-        r"(?<=[\d.,:/])(\s*[\r\n\u0085\u2028\u2029]\s*)(?=[\d.,:/])|\s+",
-        lambda space: "\n" if space[1] else "", normalized,
+        r"(?<=[\d.,:/])(\s*[\r\n\u0085\u2028\u2029]\s*)(?=[\d.,:/])"
+        r"|((?<=\d)\s+(?=\d|\.\d)|(?<=\.)\s+(?=\d))|\s+",
+        lambda space: "\n" if space[1] else " " if space[2] else "",
+        normalized,
     )
-    return "".join(re.findall(r"[^\W_]+|\.(?=\d)|(?<=\d)[,:](?=\d)|[\n/%+±−–—~≤≥≠=<>×÷-]", compact))
+    return "".join(re.findall(r"[^\W_]+|\.(?= ?\d)|(?<=\d)[,:](?=\d)|[ \n/%+±−–—~≤≥≠=<>×÷-]", compact))
 
 
 def criterion_label(title):

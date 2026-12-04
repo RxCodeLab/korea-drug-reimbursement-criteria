@@ -183,6 +183,8 @@ def test_mohw_copy_distinguishes_quantities(hira_input, original, changed):
     ("≧0.3", "≦0.3", "≥0.3"),
     ("≦0.3", "≧0.3", "≤0.3"),
     ("기준값 1.\n5회", "기준값 1.5회", "기준값 1.\r\n 5회"),
+    ("기준값 1.\t5회", "기준값 1.5회", "기준값 1. 5회"),
+    ("횟수 1 5회", "횟수 15회", "횟수 1\t5회"),
 ])
 def test_same_notice_mohw_copy_preserves_quantity_boundaries(hira_input, hira_text, mohw_text, equivalent_text):
     data, popup, row, save = hira_input
@@ -197,6 +199,24 @@ def test_same_notice_mohw_copy_preserves_quantity_boundaries(hira_input, hira_te
     entry["body"] = equivalent_text
     assert select_baselines(documents, data)[0] == []
     assert hira_drug_site.mohw_copy_evidence(version, entry) != different
+
+
+@pytest.mark.parametrize("hira_text,mohw_text,equivalent_text", [
+    ("≥0.3", "<=0.3", ">=0.3"),
+    ("≤0.3", ">=0.3", "<=0.3"),
+    ("1~2회", "1∼3회", "1∼2회"),
+])
+def test_same_notice_mohw_copy_accepts_equivalent_quantity_symbols(hira_input, hira_text, mohw_text, equivalent_text):
+    data, popup, row, save = hira_input
+    shutil.rmtree(popup.parent)
+    row["text"] = hira_text
+    save(excluded=[])
+    version = {"발령번호": row["notice_no"], "시행일자": row["effective"]}
+    entry = {"class_no": row["class_no"], "block_identity": row["item_id"], "body": mohw_text}
+    documents = [{"version": version, "entries": [entry]}]
+    assert select_baselines(documents, data) == ([row], [])
+    entry["body"] = equivalent_text
+    assert select_baselines(documents, data) == ([], [(row, f"동일 보건복지부 고시 {row['notice_no']}")])
 
 
 @pytest.mark.parametrize("body,complete", [

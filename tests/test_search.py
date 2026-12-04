@@ -329,15 +329,49 @@ def test_build_mfds_public_writes_search_and_detail_indexes(tmp_path, monkeypatc
     assert not (public / "mfds" / "items" / "202600003.json").exists()
 
 
-def test_mfds_build_id_changes_when_shard_layout_changes(monkeypatch):
+@pytest.mark.parametrize("setting", ["MFDS_BLOCK_ROWS", "MFDS_GRAM_BUCKETS", "MFDS_SHARD_FORMAT_VERSION"])
+def test_mfds_build_id_changes_when_shard_layout_changes(monkeypatch, setting):
     encoded = build_site.encode_mfds_index([
         ["1", "약", "제약", "성분", "Ingredient", "20200101", 1, "a" * 64, ""],
     ])
     original = build_site.mfds_build_id(encoded)
-    monkeypatch.setattr(build_site, "MFDS_BLOCK_ROWS", build_site.MFDS_BLOCK_ROWS + 1)
+    monkeypatch.setattr(build_site, setting, getattr(build_site, setting) + 1)
     assert build_site.mfds_build_id(encoded) != original
-    monkeypatch.setattr(build_site, "MFDS_GRAM_BUCKETS", build_site.MFDS_GRAM_BUCKETS + 1)
-    assert build_site.mfds_build_id(encoded) != original
+
+
+def test_mfds_pages_reject_shards_built_with_different_character_rules(tmp_path, monkeypatch):
+    name = "㐀㐁"
+    rows = [["1", name, "제약", "성분", "Ingredient", "20200101", 1, "a", ""]]
+    shard = f"grams/{build_site.gram_bucket(name)}.json"
+    current, previous = (tmp_path / version for version in ("current", "previous"))
+    for output in (current, previous):
+        output.mkdir()
+        if output == previous:
+            previous_gram = re.compile(f"{build_site.MFDS_GRAM.pattern}|[㐀-䶿]{{2}}")
+            monkeypatch.setattr(build_site, "MFDS_GRAM", previous_gram)
+        build = build_site.write_mfds_indexes(output, rows)
+        page = build_site.render_index_page([], "", mfds_build=build)
+        (output / "index.html").write_text(page, encoding="utf-8")
+
+    assert name not in json.loads((current / shard).read_text(encoding="utf-8"))["grams"]
+    assert json.loads((previous / shard).read_text(encoding="utf-8"))["grams"][name] == [0]
+    subprocess.run(["node", "-e", """
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
+const [current, previous, shard] = process.argv.slice(1);
+const read = (dir, file) => readFileSync(join(dir, file), 'utf8');
+for (const [pageDir, otherDir] of [[current, previous], [previous, current]]) {
+    const page = read(pageDir, 'index.html');
+    const guard = page.slice(page.indexOf('const mfdsBuild='), page.indexOf('const MFDS_FILE_CACHE='));
+    const checkBuild = runInNewContext(guard + '\\ncheckBuild');
+    const own = JSON.parse(read(pageDir, shard));
+    const other = JSON.parse(read(otherDir, shard));
+    assert.equal(checkBuild(own), own);
+    assert.throws(() => checkBuild(other), { name: 'Error', message: `product data build ${other.build}` });
+}
+""", str(current), str(previous), shard], check=True)
 
 
 def test_criterion_groups_and_items_are_newest_first():
