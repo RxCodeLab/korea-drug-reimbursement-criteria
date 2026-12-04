@@ -21,7 +21,7 @@ a{color:var(--accent)}
 .notice-content>.notice-body{padding:0;margin:0}
 .notice-table{margin:.65rem 0;scroll-margin-top:1rem;min-width:0}
 .table-scroll{overflow-x:auto;container-type:inline-size;background:var(--bg);border:1px solid var(--line)}
-.table-scroll[data-horizontal="false"],.table-compare-scroll{overflow:visible}
+.table-scroll[data-horizontal="false"]{overflow:visible}
 .table-scroll table{width:100%;border-collapse:separate;border-spacing:0;font-size:.875rem;line-height:1.5}
 .table-scroll caption{text-align:start;font-weight:600;background:var(--soft);padding:.5rem .65rem}
 .table-scroll .table-caption,[data-table-fragment][data-table-mode="original"] .table-title{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -31,6 +31,7 @@ a{color:var(--accent)}
 .table-compare-scroll thead,.table-scroll[data-horizontal="false"] thead{position:sticky;top:var(--search-scroll-margin,0px);z-index:1}
 .table-scroll th{background:var(--soft)}
 .table-scroll thead :is(th,td){word-break:keep-all;border-bottom-color:var(--control-line)}
+.table-scroll[data-horizontal="true"] .table-fixed-label{position:sticky;inset-inline-start:0;z-index:1;background:var(--soft);border-inline-end-color:var(--control-line)}
 .table-source [data-pair] table{table-layout:fixed}
 .table-source [data-pair] thead [data-first]{width:clamp(4.5rem,22cqi,7rem)}
 .table-source [data-pair] [data-first]{background:var(--soft)}
@@ -50,9 +51,10 @@ a{color:var(--accent)}
 .table-tools{margin-bottom:.4rem;scroll-margin-top:var(--search-scroll-margin,1rem)}
 .table-title{font-weight:700;line-height:1.35;overflow-wrap:anywhere;margin:0 0 .2rem}
 .table-actions{display:flex;flex-wrap:wrap;gap:.25rem}
-.table-actions button,.table-compare-tools select,.table-return{min-height:44px;min-width:44px;max-width:100%;padding:.25rem .55rem;border:1px solid var(--control-line);border-radius:.25rem;background:var(--bg);color:var(--accent);font:inherit;font-size:.875rem}
-.table-actions button,.table-return{cursor:pointer}
-.table-return{margin-top:.5rem}
+.table-actions button,.table-compare-tools select,.table-return,.table-read-field{min-height:44px;min-width:44px;max-width:100%;padding:.25rem .55rem;border:1px solid var(--control-line);border-radius:.25rem;background:var(--bg);color:var(--accent);font:inherit;font-size:.875rem}
+.table-actions button,.table-return,.table-read-field{cursor:pointer}
+.table-return,.table-read-field{margin-top:.5rem}
+.table-read-field{margin-inline-end:.25rem}
 .table-actions [aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg);font-weight:600}
 .table-status,.table-scroll-hint{display:block;font-size:.875rem;color:var(--muted)}
 .table-scroll-hint{margin-top:.3rem}
@@ -64,6 +66,10 @@ a{color:var(--accent)}
 .table-record-title{display:flex;flex-wrap:wrap;gap:0 .7rem;font-weight:700}
 .table-record-title+.table-record-fields,.table-record-field+.table-record-field{margin-top:.55rem}
 .table-field-label{font-weight:600;color:var(--muted)}
+.table-header-text{white-space:pre-wrap;overflow-wrap:normal}
+.table-header-word{display:inline-block;white-space:nowrap}
+.table-source-break{display:none}
+.table-record-field[tabindex]{scroll-margin-top:var(--search-scroll-margin,1rem)}
 .table-form-heading{margin:0;padding:.55rem .8rem;background:var(--soft);border-block:1px solid var(--line);font-size:1rem}
 .table-form section+section{border-top:1px solid var(--line)}
 .table-form-heading+.table-record{border-top:0}
@@ -73,11 +79,11 @@ a{color:var(--accent)}
 .table-compare-tools{display:grid;grid-template-columns:repeat(var(--compare-columns,2),minmax(0,1fr));gap:.4rem;margin-bottom:.4rem}
 .table-compare-tools label{min-width:0;font-size:.875rem;color:var(--muted)}
 .table-compare-tools select{display:block;width:100%;margin-top:.125rem}
-.table-compare-scroll table{table-layout:fixed}
 .table-compare-scroll th,.table-compare-scroll td{min-width:0;padding:.35rem .5rem;line-height:1.35}
 .table-compare-scroll td{height:1.35em}
-.table-compare-scroll thead span{display:block}
-.table-compare-scroll thead span:not(:last-child){font-size:.8125rem;color:var(--muted)}
+.table-compare-scroll thead th{width:calc(100% / var(--compare-columns,2))}
+.table-compare-scroll thead th>.table-header-text{display:block}
+.table-compare-scroll thead th>.table-header-text:not(:last-child){font-size:.8125rem;color:var(--muted)}
 .table-compare-row span{white-space:normal}
 .table-compare-row span+span{margin-inline-start:.65rem}
 @media(max-width:600px){
