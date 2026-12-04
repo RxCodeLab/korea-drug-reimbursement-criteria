@@ -23,18 +23,19 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path) -> Non
     verify_law._normalized_provenance(document, meta, version_dir, extract=extract_document)
 
 
-def outline_checks(document: dict) -> tuple[list[str], list[str]]:
-    return verify_outline.outline_checks(document, trees=entry_trees)
+def outline_checks(document: dict, *, infos: list[str] | None = None) -> tuple[list[str], list[str]]:
+    return verify_outline.outline_checks(document, trees=entry_trees, infos=infos)
 
 
 def validate_database(normalized: dict[str, dict]) -> list[str]:
     return verify_db.validate_database(normalized, DB_PATH)
 
 
-def validate(*, outline_warnings: list[str] | None = None) -> list[str]:
+def validate(*, outline_warnings: list[str] | None = None, outline_infos: list[str] | None = None) -> list[str]:
     try:
         errors, normalized = verify_law.validate_law(
-            RAW, NORMALIZED, DATA, outline_warnings, check_outline=outline_checks, extract=extract_document,
+            RAW, NORMALIZED, DATA, outline_warnings, outline_infos=outline_infos,
+            check_outline=outline_checks, extract=extract_document,
         )
     except RhwpVersionError as exc:
         return [str(exc)]
@@ -62,7 +63,10 @@ def validate_hira_baselines(documents, data: Path | None = None, *, required: bo
 
 def main() -> None:
     warnings: list[str] = []
-    errors = validate(outline_warnings=warnings)
+    infos: list[str] = []
+    errors = validate(outline_warnings=warnings, outline_infos=infos)
+    for info in infos:
+        print(f"[정보] {info}")
     for warning in warnings:
         print(f"[경고] {warning}", file=sys.stderr)
     if errors:

@@ -1,7 +1,9 @@
 from outline import entry_trees, render_text, walk_nodes
 
 
-def outline_checks(document: dict, *, trees=entry_trees) -> tuple[list[str], list[str]]:
+def outline_checks(
+    document: dict, *, trees=entry_trees, infos: list[str] | None = None,
+) -> tuple[list[str], list[str]]:
     errors, warnings = [], []
     seen = set()
     notice = document["version"]["발령번호"]
@@ -13,10 +15,13 @@ def outline_checks(document: dict, *, trees=entry_trees) -> tuple[list[str], lis
             if node["id"] in seen:
                 errors.append(f"{label} 트리 노드 ID가 중복됩니다: {node['id']}")
             seen.add(node["id"])
-        for warning in tree["warnings"]:
-            warnings.append(
-                f"{label} {warning['previous_line']}→{warning['line']}행 "
-                f"항목 번호 건너뜀 ({warning['type']}): "
-                f"{warning['previous_marker']} → {warning['marker']}"
-            )
+        for key, diagnostics in (("warnings", warnings), ("infos", infos)):
+            if diagnostics is None:
+                continue
+            for diagnostic in tree.get(key, ()):
+                diagnostics.append(
+                    f"{label} {diagnostic['previous_line']}→{diagnostic['line']}행 "
+                    f"항목 번호 건너뜀 ({diagnostic['type']}): "
+                    f"{diagnostic['previous_marker']} → {diagnostic['marker']}"
+                )
     return errors, warnings

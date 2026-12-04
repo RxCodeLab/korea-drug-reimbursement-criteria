@@ -167,6 +167,34 @@ def test_rhwp_reconstructs_structured_tables_in_order(
     assert blocks[0]["body"] == "1. 첫 조건"
 
 
+def test_annex_table_text_preserves_the_source_marker_punctuation(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    marker_lines = ("2 교체투여", "2. 교체투여")
+    source = tmp_path / "source.hwpx"
+    with ZipFile(source, "w") as archive:
+        archive.writestr("Contents/section0.xml", """
+            <section>
+              <p><run><t>[142] 면역억제제</t></run></p>
+              <p><run><tbl><tr><tc><subList>
+                <p><run><t>2 교체투여</t></run></p>
+                <p><run><t>2. </t></run><run><t>교체투여</t></run></p>
+              </subList></tc></tr></tbl></run></p>
+            </section>
+        """)
+    table = _table(
+        [(True, "구분"), (True, "세부인정기준 및 방법")],
+        [(False, "A 주사제"), (False, "\n".join(marker_lines))],
+    )
+    table.update(index=0, section=0, paragraph=1, control=0)
+    monkeypatch.setattr(documents, "_rhwp_json", lambda path, command: {
+        "tableCount": 1, "tables": [table],
+    })
+
+    extracted = documents.extract_document(source, "hwpx")
+    assert extracted.splitlines()[-2:] == list(marker_lines)
+
+
 @pytest.mark.parametrize(
     ("cols", "cells", "expected"),
     [

@@ -184,7 +184,7 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path, *, ext
 
 def validate_law(
     raw: Path, normalized_path: Path, data: Path, outline_warnings: list[str] | None, *,
-    check_outline=outline_checks, extract=extract_document,
+    outline_infos: list[str] | None = None, check_outline=outline_checks, extract=extract_document,
 ) -> tuple[list[str], dict[str, dict]]:
     errors: list[str] = []
     metas: dict[str, dict] = {}
@@ -226,7 +226,7 @@ def validate_law(
             document = json.loads(path.read_text(encoding="utf-8"))
             validate_notice_dates(document["version"])
             sequence = document["version"]["행정규칙일련번호"]
-            tree_errors, tree_warnings = check_outline(document)
+            tree_errors, tree_warnings = check_outline(document, infos=outline_infos)
             errors.extend(f"{path}: {error}" for error in tree_errors)
             if outline_warnings is not None:
                 outline_warnings.extend(tree_warnings)
