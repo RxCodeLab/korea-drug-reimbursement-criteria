@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from common import DATA, atomic_json
 from outline import entry_trees, render_markdown
-from tables import llm_view, tables_with_paths
+from tables import fact_text, llm_view, tables_with_paths
 
 
 def _entry_markdown(tree):
@@ -14,6 +14,14 @@ def _entry_markdown(tree):
         for key, value in tree["front_matter"].items()
     )
     return f"---\n{metadata}\n---\n\n{render_markdown(tree)}"
+
+
+def _form_cell_fact(cell):
+    row, column = cell["row"] + 1, cell["col"] + 1
+    last_row, last_column = row + cell["rowSpan"] - 1, column + cell["colSpan"] - 1
+    row_label = str(row) if last_row == row else f"{row}–{last_row}"
+    column_label = str(column) if last_column == column else f"{column}–{last_column}"
+    return f'행 {row_label}, 열 {column_label}: {fact_text(cell["text"]) or "(빈칸)"}'
 
 
 def _table_fact_records(document, sequence):
@@ -30,7 +38,21 @@ def _table_fact_records(document, sequence):
             view = table.get("view")
             if not view or view["inline"] or table.get("layout"):
                 continue
-            title, shape, *facts = llm_view(table, entry["title"], view["heading"]).split("\n")
+            title = entry["title"]
+            if kind == "서식":
+                if view["heading"]:
+                    title += f' · {view["heading"]}'
+                shape = f'서식표 ({table["rows"]}행 × {table["cols"]}열)'
+                cells = [
+                    {key: cell[key] for key in ("row", "col", "rowSpan", "colSpan", "isHeader", "text")}
+                    for cell in sorted(table["cells"], key=lambda cell: (cell["row"], cell["col"]))
+                ]
+                content = {"rows": table["rows"], "cols": table["cols"], "cells": cells}
+            else:
+                title, shape, *facts = llm_view(table, title, view["heading"]).split("\n")
+                title = title.removeprefix("[표] ")
+                shape = shape.removeprefix("형태: ")
+                content = {"facts": facts}
             yield {
                 "sequence": sequence,
                 "notice_number": notice,
@@ -41,9 +63,9 @@ def _table_fact_records(document, sequence):
                 "row_ordinal": entry.get("row_ordinal", 1),
                 "table_path": list(path),
                 "kind": kind,
-                "title": title.removeprefix("[표] "),
-                "shape": shape.removeprefix("형태: "),
-                "facts": facts,
+                "title": title,
+                "shape": shape,
+                **content,
             }
 
 
@@ -59,7 +81,8 @@ def _table_fact_markdown(records):
             + " → ".join(path),
             "", record["shape"], "",
         ])
-        lines.extend("- " + fact for fact in record["facts"])
+        facts = (_form_cell_fact(cell) for cell in record["cells"]) if "cells" in record else record["facts"]
+        lines.extend("- " + fact for fact in facts)
     return "\n".join(lines) + "\n"
 
 

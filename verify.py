@@ -426,22 +426,18 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path) -> Non
 def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, entries: list[dict]) -> None:
     ordinal = attachment["ordinal"]
     expected = {}
-    mismatch = f"첨부에서 다시 파싱한 표 항목 또는 본문·셀·치환 범위가 정규화 자료와 다릅니다: 첨부 {ordinal}"
+    mismatch = f"첨부에서 다시 파싱한 별지 항목·본문·표가 정규화 자료와 다릅니다: 첨부 {ordinal}"
     try:
         text = extract_document(version_dir / attachment["stored_name"], attachment["format"], annex=True)
         source_count = len(getattr(text, "tables", ()))
         stored_count = record.get("table_count", 0)
         if type(stored_count) is not int or stored_count != source_count:
             raise ValueError(f"{mismatch} (원본 표 {source_count}개, 정규화 표 {stored_count}개)")
-        if not source_count and not record.get("unattached_tables") and not any(
-            entry.get("tables") or "source_body" in entry for entry in entries
-        ):
-            return
         expected_entries = parse_annex_entries(text, attachment, expected)
     except RhwpVersionError:
         raise
     except ExtractionError as exc:
-        raise ValueError(f"표 항목의 원본 첨부를 다시 파싱하지 못했습니다: 첨부 {ordinal} ({exc})") from exc
+        raise ValueError(f"별지 원본 첨부를 다시 파싱하지 못했습니다: 첨부 {ordinal} ({exc})") from exc
     if entries != expected_entries or record.get("unattached_tables", []) != expected.get("unattached_tables", []):
         raise ValueError(mismatch)
 

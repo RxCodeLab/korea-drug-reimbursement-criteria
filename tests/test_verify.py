@@ -14,6 +14,7 @@ import verify
 from fetch_mfds import merge_item
 
 DIGEST = "b" * 64
+PUBLICATION_TEXT = "[신설]\n[142] 분류\n[142] A 주사제 (품명: 예시주)\n1. 기준"
 
 
 def _attachment(ordinal: int, role: str, status: str = "complete") -> dict:
@@ -272,9 +273,10 @@ def test_validate_rechecks_normalized_links_despite_unchanged_fingerprint(
     version.mkdir(parents=True)
     normalized = tmp_path / "normalized"
     normalized.mkdir()
-    document = _document([_entry("A (품명: 예시주)", "1. 기준")])
-    (attachment,) = document["attachments"]
-    source = b"test annex"
+    attachment = _attachment(1, "notice")
+    entry = dict(_entry("일부개정고시", "1. 기준", class_no=""), action="notice", class_header="")
+    document = _document([entry], [attachment])
+    source = b"test notice"
     (version / attachment["stored_name"]).write_bytes(source)
     size, sha256 = verify.digest(version / attachment["stored_name"])
     attachment.update(size=size, sha256=sha256)
@@ -295,7 +297,6 @@ def test_validate_rechecks_normalized_links_despite_unchanged_fingerprint(
     monkeypatch.setattr(verify, "RAW", raw)
     monkeypatch.setattr(verify, "NORMALIZED", normalized)
     monkeypatch.setattr(verify, "validate_mfds_items", lambda: [])
-    monkeypatch.setattr(verify, "extract_document", lambda *args, **kwargs: "1. 기준")
     monkeypatch.setattr(verify, "DATA", class_names_table.parent)
     monkeypatch.setattr(ingest, "DB_PATH", tmp_path / "criteria.db")
     monkeypatch.setattr(verify, "DB_PATH", ingest.DB_PATH)
@@ -319,14 +320,14 @@ def publication(tmp_path, monkeypatch, class_names_table):
     monkeypatch.setattr(verify, "DATA", tmp_path)
     monkeypatch.setattr(verify, "NORMALIZED", normalized)
     monkeypatch.setattr(verify, "validate_mfds_items", lambda: [])
-    monkeypatch.setattr(verify, "extract_document", lambda *args, **kwargs: "Synthetic original text")
+    monkeypatch.setattr(verify, "extract_document", lambda *args, **kwargs: PUBLICATION_TEXT)
     monkeypatch.setattr(ingest, "DB_PATH", tmp_path / "criteria.db")
     monkeypatch.setattr(verify, "DB_PATH", tmp_path / "criteria.db")
     attachment = _attachment(1, "annex")
     payload = b"synthetic attachment"
     (source / attachment["stored_name"]).write_bytes(payload)
     attachment.update(size=len(payload), sha256=hashlib.sha256(payload).hexdigest(), selected=True)
-    entry = dict(_entry("Example", "Synthetic original text"), attachment_sha256=attachment["sha256"])
+    entry = dict(_entry("A 주사제 (품명: 예시주)", "1. 기준"), attachment_sha256=attachment["sha256"])
     document = _document([entry], [attachment])
     document["parser_version"] = documents.PARSER_VERSION
     manifest = {k: document[k] for k in ("schema_version", "complete", "version")}
@@ -351,7 +352,7 @@ def test_publication_reparses_selected_annex_with_zero_tables(publication, monke
 
     def extract(path, document_format, *, annex):
         calls.append((path, document_format, annex))
-        return "Synthetic original text"
+        return PUBLICATION_TEXT
 
     monkeypatch.setattr(verify, "extract_document", extract)
     assert verify.validate() == []
@@ -434,7 +435,8 @@ def test_publication_rejects_normalized_entry_with_stale_database(publication, f
     document, normalized_path, _, _ = publication
     document["entries"][0][field] = "Synthetic changed value"
     normalized_path.write_text(json.dumps(document))
-    errors = verify.validate()
+    assert verify.validate()
+    errors = verify.validate_database({normalized_path.stem: json.loads(normalized_path.read_text())})
     assert any("SQLite" in error and field in error for error in errors)
     assert all("Synthetic changed value" not in error for error in errors)
 

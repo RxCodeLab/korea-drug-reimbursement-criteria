@@ -1,5 +1,6 @@
 import json
 import re
+import shutil
 import subprocess
 from collections import Counter
 from copy import deepcopy
@@ -12,8 +13,11 @@ import documents
 import ingest
 import verify
 from outline import entry_trees, render_text, walk_nodes
-from outline_export import export
-from tables import llm_view, parse_llm_view, table_grid, tables_with_paths, view_ranges
+from outline_export import _form_cell_fact, export
+from tables import (
+    _comparison_columns, _table_is_criterion, fact_text, llm_view, parse_llm_view, table_grid,
+    tables_with_paths, view_ranges,
+)
 
 
 DRUGS = (
@@ -238,7 +242,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {searchableCriterion, searchTerms} = require(process.argv[1]);
 const fixture = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-const rows = JSON.parse(fs.readFileSync(0, 'utf8')).map(searchableCriterion);
+const fixtureSequences = new Set(fixture.groups.flatMap(group => group.sequences));
+const rows = JSON.parse(fs.readFileSync(0, 'utf8'))
+    .filter(row => fixtureSequences.has(row.sequence)).map(searchableCriterion);
 assert.equal(fixture.groups.flatMap(group => group.phrases).length, 94);
 for (const {sequences, phrases} of fixture.groups) {
     const expected = sequences.map(sequence => [sequence, fixture.title]);
@@ -253,17 +259,13 @@ for (const {sequences, phrases} of fixture.groups) {
                    input=json.dumps(browser_rows, ensure_ascii=False).encode("utf-8"), check=True)
 
 
-@pytest.mark.parametrize("edit", ["both_bodies", "inside_source_range", "all_table_fields"])
-def test_publication_rejects_table_source_tampering(parsed_notice, tmp_path, monkeypatch, edit):
-    notice = deepcopy(parsed_notice("2026-242"))
-    sequence = notice["version"]["행정규칙일련번호"]
+@pytest.fixture
+def annex_publication(tmp_path, monkeypatch):
     raw = tmp_path / "raw"
     raw.mkdir()
-    source = next(ingest.RAW.glob("*_2026-242/meta.json")).parent
-    (raw / source.name).symlink_to(source, target_is_directory=True)
     normalized = tmp_path / "normalized"
     normalized.mkdir()
-    (tmp_path / "versions.json").write_text(json.dumps([notice["version"]]), encoding="utf-8")
+    monkeypatch.setattr(ingest, "NORMALIZED", normalized)
     monkeypatch.setattr(verify, "RAW", raw)
     monkeypatch.setattr(verify, "NORMALIZED", normalized)
     monkeypatch.setattr(verify, "DATA", tmp_path)
@@ -273,12 +275,24 @@ def test_publication_rejects_table_source_tampering(parsed_notice, tmp_path, mon
     monkeypatch.setattr(ingest, "DB_PATH", tmp_path / "criteria.db")
     monkeypatch.setattr(verify, "DB_PATH", ingest.DB_PATH)
 
-    def publish_errors():
+    def publish_errors(notice):
+        sequence = notice["version"]["행정규칙일련번호"]
+        (tmp_path / "versions.json").write_text(json.dumps([notice["version"]]), encoding="utf-8")
         (normalized / f"{sequence}.json").write_text(json.dumps(notice), encoding="utf-8")
         ingest._rebuild_database([notice])
+        assert verify.validate_database({sequence: notice}) == []
         return verify.validate()
 
-    assert publish_errors() == []
+    return raw, publish_errors
+
+
+@pytest.mark.parametrize("edit", ["both_bodies", "inside_source_range", "all_table_fields"])
+def test_publication_rejects_table_source_tampering(parsed_notice, annex_publication, edit):
+    raw, publish_errors = annex_publication
+    notice = deepcopy(parsed_notice("2026-242"))
+    source = next(ingest.RAW.glob("*_2026-242/meta.json")).parent
+    (raw / source.name).symlink_to(source, target_is_directory=True)
+    assert publish_errors(notice) == []
     entry = next(entry for entry in notice["entries"] if entry["title"] == "당뇨병용제")
     if edit == "both_bodies":
         for field in ("body", "source_body"):
@@ -296,7 +310,36 @@ def test_publication_rejects_table_source_tampering(parsed_notice, tmp_path, mon
         record = next(item for item in notice["attachments"] if item["ordinal"] == ordinal)
         del record["table_count"], record["unattached_tables"]
     assert not verify.table_errors(notice)
-    assert any("첨부에서 다시 파싱한 표 항목" in error for error in publish_errors())
+    assert any("첨부에서 다시 파싱한 별지 항목" in error for error in publish_errors(notice))
+
+
+@pytest.mark.parametrize("edit", ["delete_criterion", "change_body"])
+def test_publication_rechecks_criteria_after_switch_to_pdf(annex_publication, edit):
+    raw, publish_errors = annex_publication
+    source = next(ingest.RAW.glob("*_2026-192/meta.json")).parent
+    copy = raw / source.name
+    shutil.copytree(source, copy)
+    manifest_path = copy / "meta.json"
+    manifest = ingest._validate_meta(manifest_path)
+    [preferred] = [attachment for attachment in ingest.select_renditions(manifest["attachments"], copy)
+                   if attachment["role"] == "annex"]
+    assert preferred["format"] == "hwpx"
+    manifest["attachments"].remove(preferred)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    notice = ingest._parse_version(copy, ingest._validate_meta(manifest_path))
+    [pdf] = [attachment for attachment in notice["attachments"]
+             if attachment["role"] == "annex" and attachment["selected"]]
+    assert pdf["format"] == "pdf"
+    assert not pdf.get("table_count")
+    criteria = [entry for entry in notice["entries"] if entry["attachment_ordinal"] == pdf["ordinal"]]
+    assert len(criteria) == 2
+    assert publish_errors(notice) == []
+    criterion = next(entry for entry in criteria if entry["title"].startswith("Cinnamon bark dry ext."))
+    if edit == "delete_criterion":
+        notice["entries"].remove(criterion)
+    else:
+        criterion["body"] += "\n원문과 다른 문장"
+    assert any("첨부에서 다시 파싱한 별지 항목" in error for error in publish_errors(notice))
 
 
 @pytest.mark.parametrize("number", ["2022-160", "2022-312", "2024-55"])
@@ -318,7 +361,7 @@ def test_outline_exports_non_inline_criterion_facts_with_nested_cell_path(parsed
     output = tmp_path / "outline"
     export(normalized, output)
     exported = json.loads((output / f"{sequence}.json").read_text())
-    [record] = [record for record in exported["table_facts"] if "Item: Well; Score: 0" in record["facts"]]
+    [record] = [record for record in exported["table_facts"] if "Item: Well; Score: 0" in record.get("facts", ())]
     assert record["notice_number"] == "2024-186"
     assert record["sequence"] == sequence
     assert record["attachment_ordinal"] == 3
@@ -334,56 +377,122 @@ def test_outline_exports_non_inline_criterion_facts_with_nested_cell_path(parsed
     assert "Item: Well; Score: 0" in (output / f"{sequence}.md").read_text()
 
 
-def test_outline_accounts_for_every_unplaced_criterion_and_form_table(tmp_path):
+def test_outline_form_distinguishes_merged_cell_from_identical_separate_cells(parsed_notice, tmp_path):
+    notice = deepcopy(parsed_notice("2024-55"))
+    sequence = notice["version"]["행정규칙일련번호"]
+    path = [{"table_index": 51}, {"row": 0, "column": 0, "table_index": 0}]
+    [table] = [table for entry in notice["entries"]
+               for table, table_path in tables_with_paths(entry.get("tables", ())) if list(table_path) == path]
+    cell = next(cell for cell in table["cells"] if (cell["row"], cell["col"]) == (2, 4))
+    assert cell["colSpan"] == 5
+    normalized = tmp_path / "normalized"
+    normalized.mkdir()
+
+    def render():
+        (normalized / f"{sequence}.json").write_text(json.dumps(notice), encoding="utf-8")
+        output = tmp_path / "outline"
+        export(normalized, output)
+        records = json.loads((output / f"{sequence}.json").read_text())["table_facts"]
+        [record] = [record for record in records if record["table_path"] == path]
+        markdown = (output / f"{sequence}.md").read_text()
+        trace = "표 51 → 셀 (0, 0)의 표 0\n"
+        return record, markdown.split(trace, 1)[1].split("\n### ", 1)[0]
+
+    merged, merged_markdown = render()
+    cell["colSpan"] = 1
+    table["cells"].extend({**cell, "col": col} for col in range(5, 9))
+    table["cellCount"] = len(table["cells"])
+    separate, separate_markdown = render()
+    assert merged.get("cells", merged.get("facts")) != separate.get("cells", separate.get("facts"))
+    assert merged_markdown != separate_markdown
+    assert [(item["row"], item["col"], item["rowSpan"], item["colSpan"])
+            for item in merged["cells"] if item["text"] == cell["text"]] == [(2, 4, 1, 5)]
+    assert [(item["row"], item["col"], item["rowSpan"], item["colSpan"])
+            for item in separate["cells"] if item["text"] == cell["text"]] == [
+        (2, col, 1, 1) for col in range(4, 9)
+    ]
+    assert merged_markdown.count(fact_text(cell["text"])) == 1
+    assert separate_markdown.count(fact_text(cell["text"])) == 5
+    assert f'- 행 3, 열 5–9: {fact_text(cell["text"])}' in merged_markdown
+
+
+def test_outline_accounts_for_every_source_table(tmp_path):
     normalized = ingest.DATA / "normalized"
     output = tmp_path / "outline"
     export(normalized, output)
-    records_by_notice = {
-        path.stem: json.loads(path.read_text())["table_facts"]
-        for path in output.glob("*.json")
-    }
-    assert sum(map(len, records_by_notice.values())) == 61
-    counts = Counter()
+    sources = {}
+    for manifest_path in ingest.RAW.glob("*/meta.json"):
+        manifest = json.loads(manifest_path.read_text())
+        sources[manifest["version"]["행정규칙일련번호"]] = manifest, manifest_path.parent
 
     def key(ordinal, digest, block, row, path):
-        return ordinal, digest, block, row, json.dumps(list(path), sort_keys=True)
+        return ordinal, digest, block, row, json.dumps(path, sort_keys=True)
 
     for path in sorted(normalized.glob("*.json")):
         notice = json.loads(path.read_text())
-        records = records_by_notice[path.stem]
+        verify._normalized_provenance(notice, *sources[path.stem])
+        assert not verify.table_errors(notice)
+        exported = json.loads((output / path.name).read_text())
+        records = exported["table_facts"]
         markdown = (output / f"{path.stem}.md").read_text()
         actual = {key(record["attachment_ordinal"], record["attachment_sha256"], record["block_identity"],
                       record["row_ordinal"], record["table_path"]): record for record in records}
         assert len(actual) == len(records)
-        for entry in notice["entries"]:
+        source_paths = set()
+        for entry, tree in zip(notice["entries"], exported["entries"], strict=True):
+            inline = Counter((tuple(node["source_lines"]), node["text"])
+                             for node in walk_nodes(tree) if node["kind"] == "table" and node["text"].startswith("[표] "))
             for table, table_path in tables_with_paths(entry.get("tables", ())):
-                if table["view"]["inline"]:
-                    continue
+                source_path = entry["attachment_ordinal"], entry["attachment_sha256"], json.dumps(table_path, sort_keys=True)
+                assert source_path not in source_paths
+                source_paths.add(source_path)
                 identity = key(entry["attachment_ordinal"], entry["attachment_sha256"], entry["block_identity"],
                                entry.get("row_ordinal", 1), table_path)
-                if table.get("layout"):
-                    counts["layout_or_comparison"] += 1
+                view = table["view"]
+                if view["inline"]:
+                    assert identity not in actual
+                    start, end = view["start"], view["end"]
+                    body = entry["body"]
+                    line_range = body.count("\n", 0, start) + 1, body.count("\n", 0, end) + 1
+                    node = line_range, llm_view(table, entry["title"], view["heading"])
+                    assert body[start:end] == node[1]
+                    assert inline.pop(node, 0) == 1
+                    continue
+                if _table_is_criterion(table) or _comparison_columns(table) is not None:
                     assert identity not in actual
                     continue
                 record = actual.pop(identity)
+                assert entry["class_no"] or entry["action"] == "annex"
                 kind = "급여기준" if entry["class_no"] else "서식"
-                counts[kind] += 1
-                counts["nested_forms"] += kind == "서식" and len(table_path) > 1
                 assert record["kind"] == kind
                 assert record["sequence"] == path.stem
                 assert record["notice_number"] == notice["version"]["발령번호"]
                 assert record["source_url"] == f"https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq={path.stem}"
-                assert record["source_url"] in markdown
-                assert f'### {record["title"]} ({kind})' in markdown
-                title, shape, *facts = llm_view(table, entry["title"], table["view"]["heading"]).splitlines()
-                assert (record["title"], record["shape"], record["facts"]) == (
-                    title.removeprefix("[표] "), shape.removeprefix("형태: "), facts,
+                if kind == "급여기준":
+                    title, shape, *facts = llm_view(table, entry["title"], view["heading"]).split("\n")
+                    assert (record["title"], record["shape"], record["facts"]) == (
+                        title.removeprefix("[표] "), shape.removeprefix("형태: "), facts,
+                    )
+                else:
+                    assert (record["rows"], record["cols"]) == (table["rows"], table["cols"])
+                    assert record["cells"] == [
+                        {field: cell[field] for field in ("row", "col", "rowSpan", "colSpan", "isHeader", "text")}
+                        for cell in sorted(table["cells"], key=lambda cell: (cell["row"], cell["col"]))
+                    ]
+                    assert "facts" not in record
+                    facts = [_form_cell_fact(cell) for cell in record["cells"]]
+                root, *children = table_path
+                trace = f'표 {root["table_index"]}' + "".join(
+                    f' → 셀 ({child["row"]}, {child["column"]})의 표 {child["table_index"]}' for child in children
                 )
+                section = (
+                    f'### {record["title"]} ({kind})\n\n'
+                    f'[고시 {record["notice_number"]}호]({record["source_url"]}) · 첨부 {record["attachment_ordinal"]} · {trace}\n\n'
+                    + record["shape"] + "\n\n" + "".join(f"- {fact}\n" for fact in facts)
+                )
+                assert markdown.count(section) == 1
+            assert not inline
         assert not actual
-    assert counts["급여기준"] == 22
-    assert counts["서식"] == 39
-    assert counts["nested_forms"] > 0
-    assert counts["layout_or_comparison"] == 791
 
 
 def test_multilevel_headers_and_literal_field_separators():
