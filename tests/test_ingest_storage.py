@@ -1,4 +1,5 @@
 from __future__ import annotations
+from drug_criteria.cli.ingest import main as run_ingest
 
 import hashlib
 import json
@@ -248,7 +249,7 @@ def test_round_two_matches_independent_rows_and_indexes_them(
 ) -> None:
     from drug_criteria.verify import runner as verify
     from drug_criteria.parsing.outline import render_text, walk_nodes
-    from drug_criteria.storage.outline_export import export
+    from drug_criteria.ingest.outline_export import export
 
     raw, meta = notice_with_supplement
     meta["attachments"][0]["role"] = "annex"
@@ -270,7 +271,7 @@ def test_round_two_matches_independent_rows_and_indexes_them(
     assert {item["block_identity"] for item in rows} == {"[142]a주사제"}
     assert [item.get("row_ordinal", 1) for item in rows] == [1, 2 if second_action == "변경" else 1]
     monkeypatch.setattr(ingest, "parse_notices", lambda: [document])
-    ingest.main()
+    run_ingest()
     assert verify.validate_database({"1": document}) == []
     assert verify.outline_checks(document) == ([], [])
 

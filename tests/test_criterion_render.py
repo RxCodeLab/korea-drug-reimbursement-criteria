@@ -8,19 +8,23 @@ from zipfile import ZipFile
 
 import pytest
 
-from drug_criteria.site import build as build_site
+from drug_criteria.cli.ingest import prepare_hira
+from drug_criteria.cli.build_site import publish
+from drug_criteria.storage.criteria_db import with_ingested_wraps
 from drug_criteria.ingest import drug as ingest
 from drug_criteria.search import local as search
 from drug_criteria.infra.common import atomic_json, file_sha256
-from drug_criteria.storage.criteria_source import NORMALIZED, load_normalized, with_source_paragraphs
+from drug_criteria.storage.normalized import NORMALIZED, load_normalized
+from drug_criteria.ingest.paragraphs import with_source_paragraphs
 from drug_criteria.contracts.criterion_text import criterion_text, criterion_wraps
-from drug_criteria.parsing import documents
+from drug_criteria.ingest import paragraphs
 from drug_criteria.parsing.outline import entry_trees, render_markdown, render_text
-from drug_criteria.storage.outline_export import _reflow_outline, export
+from drug_criteria.ingest.outline_export import _reflow_outline, export
 from drug_criteria.site.data import criteria_groups
 from drug_criteria.search.indexes import build_index, write_search_indexes
-from drug_criteria.site.pages import criteria_page, criterion_body_html
-from drug_criteria.parsing.tables import view_ranges
+from drug_criteria.site.criterion import criteria_page
+from drug_criteria.site.presentation.body import criterion_body_html
+from drug_criteria.contracts.table_records import view_ranges
 
 
 def load_criterion(sequence, title):
@@ -117,13 +121,10 @@ def test_build_and_outline_use_ingested_wraps_after_attachment_changes(tmp_path,
     assert "source_paragraphs" not in document["attachments"][0]
 
     normalized, database, public = (tmp_path / name for name in ("normalized", "criteria.db", "public"))
-    for module in (ingest, build_site):
-        monkeypatch.setattr(module, "NORMALIZED", normalized)
-        monkeypatch.setattr(module, "DB_PATH", database)
+    monkeypatch.setattr(ingest, "NORMALIZED", normalized)
+    monkeypatch.setattr(ingest, "DB_PATH", database)
     monkeypatch.setattr(ingest, "DATA", tmp_path)
     monkeypatch.setattr(ingest, "RAW", raw)
-    monkeypatch.setattr(build_site, "PUBLIC", public)
-    monkeypatch.setattr(build_site, "MFDS_ITEMS", tmp_path / "no-mfds-items")
     monkeypatch.setattr(search, "DB_PATH", database)
 
     def parse_notices():
@@ -131,8 +132,8 @@ def test_build_and_outline_use_ingested_wraps_after_attachment_changes(tmp_path,
         return [document]
 
     monkeypatch.setattr(ingest, "parse_notices", parse_notices)
-    ingest.main()
-    build_site.main()
+    ingest.ingest(prepare_hira=prepare_hira)
+    publish(tmp_path, public)
     index_path = public / "search-index.json"
     original = index_path.read_bytes()
     outline = tmp_path / "outline"
@@ -143,7 +144,7 @@ def test_build_and_outline_use_ingested_wraps_after_attachment_changes(tmp_path,
     else:
         contents = path.read_bytes()
         path.write_bytes(contents[:-1] + bytes([contents[-1] ^ 1]))
-    build_site.main()
+    publish(tmp_path, public)
     assert export(normalized, outline) == (1, 1)
     assert {file.name: file.read_bytes() for file in outline.iterdir()} == original_outline
 
@@ -165,7 +166,7 @@ def test_build_and_outline_use_ingested_wraps_after_attachment_changes(tmp_path,
     with pytest.raises(RuntimeError, match="python ingest.py"):
         export(normalized, rejected)
     with pytest.raises(RuntimeError, match="첨부 문단을 확인할 수 없습니다"):
-        build_site.main()
+        publish(tmp_path, public)
     assert index_path.read_bytes() == original
 
     atomic_json(run, {**fingerprint, "normalized_sha256": "stale"})
@@ -177,7 +178,7 @@ def test_build_and_outline_use_ingested_wraps_after_attachment_changes(tmp_path,
         con.execute("ALTER TABLE entries DROP COLUMN criterion_wraps")
     atomic_json(run, {**fingerprint, "db_sha256": file_sha256(database)})
     with pytest.raises(RuntimeError, match="python ingest.py") as failure:
-        build_site.main()
+        publish(tmp_path, public)
     assert failure.value.__cause__ is None
     with pytest.raises(type(failure.value), match="python ingest.py"):
         export(normalized, rejected)
@@ -202,7 +203,7 @@ def test_ingest_rejects_attachment_fault_during_wrap_derivation(tmp_path, monkey
     monkeypatch.setattr(ingest, "NORMALIZED", normalized)
     monkeypatch.setattr(ingest, "DB_PATH", database)
 
-    ingest.main()
+    ingest.ingest(prepare_hira=prepare_hira)
     original_db = database.read_bytes()
     original_source = source.read_bytes()
     document = json.loads(original_source)
@@ -224,13 +225,13 @@ def test_ingest_rejects_attachment_fault_during_wrap_derivation(tmp_path, monkey
     with monkeypatch.context() as patch:
         patch.setattr(ingest, "with_source_paragraphs", source_with_fault)
         with pytest.raises(RuntimeError, match=r"고시 2022-312의 첨부 문단을 확인할 수 없습니다.*python ingest.py"):
-            ingest.main()
+            ingest.ingest(prepare_hira=prepare_hira)
 
     assert not (tmp_path / "ingest-run.json").exists()
     assert database.read_bytes() == original_db
     assert source.read_bytes() == original_source
     assert path.read_bytes() == contents
-    ingest.main()
+    ingest.ingest(prepare_hira=prepare_hira)
     assert export(normalized, tmp_path / "outline") == (1, len(document["entries"]))
     assert "환자 군의 5%" in (tmp_path / "outline" / f"{sequence}.md").read_text(encoding="utf-8")
 
@@ -244,7 +245,7 @@ def test_ingest_uses_verified_attachment_after_path_is_replaced(tmp_path, monkey
     original = path.read_bytes()
     replacement = next(version_dir.glob("001_*.hwpx")).read_bytes()
     database = tmp_path / "criteria.db"
-    read_paragraphs = documents.source_paragraph_text
+    read_paragraphs = paragraphs.source_paragraph_text
 
     def swap_before_extraction(source, *args):
         if source != path:
@@ -254,7 +255,7 @@ def test_ingest_uses_verified_attachment_after_path_is_replaced(tmp_path, monkey
         swapped.replace(path)
         return read_paragraphs(source, *args)
 
-    monkeypatch.setattr(documents, "source_paragraph_text", swap_before_extraction)
+    monkeypatch.setattr(paragraphs, "source_paragraph_text", swap_before_extraction)
     monkeypatch.setattr(ingest, "RAW", raw)
     monkeypatch.setattr(ingest, "DB_PATH", database)
     ingest._rebuild_database([document])
@@ -309,7 +310,7 @@ def test_published_and_sqlite_search_bodies_match_across_corpus(tmp_path, monkey
     monkeypatch.setattr(search, "DB_PATH", database)
     monkeypatch.setattr(ingest, "RAW", NORMALIZED.parent / "raw")
     ingest._rebuild_database(documents)
-    index = build_index(build_site.with_ingested_wraps(documents, database))
+    index = build_index(with_ingested_wraps(documents, database))
     write_search_indexes(tmp_path, index)
     criteria = json.loads((tmp_path / "search-index.json").read_bytes())
     notices = json.loads((tmp_path / "documents-index.json").read_bytes())

@@ -7,7 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from drug_criteria.site import build as build_site
+from drug_criteria.search.mfds_indexes import build_mfds_public
+from drug_criteria.storage.mfds_public import iter_mfds_records
+from drug_criteria.search.indexes import build_index
+from drug_criteria.storage.normalized import load_normalized
+
 from drug_criteria.parsing import documents
 from drug_criteria.ingest import drug as ingest
 from drug_criteria.verify import runner as verify
@@ -377,7 +381,7 @@ def test_publication_rejects_notice_list_entry_missing_from_raw(publication):
     document, _, _, versions_path = publication
     extra = dict(document["version"], 행정규칙일련번호="2")
     versions_path.write_text(json.dumps([document["version"], extra]))
-    assert [row["sequence"] for row in build_site.build_index([document])] == [document["version"]["행정규칙일련번호"]]
+    assert [row["sequence"] for row in build_index([document])] == [document["version"]["행정규칙일련번호"]]
     assert any("고시 목록" in error and "2" in error for error in verify.validate())
 
 
@@ -390,8 +394,7 @@ def test_publication_rejects_notice_list_metadata_mismatch(publication):
 def test_publication_rejects_duplicate_normalized_serial(publication, monkeypatch):
     _, normalized_path, _, _ = publication
     normalized_path.with_name("duplicate.json").write_bytes(normalized_path.read_bytes())
-    monkeypatch.setattr(build_site, "NORMALIZED", normalized_path.parent)
-    assert len(build_site.build_index(build_site.load_normalized())) == 2
+    assert len(build_index(load_normalized(normalized_path.parent))) == 2
     assert any("일련번호가 중복" in error for error in verify.validate())
 
 
@@ -416,7 +419,7 @@ def test_publication_rejects_changed_normalized_provenance(publication, scope, f
     target[field] = value
     normalized_path.write_text(json.dumps(document))
     if field == "original_name":
-        assert build_site.build_index([document])[0]["source_name"] == value
+        assert build_index([document])[0]["source_name"] == value
     assert any("출처" in error for error in verify.validate())
 
 
@@ -566,10 +569,9 @@ def test_mfds_verifies_fields_required_by_the_site(tmp_path, monkeypatch, field)
     item = json.loads(path.read_text())
     del item[field]
     path.write_text(json.dumps(item))
-    monkeypatch.setattr(build_site, "MFDS_ITEMS", items)
-    monkeypatch.setattr(build_site, "PUBLIC", tmp_path / "public")
+    public = tmp_path / "public"
     with pytest.raises(KeyError, match=field):
-        build_site.build_mfds_public()
+        build_mfds_public(public, tuple(iter_mfds_records(items)))
     assert any(field in error for error in verify.validate_mfds_items(items))
 
 

@@ -8,17 +8,20 @@ from pathlib import Path
 
 import pytest
 
-from drug_criteria.site import build as build_site
+from drug_criteria.search import indexes
+from drug_criteria.site.assets import ASSETS
+from drug_criteria.site.presentation.body import criterion_body_html
+from drug_criteria.site.presentation.tables import browser_entry_fields
+from drug_criteria.storage.normalized import load_normalized
 from drug_criteria.parsing import annex_boundaries, criteria_annex
 from drug_criteria.parsing import documents
 from drug_criteria.ingest import drug as ingest
 from drug_criteria.verify import runner as verify
 from drug_criteria.parsing.outline import entry_trees, render_text, walk_nodes
-from drug_criteria.storage.outline_export import _form_cell_fact, export
-from drug_criteria.parsing.tables import (
-    _comparison_columns, _table_is_criterion, fact_text, llm_view, parse_llm_view, table_grid,
-    tables_with_paths, view_ranges,
-)
+from drug_criteria.ingest.outline_export import _form_cell_fact, export
+from drug_criteria.parsing.table_grid import _comparison_columns, _table_is_criterion
+from drug_criteria.contracts.table_text import fact_text, llm_view, parse_llm_view
+from drug_criteria.contracts.table_records import table_grid, tables_with_paths, view_ranges
 from drug_criteria.verify.tables import _verify_table_attachment
 
 
@@ -94,7 +97,7 @@ def test_diabetes_matrix_golden(parsed_notice, number):
     assert facts == expected
     tree = next(tree for entry, tree in entry_trees(notice) if entry is criterion)
     assert any(node["kind"] == "table" and node["text"] == text for node in walk_nodes(tree))
-    html, _ = build_site.criterion_body_html(criterion, False, "revision-1")
+    html, _ = criterion_body_html(criterion, False, "revision-1")
     assert re.search(r'<th id="revision-1-table-\d+-h\d+" data-first rowspan="2" colspan="2">', html)
     assert 'scope="colgroup"' not in html
     assert 'scope="rowgroup"' not in html
@@ -160,7 +163,7 @@ def test_layout_table_rows_keep_their_criterion_and_nested_table(parsed_notice):
     assert any("tenofovir" in cell["text"] for cell in grid["cells"])
     assert "[표]" in hbv["source_body"]
     assert not verify.table_errors(notice)
-    html, _ = build_site.criterion_body_html(antifungal, False, "revision-1")
+    html, _ = criterion_body_html(antifungal, False, "revision-1")
     assert "tenofovir" not in html
 
 
@@ -296,7 +299,7 @@ def test_merged_record_golden(parsed_notice):
     ]
     grid = parse_llm_view(table, text, entry["title"], view["heading"])
     assert grid[1][0] == grid[2][0] == "유전자형 1형"
-    html, _ = build_site.criterion_body_html(entry, False, "revision-1")
+    html, _ = criterion_body_html(entry, False, "revision-1")
     assert 'data-first rowspan="2" colspan="1">유전자형' in html
     assert not verify.table_errors(notice)
 
@@ -332,9 +335,9 @@ def test_original_table_stays_out_of_body_and_browser_index(parsed_notice):
     table = next(table for table in verify._walk_tables(entry["tables"]) if not table["view"]["inline"])
     facts = llm_view(table, entry["title"], table["view"]["heading"])
     assert facts not in entry["body"]
-    html, _ = build_site.criterion_body_html(entry, False, "revision-1")
+    html, _ = criterion_body_html(entry, False, "revision-1")
     assert '<details class="table-source"><summary>고시 원문 표</summary>' in html
-    row = next(row for row in build_site.build_index([notice]) if row["key"] == entry["block_identity"])
+    row = next(row for row in indexes.build_index([notice], presentation=browser_entry_fields) if row["key"] == entry["block_identity"])
     assert len(row["table_views"]) == len(view_ranges(entry["tables"]))
     assert "[표] " + entry["title"] not in row["body"]
     entry["body"] += "\n\n" + facts
@@ -343,10 +346,10 @@ def test_original_table_stays_out_of_body_and_browser_index(parsed_notice):
 
 def test_browser_search_recovers_all_pre_b8_phrases():
     fixture = Path(__file__).parent / "fixtures/b8-search-phrases.json"
-    rows = build_site.build_index(build_site.load_normalized())
+    rows = indexes.build_index(load_normalized(), presentation=browser_entry_fields)
     browser_rows = [
-        build_site.browser_record(row, build_site.CRITERIA_INDEX_FIELDS if row["class_no"]
-                                  else build_site.DOCUMENT_INDEX_FIELDS)
+        indexes.browser_record(row, indexes.CRITERIA_INDEX_FIELDS if row["class_no"]
+                                  else indexes.DOCUMENT_INDEX_FIELDS)
         for row in rows
     ]
     subprocess.run(["node", "-e", """
@@ -367,7 +370,7 @@ for (const {sequences, phrases} of fixture.groups) {
         assert.deepEqual(actual, expected, phrase);
     }
 }
-""", str(build_site.ASSETS / "search-core.js"), str(fixture)],
+""", str(ASSETS / "search-core.js"), str(fixture)],
                    input=json.dumps(browser_rows, ensure_ascii=False).encode("utf-8"), check=True)
 
 
@@ -473,7 +476,7 @@ def test_publication_rechecks_criteria_after_switch_to_pdf(annex_publication, ed
 def test_annex_keeps_original_cells_without_repeated_overlap_note(parsed_notice, number):
     notice = parsed_notice(number)
     entry = next(entry for entry in notice["entries"] if entry["title"].startswith("[별지 3]"))
-    html, _ = build_site.criterion_body_html(entry, False, "revision-1")
+    html, _ = criterion_body_html(entry, False, "revision-1")
     assert "본문에도 같은 서식이 있습니다." not in html
     assert re.search(r"사전심사\s*결과", html)
     assert html.count("비밀보장과 정보교환") >= 2
@@ -546,7 +549,7 @@ def test_outline_form_distinguishes_merged_cell_from_identical_separate_cells(pa
 
 
 def test_outline_accounts_for_every_source_table(tmp_path, ingest_normalized):
-    from drug_criteria.storage.criteria_source import load_normalized
+    from drug_criteria.storage.normalized import load_normalized
 
     normalized = tmp_path / "normalized"
     shutil.copytree(ingest.NORMALIZED, normalized)
@@ -631,7 +634,7 @@ def test_outline_accounts_for_every_source_table(tmp_path, ingest_normalized):
 
 
 def test_multilevel_headers_and_literal_field_separators():
-    from drug_criteria.parsing.tables import structure_table
+    from drug_criteria.parsing.table_grid import structure_table
 
     cells = [
         (0, 0, 1, 2, "평가", True),

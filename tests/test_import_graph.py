@@ -20,20 +20,18 @@ CLI_MODULES = {
     )
 }
 IMPLEMENTATION_ENTRIES = {
-    "ingest.drug", "search.local", "site.build", "sources.law.drug", "storage.outline_export",
+    "search.local", "sources.law.drug",
 }
 PURE_MODULES = {
     "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization", "parsing.outline",
     "contracts.table_records", "parsing.annex_titles", "parsing.hira_drug", "parsing.mfds_text",
-    "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement", "parsing.tables",
-    "search.mfds_match", "site.data", "site.presentation.criterion", "site.presentation.tables", "storage.table_text",
+    "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement",
+    "search.mfds_match", "site.data", "site.presentation.criterion", "site.presentation.tables", "contracts.table_text",
+    "contracts.product_names", "contracts.public_paths", "search.names",
 }
 # These entry points execute existing guarded blocks in place for the remaining CLI adapters.
 RUN_MODULE_TARGETS = {
-    "build_site": "drug_criteria.site.build",
-    "ingest": "drug_criteria.ingest.drug",
     "search": "drug_criteria.search.local",
-    "drug_criteria.cli.build_site": "drug_criteria.site.build",
 }
 PURE_STDLIB = {"__future__", "bisect", "collections", "collections.abc", "copy", "dataclasses", "hashlib", "re", "typing", "unicodedata", "xml.etree.ElementTree", "html", "html.parser", "datetime", "urllib.parse"}
 IO_MEMBERS = {
@@ -50,30 +48,51 @@ UNSAFE_NAMES = {
 
 ALLOWED_IMPORTS = {
     "cli.build_mfds_db": {"contracts.mfds_paths", "storage.mfds_db"},
-    "cli.build_site": {"site.build"},
+    "cli.build_site": {
+        "contracts.paths", "contracts.publication", "infra.common", "ingest.publication", "site.build",
+        "site.inputs", "site.publish", "storage.criteria_db", "storage.fingerprints", "storage.normalized",
+        "storage.publication", "verify.hira_snapshot",
+    },
     "cli.fetch_law": {"sources.law.drug"},
     "cli.fetch_mfds": {"infra.common", "sources.mfds.collector", "storage.mfds_state"},
     "cli.hira_drug": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "l1.drug_evidence",
-        "parsing.hira_drug", "sources.hira.cache", "storage.criteria_source", "storage.hira_snapshot",
+        "parsing.hira_drug", "sources.hira.cache", "storage.hira_snapshot", "storage.normalized",
         "verify.hira_snapshot",
     },
-    "cli.ingest": {"ingest.drug"},
-    "cli.outline_export": {"storage.outline_export"},
+    "cli.ingest": {"contracts.publication", "ingest.drug", "parsing.documents", "verify.hira_snapshot"},
+    "cli.outline_export": {"ingest.outline_export"},
     "cli.search": {"search.local"},
     "cli.verify": {"verify.runner"},
     "contracts.criteria_constants": set(),
-    "contracts.criterion_text": {"contracts.criteria_constants", "contracts.table_records", "contracts.text_normalization"},
+    "contracts.criterion_text": {
+        "contracts.criteria_constants", "contracts.table_records", "contracts.text_normalization",
+    },
     "contracts.mfds_paths": {"contracts.paths"},
     "contracts.paths": set(),
+    "contracts.product_names": set(),
+    "contracts.public_paths": set(),
+    "contracts.publication": set(),
     "contracts.table_records": set(),
+    "contracts.table_text": {"contracts.table_records"},
     "contracts.text_normalization": set(),
     "infra.clock": set(),
     "infra.common": {"contracts.paths"},
     "ingest.drug": {
-        "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization", "infra.common", "parsing.criteria_annex",
-        "parsing.documents", "parsing.shared_qa", "sources.hira.drug_site", "storage.criteria_source",
-        "storage.shared_qa",
+        "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization",
+        "infra.common", "ingest.paragraphs", "ingest.publication", "parsing.criteria_annex",
+        "parsing.documents", "parsing.shared_qa", "sources.law.renditions", "storage.fingerprints",
+        "storage.normalized", "storage.publication", "storage.shared_qa",
+    },
+    "ingest.outline_export": {
+        "contracts.table_records", "contracts.table_text", "infra.common", "parsing.outline",
+        "storage.criteria_db", "storage.fingerprints",
+    },
+    "ingest.paragraphs": {
+        "contracts.criterion_text", "contracts.publication", "parsing.documents", "sources.law.renditions",
+    },
+    "ingest.publication": {
+        "contracts.criterion_text", "contracts.publication", "ingest.paragraphs", "storage.criteria_db",
     },
     "l1.drug_evidence": {"contracts.text_normalization", "parsing.hira_drug"},
     "parsing.annex_boundaries": {
@@ -82,37 +101,57 @@ ALLOWED_IMPORTS = {
     },
     "parsing.annex_titles": {"contracts.criteria_constants"},
     "parsing.criteria_annex": {
-        "contracts.criteria_constants", "contracts.text_normalization", "parsing.annex_boundaries",
-        "parsing.documents", "parsing.outline", "parsing.shared_qa", "parsing.tables",
+        "contracts.criteria_constants", "contracts.table_records", "contracts.text_normalization",
+        "parsing.annex_boundaries", "parsing.documents", "parsing.outline", "parsing.shared_qa",
+        "parsing.table_placement",
     },
-    "parsing.documents": {"contracts.text_normalization", "parsing.tables"},
+    "parsing.documents": {
+        "contracts.table_records", "contracts.text_normalization", "parsing.table_grid",
+        "parsing.table_placement",
+    },
     "parsing.hira_drug": {"contracts.text_normalization"},
     "parsing.mfds_text": {"contracts.criteria_constants"},
-    "parsing.outline": {"contracts.criteria_constants", "parsing.tables"},
-    "parsing.shared_qa": {"contracts.text_normalization", "parsing.outline", "parsing.tables"},
+    "parsing.outline": {"contracts.criteria_constants", "contracts.table_records", "contracts.table_text"},
+    "parsing.shared_qa": {
+        "contracts.table_records", "contracts.text_normalization", "parsing.outline", "parsing.table_placement",
+    },
     "parsing.table_grid": {"contracts.table_records"},
     "parsing.table_ownership": {
         "contracts.criteria_constants", "contracts.text_normalization", "parsing.table_grid",
     },
-    "parsing.table_placement": {"contracts.table_records", "contracts.text_normalization", "parsing.table_grid"},
-    "parsing.tables": {
-        "contracts.table_records", "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement",
-        "site.presentation.tables", "storage.table_text",
+    "parsing.table_placement": {
+        "contracts.table_records", "contracts.table_text", "contracts.text_normalization", "parsing.table_grid",
     },
-    "search.indexes": {"contracts.criteria_constants", "contracts.criterion_text", "infra.common", "parsing.tables", "site.data"},
-    "search.local": {"contracts.criteria_constants", "infra.common"},
+    "search.indexes": {"contracts.criteria_constants", "contracts.criterion_text"},
+    "search.local": {"contracts.criteria_constants", "contracts.paths", "storage.fingerprints"},
+    "search.mfds_indexes": {"contracts.product_names", "search.names"},
     "search.mfds_match": set(),
+    "search.names": {"contracts.criteria_constants", "contracts.product_names", "search.mfds_match"},
+    "site.annex": {"contracts.public_paths", "site.criterion", "site.metadata"},
+    "site.assets": set(),
     "site.build": {
-        "infra.common", "search.indexes", "site.data", "site.pages", "sources.hira.drug_site",
-        "storage.class_names", "storage.criteria_source",
+        "search.indexes", "search.mfds_indexes", "search.names", "site.annex", "site.assets", "site.criterion",
+        "site.data", "site.home", "site.inputs", "site.metadata", "site.presentation.tables", "site.urls",
     },
-    "site.data": {"contracts.criteria_constants", "contracts.criterion_text", "search.mfds_match"},
-    "site.pages": {"contracts.criteria_constants", "infra.common", "parsing.tables", "site.data", "site.presentation.criterion"},
+    "site.criterion": {"search.names", "site.assets", "site.metadata", "site.presentation.body", "site.urls"},
+    "site.data": {"contracts.criterion_text"},
+    "site.home": {"contracts.criteria_constants", "search.names", "site.assets", "site.metadata", "site.urls"},
+    "site.inputs": {
+        "contracts.criterion_text", "contracts.publication", "storage.class_names", "storage.hira_snapshot",
+        "storage.mfds_public", "storage.normalized", "storage.publication",
+    },
+    "site.metadata": {"search.names", "site.assets", "site.urls"},
+    "site.presentation.body": {
+        "contracts.criteria_constants", "contracts.table_records", "site.presentation.criterion",
+        "site.presentation.tables",
+    },
     "site.presentation.criterion": {"contracts.criterion_text"},
-    "site.presentation.tables": {"contracts.table_records"},
+    "site.presentation.tables": {"contracts.public_paths", "contracts.table_records"},
+    "site.publish": set(),
+    "site.urls": set(),
     "sources.hira.cache": {"contracts.criteria_constants", "contracts.text_normalization", "parsing.hira_drug"},
-    "sources.hira.drug_site": {"verify.hira_snapshot"},
     "sources.law.drug": {"infra.common"},
+    "sources.law.renditions": {"infra.common"},
     "sources.mfds.client": {
         "contracts.criteria_constants", "infra.common", "parsing.mfds_text", "sources.mfds.history_html",
         "sources.mfds.merge",
@@ -126,15 +165,19 @@ ALLOWED_IMPORTS = {
         "contracts.criteria_constants", "infra.clock", "infra.common", "parsing.mfds_text",
         "sources.mfds.history_html",
     },
-    "storage.class_names": {"infra.common"},
-    "storage.criteria_source": {"contracts.criterion_text", "infra.common", "parsing.documents"},
+    "storage.class_names": {"contracts.paths"},
+    "storage.criteria_db": {"infra.common"},
+    "storage.fingerprints": {"infra.common"},
     "storage.hira_snapshot": {"infra.common"},
     "storage.mfds": {"contracts.criteria_constants", "contracts.mfds_paths", "infra.clock", "infra.common"},
     "storage.mfds_db": {"contracts.criteria_constants", "storage.mfds"},
+    "storage.mfds_public": {"infra.common"},
     "storage.mfds_state": {"infra.common"},
-    "storage.outline_export": {"infra.common", "parsing.outline", "parsing.tables", "storage.criteria_source"},
+    "storage.normalized": {"contracts.criteria_constants", "contracts.paths"},
+    "storage.publication": {
+        "contracts.publication", "infra.common", "storage.fingerprints", "storage.hira_snapshot",
+    },
     "storage.shared_qa": {"infra.common"},
-    "storage.table_text": {"contracts.table_records"},
     "verify.db": {"contracts.criteria_constants"},
     "verify.hira_snapshot": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "l1.drug_evidence",
@@ -142,17 +185,18 @@ ALLOWED_IMPORTS = {
     },
     "verify.law": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.documents",
-        "parsing.shared_qa", "storage.class_names", "storage.criteria_source", "storage.shared_qa",
+        "parsing.shared_qa", "sources.law.renditions", "storage.class_names", "storage.shared_qa",
         "verify.hira_snapshot", "verify.outline", "verify.tables",
     },
     "verify.mfds": {"storage.mfds"},
     "verify.outline": {"parsing.outline"},
     "verify.runner": {
-        "infra.common", "parsing.documents", "parsing.outline", "storage.criteria_source", "storage.mfds",
+        "infra.common", "parsing.documents", "parsing.outline", "storage.mfds", "storage.normalized",
         "verify.db", "verify.law", "verify.mfds", "verify.outline", "verify.tables",
     },
     "verify.tables": {
-        "contracts.criteria_constants", "parsing.criteria_annex", "parsing.documents", "parsing.tables",
+        "contracts.criteria_constants", "contracts.table_records", "contracts.table_text",
+        "parsing.criteria_annex", "parsing.documents",
     },
 }
 
@@ -168,30 +212,9 @@ LAYER_IMPORTS = {
     "ontology": {"contracts", "l1", "storage"},
     "rules": {"contracts", "l1", "storage"},
     "search": {"contracts", "storage"},
-    "site": {"contracts", "storage"},
+    "site": {"contracts", "storage", "search"},
 }
-DEFERRED_CROSS_LAYER_IMPORTS = {
-    ("search.indexes", "infra.common"),
-    ("search.indexes", "parsing.tables"),
-    ("search.indexes", "site.data"),
-    ("search.local", "infra.common"),
-    ("site.build", "infra.common"),
-    ("site.build", "search.indexes"),
-    ("site.build", "sources.hira.drug_site"),
-    ("site.data", "search.mfds_match"),
-    ("site.pages", "infra.common"),
-    ("site.pages", "parsing.tables"),
-    ("storage.criteria_source", "parsing.documents"),
-    ("storage.outline_export", "parsing.outline"),
-    ("storage.outline_export", "parsing.tables"),
-}
-
-
-COMPATIBILITY_REEXPORTS = {
-    ("parsing.tables", "site.presentation.tables"),
-    ("parsing.tables", "storage.table_text"),
-    ("sources.hira.drug_site", "verify.hira_snapshot"),
-}
+CROSS_LAYER_EXCEPTIONS = set()
 
 
 @cache
@@ -301,19 +324,24 @@ def test_project_import_graph(import_graph):
     expected = {f"{PACKAGE}.{name}": {f"{PACKAGE}.{target}" for target in targets}
                 for name, targets in ALLOWED_IMPORTS.items()}
     expected[PACKAGE] = set()
-    expected.update({shim: {RUN_MODULE_TARGETS[shim]} for shim in ROOT_SHIMS})
+    expected.update({
+        "build_site": {f"{PACKAGE}.cli.build_site"},
+        "ingest": {f"{PACKAGE}.cli.ingest"},
+        "search": {RUN_MODULE_TARGETS["search"]},
+    })
     assert import_graph.keys() == expected.keys(), sorted(import_graph.keys() ^ expected.keys())
     for module, targets in import_graph.items():
         dependencies = targets - {PACKAGE}
         assert dependencies == expected[module], (module, dependencies ^ expected[module])
-        assert targets.isdisjoint(CLI_MODULES | ROOT_SHIMS), (module, targets)
+        if module not in ROOT_SHIMS:
+            assert targets.isdisjoint(CLI_MODULES | ROOT_SHIMS), (module, targets)
     try:
         tuple(TopologicalSorter(import_graph).static_order())
     except CycleError as exc:
         pytest.fail("순환 import: " + " → ".join(exc.args[1]))
 
 
-def test_stage_1_cross_layer_imports(import_graph):
+def test_cross_layer_imports(import_graph):
     exceptions = set()
     for module, targets in import_graph.items():
         if module == PACKAGE or module in CLI_MODULES | ROOT_SHIMS:
@@ -325,8 +353,7 @@ def test_stage_1_cross_layer_imports(import_graph):
             dependency = implementation_name(target)
             if dependency.partition(".")[0] not in allowed:
                 exceptions.add((source, dependency))
-    expected = DEFERRED_CROSS_LAYER_IMPORTS | COMPATIBILITY_REEXPORTS
-    assert exceptions == expected, sorted(exceptions ^ expected)
+    assert exceptions == CROSS_LAYER_EXCEPTIONS, sorted(exceptions ^ CROSS_LAYER_EXCEPTIONS)
 
 
 def test_main_entries_are_classified(modules):
@@ -374,4 +401,24 @@ def test_public_cli_help_uses_public_module_name(name):
     )
     assert result.stdout.splitlines()[0].removeprefix("사용법: ").removeprefix("usage: ").startswith(
         f"python -m {module} "
+    )
+
+
+def test_site_build_import_stays_within_publication_layers():
+    subprocess.run(
+        [sys.executable, "-c", """
+import sys
+import drug_criteria.site.build
+
+forbidden = (
+    "drug_criteria.parsing", "drug_criteria.sources", "drug_criteria.ingest",
+    "drug_criteria.l1", "drug_criteria.verify", "drug_criteria.ontology", "drug_criteria.rules",
+    "rhwp", "pypdf",
+)
+loaded = sorted(name for name in sys.modules
+                if any(name == prefix or name.startswith(prefix + ".") for prefix in forbidden))
+assert not loaded, loaded
+"""],
+        cwd=ROOT,
+        check=True,
     )

@@ -1,8 +1,9 @@
+from drug_criteria.cli.ingest import main as run_ingest
 import json
 import subprocess
 from pathlib import Path
 
-from drug_criteria.site import build as build_site
+from drug_criteria.cli.build_site import publish
 from drug_criteria.ingest import drug as ingest
 from drug_criteria.search import local as search
 
@@ -60,7 +61,7 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
         sequence = document["version"]["행정규칙일련번호"]
         (normalized / f"{sequence}.json").write_text(json.dumps(document), encoding="utf-8")
     monkeypatch.setattr(ingest, "parse_notices", lambda: documents)
-    ingest.main()
+    run_ingest()
 
     product = {
         "complete": True, "item_seq": "202600001", "item_name": "포시가정10밀리그램",
@@ -68,16 +69,10 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
         "permit_date": "20200101", "source_url": "https://nedrug.mfds.go.kr/",
         "revisions": [{"ee_text": "시험", "content_sha256": "a" * 64}],
     }
-    monkeypatch.setattr(build_site, "NORMALIZED", normalized)
-    monkeypatch.setattr(build_site, "DB_PATH", database)
-    monkeypatch.setattr(build_site, "PUBLIC", public)
-
-    def build_mfds_public(products, *, public):
-        products.append(product)
-        return [], ""
-
-    monkeypatch.setattr(build_site, "build_mfds_public", build_mfds_public)
-    build_site.main()
+    permits = normalized.parent / "mfds" / "items"
+    permits.mkdir(parents=True)
+    (permits / "202600001.json").write_text(json.dumps(product), encoding="utf-8")
+    publish(normalized.parent, public)
 
     queries = [
         ["\ufeffDAPAGLIFLOZIN", "\t경구제\u00a0"], ["다파글리플로진"], ["포시가정"], ["2025-01-01"],

@@ -5,7 +5,7 @@ import pytest
 
 from drug_criteria.verify import runner as verify
 from drug_criteria.parsing.outline import entry_trees, parse, render_markdown, render_text, walk_nodes
-from drug_criteria.storage.outline_export import export
+from drug_criteria.ingest.outline_export import export
 
 NORMALIZED = Path(__file__).resolve().parents[1] / "data" / "normalized"
 

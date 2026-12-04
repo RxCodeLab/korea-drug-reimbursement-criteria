@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from drug_criteria.l1 import drug_evidence
-from drug_criteria.site import build as build_site
+from drug_criteria.cli.build_site import publish
+from drug_criteria.storage.normalized import load_normalized
 from drug_criteria.verify import hira_snapshot, runner as verify
 from drug_criteria.infra.common import atomic_json
 from drug_criteria.cli.hira_drug import refresh_snapshot
@@ -15,7 +16,7 @@ from drug_criteria.contracts.paths import DATA
 from drug_criteria.l1.drug_evidence import predecessor_links, successor_chain
 from drug_criteria.parsing.hira_drug import popup_url
 from drug_criteria.sources.hira.cache import CLASS_REFERENCE_2017, PORTAL, cached_list_rows, cached_popup_history
-from drug_criteria.sources.hira.drug_site import ingest_site_baselines, select_baselines
+from drug_criteria.verify.hira_snapshot import ingest_site_baselines, select_baselines
 from drug_criteria.storage.hira_snapshot import MANIFEST, SNAPSHOT, digest
 from drug_criteria.verify.hira_snapshot import membership_claims
 
@@ -94,17 +95,15 @@ def test_default_ingest_build_and_gate_use_same_hira_input_without_local_cache(h
     assert entry["body"] == row["text"]
     assert entry["attachment_sha256"] == row["popup_sha256"]
 
-    monkeypatch.setattr(build_site, "NORMALIZED", data / "normalized")
-    monkeypatch.setattr(build_site, "MFDS_ITEMS", data / "no-mfds")
-    monkeypatch.setattr(build_site, "PUBLIC", tmp_path / "default")
-    build_site.main()
-    (result,) = json.loads((build_site.PUBLIC / "search-index.json").read_text(encoding="utf-8"))
+    public = tmp_path / "default"
+    publish(data, public)
+    (result,) = json.loads((public / "search-index.json").read_text(encoding="utf-8"))
     assert result["hira_url"] == row["popup_url"]
     assert result["effective_date"] == "20171201"
     assert result["notice_number"] == "2017-215"
     assert result["body"] == row["text"]
-    assert json.loads((build_site.PUBLIC / "documents-index.json").read_text()) == []
-    (page,) = (build_site.PUBLIC / "criteria").glob("*.html")
+    assert json.loads((public / "documents-index.json").read_text()) == []
+    (page,) = (public / "criteria").glob("*.html")
     html = page.read_text(encoding="utf-8")
     assert "건강보험심사평가원 보험인정기준" in html
     assert "기준 본문 출처" in html
@@ -366,7 +365,7 @@ def test_cache_free_gate_rejects_coordinated_source_claim_changes(hira_input):
 def test_reviewed_voretigene_copy_rejects_decimal_removal():
     manifest = json.loads((DATA / MANIFEST).read_text(encoding="utf-8"))
     item = next(item for item in manifest["excluded"] if item["popup_id"] == "20240201/0001/4")
-    documents = build_site.load_normalized()
+    documents = load_normalized()
     index = drug_evidence.mohw_index(documents)[0]
     hira_snapshot.validate_mohw_copies([item], index)
     candidates = index[item["mohw_copy"]["item_id"]]
@@ -381,7 +380,7 @@ def test_reviewed_voretigene_copy_rejects_decimal_removal():
 def test_cache_free_gate_rejects_missing_or_changed_mohw_steroid_copy(tmp_path, change):
     for filename in (SNAPSHOT, MANIFEST, "versions.json"):
         shutil.copyfile(DATA / filename, tmp_path / filename)
-    documents = build_site.load_normalized()
+    documents = load_normalized()
     assert verify.validate_hira_baselines(documents, tmp_path) == []
 
     notice = next(doc for doc in documents if doc["version"]["행정규칙일련번호"] == "2100000185826")
@@ -595,3 +594,100 @@ def test_cached_handbook_binds_citation_page_digest_and_inferred_class(hira_inpu
     row.update(class_no="999", item_id="[999]celecoxib경구제")
     save()
     assert "분류" in verify.validate_hira_baselines([], data)[0]
+
+
+def test_stored_inputs_build_matches_normal_publication_without_raw_cache_or_db(hira_input, tmp_path, monkeypatch):
+    from pathlib import Path
+    import subprocess
+    from zipfile import ZipFile
+
+    from drug_criteria.cli.ingest import prepare_hira
+    from drug_criteria.ingest import drug as ingest
+    from drug_criteria.storage.publication import PUBLICATION_INPUTS
+    from tests.site_test_support import search_db_document
+
+    data, _, row, _ = hira_input
+    raw = data / "raw"
+    source = raw / "20260401_2026-92" / "별지.hwpx"
+    source.parent.mkdir(parents=True)
+    with ZipFile(source, "w") as archive:
+        archive.writestr(
+            "Contents/section0.xml",
+            "<sec><p><run><t>환자 군의 5%였습니다.</t></run></p>"
+            "<p><run><t>이러한 NICE의 언급을 검토했습니다.</t></run></p></sec>",
+        )
+    document = search_db_document()
+    attachment = document["attachments"][0]
+    attachment.update(size=source.stat().st_size, sha256=hashlib.sha256(source.read_bytes()).hexdigest())
+    document["entries"][0].update(
+        body="환자\n군의 5%였습니다.\n이러한 NICE의 언급을 검토했습니다.",
+        line_cells=[None, None, None], attachment_sha256=attachment["sha256"],
+    )
+    document.update(complete=True, schema_version=1)
+
+    def parse_notices():
+        ingest._write_version(document)
+        return [document]
+
+    monkeypatch.setattr(ingest, "DATA", data)
+    monkeypatch.setattr(ingest, "RAW", raw)
+    monkeypatch.setattr(ingest, "NORMALIZED", data / "normalized")
+    monkeypatch.setattr(ingest, "DB_PATH", data / "criteria.db")
+    monkeypatch.setattr(ingest, "parse_notices", parse_notices)
+    ingest.ingest(prepare_hira=prepare_hira)
+    normal = tmp_path / "normal"
+    publish(data, normal, include_hira=True)
+
+    isolated = tmp_path / "isolated" / "data"
+    shutil.copytree(data / "normalized", isolated / "normalized")
+    for name in (SNAPSHOT, MANIFEST, PUBLICATION_INPUTS):
+        shutil.copyfile(data / name, isolated / name)
+    assert not (isolated / "raw").exists()
+    assert not (isolated / PORTAL).exists()
+    assert not (isolated / "criteria.db").exists()
+
+    stored = isolated.parent / "public"
+    subprocess.run([sys.executable, "-c", """
+import sys
+from pathlib import Path
+
+from drug_criteria.site.build import build_output
+from drug_criteria.site.inputs import load_site_inputs
+
+data, public = map(Path, sys.argv[1:])
+build_output(public, load_site_inputs(data, include_hira=True))
+forbidden = ("parsing", "sources", "ingest", "l1", "verify")
+assert not any(name.split(".")[1] in forbidden
+               for name in sys.modules if name.startswith("drug_criteria."))
+assert {"pypdf", "rhwp", "sqlite3"}.isdisjoint(sys.modules)
+""", str(isolated), str(stored)], cwd=Path(__file__).resolve().parents[1], check=True)
+    normal_files = {p.relative_to(normal): p.read_bytes() for p in normal.rglob("*") if p.is_file()}
+    stored_files = {p.relative_to(stored): p.read_bytes() for p in stored.rglob("*") if p.is_file()}
+    assert normal_files == stored_files
+    rows = json.loads(stored_files[Path("search-index.json")])
+    assert any("환자 군의 5%" in item["body"] for item in rows)
+    assert any(item.get("hira_url") == row["popup_url"] for item in rows)
+
+
+def test_stored_inputs_reject_stale_publication_records(hira_input):
+    from drug_criteria.site.inputs import load_site_inputs
+    from drug_criteria.storage.fingerprints import normalized_set_sha256
+    from drug_criteria.contracts.publication import PublicationRecords
+    from drug_criteria.storage.publication import write_publication
+
+    data, _, _, _ = hira_input
+    hira_documents = ingest_site_baselines([], data)
+    normalized = data / "normalized"
+    write_publication(data, normalized_set_sha256(normalized, ()),
+                      PublicationRecords([], hira_documents, "20261204", None))
+    assert load_site_inputs(data).hira_documents == hira_documents
+
+    normalized.mkdir()
+    atomic_json(normalized / "notice.json", {
+        "complete": True, "schema_version": 1,
+        "version": {"행정규칙일련번호": "notice", "시행일자": "20261204"},
+        "attachments": [], "entries": [],
+    })
+
+    with pytest.raises(RuntimeError, match="게시 입력을 확인할 수 없습니다"):
+        load_site_inputs(data)
