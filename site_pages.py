@@ -183,19 +183,39 @@ def notice_body_html(body: str, hira: bool, has_sections: bool | None = None) ->
 
 
 def table_html(view: dict, anchor: str) -> str:
-    parts = [f'<div class="notice-table" id="{anchor}">']
+    rows = view["rows"]
+    columns = sum(cell["colSpan"] for cell in rows[0])
+    matrix = any(cell["check"] for row in rows for cell in row)
+    grouped_matrix = matrix and columns > 2 and rows[0][0]["colSpan"] == 2
+    layout = {1: ' data-single', 2: ' data-pair'}.get(columns, '')
+    if grouped_matrix:
+        layout = ' data-matrix'
+    parts = [f'<div class="notice-table" id="{anchor}"{layout}>']
     if view.get("also_in_prose"):
         parts.append('<p class="table-overlap">본문에도 같은 서식이 있습니다.</p>')
     if "text" in view:
+        list_label = "조합 목록으로 보기" if matrix else "텍스트로 보기"
+        heading, line_break, facts = view["text"].partition("\n")
+        heading = html_escape(heading).replace(chr(13), "&#13;")
+        facts = html_escape(facts).replace(chr(13), "&#13;")
         parts.extend([
-            '<details class="table-toggle"><summary><span class="table-to-list">조합 목록으로 보기</span>'
+            f'<details class="table-toggle"><summary><span class="table-to-list">{list_label}</span>'
             '<span class="table-to-grid">표로 보기</span></summary>',
-            f'<pre class="notice-body">{html_escape(view["text"])}</pre></details>',
+            '<div class="table-copy-tools"><button type="button" class="table-copy" hidden>텍스트 복사</button>'
+            '<span role="status"></span></div>',
+            f'<pre class="notice-body table-facts"><strong>{heading}</strong>{line_break}{facts}</pre></details>',
         ])
+    if grouped_matrix:
+        parts.append(f'<p class="table-pan" id="{anchor}-pan">↔ 옆으로 스크롤해 약제 비교</p>')
+    hint = f' aria-describedby="{anchor}-pan"' if grouped_matrix else ''
+    style = f' style="--drug-columns:{columns - 2}"' if grouped_matrix else ''
     parts.extend([
-        '<div class="table-scroll" tabindex="0" role="region" aria-label="표">',
-        f'<table><caption>{html_escape(view["caption"])}</caption>',
+        f'<div class="table-scroll" tabindex="0" role="region" aria-labelledby="{anchor}-caption"{hint}>',
+        f'<table{style}><caption id="{anchor}-caption"><span>{html_escape(view["caption"])}</span></caption>',
     ])
+    if grouped_matrix:
+        parts.append(f'<colgroup><col class="table-matrix-group"><col class="table-matrix-row">'
+                     f'<col span="{columns - 2}"></colgroup>')
     for tag, rows in (("thead", view["rows"][:view["headers"]]), ("tbody", view["rows"][view["headers"]:])):
         if not rows:
             continue
@@ -351,7 +371,10 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         links = "".join(f'<li><a href="{path}">{html_escape(label)}</a></li>' for label, path in siblings)
         parts.append(f'<section class="siblings"><h2>같은 분류의 급여기준</h2><ul>{links}</ul></section>')
     parts.append("</main>\n<footer>" + FOOTER_LABEL_PLACEHOLDER + '<a href="'
-                 + REPO_URL + '">데이터 수집·검증 과정 보기</a></footer></body></html>')
+                 + REPO_URL + '">데이터 수집·검증 과정 보기</a></footer>')
+    if any('class="table-copy"' in part for part in parts):
+        parts.append(f'<script>{(ASSETS / "table-copy.js").read_text(encoding="utf-8")}</script>')
+    parts.append("</body></html>")
     return chr(10).join(parts)
 
 

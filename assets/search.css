@@ -25,7 +25,7 @@ h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
 .retry{font:inherit;font-weight:600;color:var(--accent);background:var(--bg);border:1px solid var(--control-line);border-radius:.375rem;padding:.2rem .55rem;cursor:pointer}
 .examples button{font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:.3rem .9rem;cursor:pointer}
 #results>.block{margin:2rem 0 0}
-#results :is(.block,.criterion,.product,h2,h3,h4,summary,[tabindex]),#section-recovery .search-failure{scroll-margin-top:var(--search-scroll-margin)}
+#results :is(.block,.criterion,.product,.notice-table,h2,h3,h4,summary,[tabindex]),#section-recovery .search-failure{scroll-margin-top:var(--search-scroll-margin)}
 .block>h2,.related>summary>h2{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0}.block>h2{margin-bottom:.5rem}
 .criterion,.mfds,.related{word-break:keep-all;overflow-wrap:anywhere}
 .criterion>h3,.product>summary h4{font-size:1.25rem;font-weight:700;line-height:1.35;margin:0}

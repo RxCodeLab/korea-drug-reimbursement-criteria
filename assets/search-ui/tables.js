@@ -5,12 +5,31 @@ let tableId=0;
 function renderTable(caption,headers,rows){
   const section=el('div',undefined,'notice-table');
   const scroll=el('div',undefined,'table-scroll'),table=el('table');
+  const id=`search-table-${++tableId}`;
+  const title=el('caption');
+  title.id=id+'-caption';
+  title.append(el('span',caption));
   scroll.tabIndex=0;
   scroll.setAttribute('role','region');
-  scroll.setAttribute('aria-label','표');
-  table.append(el('caption',caption));
+  scroll.setAttribute('aria-labelledby',title.id);
+  table.append(title);
+  const columns=rows[0]?.reduce((count,cell)=>count+cell[2],0);
+  if(columns===1)section.dataset.single='';
+  if(headers&&columns>2&&rows[0][0][2]===2&&rows.some(row=>row.some(cell=>cell[3]&16))){
+    section.dataset.matrix='';
+    table.style.setProperty('--drug-columns',columns-2);
+    const hint=el('p','↔ 옆으로 스크롤해 약제 비교','table-pan');
+    hint.id=id+'-pan';
+    scroll.setAttribute('aria-describedby',hint.id);
+    section.append(hint);
+    const cols=el('colgroup');
+    const drugs=el('col');
+    drugs.span=columns-2;
+    cols.append(el('col',undefined,'table-matrix-group'),el('col',undefined,'table-matrix-row'),drugs);
+    table.append(cols);
+  }
   const scopes=['','col','row','colgroup','rowgroup'];
-  const prefix=`search-table-${++tableId}-h`;
+  const prefix=id+'-h';
   let cellIndex=0;
   for(const [tag,groupRows] of [['thead',rows.slice(0,headers)],['tbody',rows.slice(headers)]]){
     if(!groupRows.length)continue;
