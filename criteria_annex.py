@@ -179,7 +179,7 @@ def split_blocks(text: str) -> list[dict[str, str]]:
 
 def split_annex(
     text: str, *, include_matching_title: bool = False, keep_wrap_spacing: bool = True,
-    source_ownership: dict | None = None,
+    source_ownership: dict | None = None, source_ranges: dict | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Criteria blocks, and the other annex sections that follow a '[별지 N]' marker (title, body)."""
     lines = normalize_punctuation(text).split("\n")
@@ -392,6 +392,11 @@ def split_annex(
         if section:
             other_sections.append(section)
     owners.sort(key=lambda item: item[0])
+    if source_ranges is not None:
+        starts = sorted({block["start"] for block in blocks} | {start for start, _ in sections} | {len(lines)})
+        for start, entry in owners:
+            if entry is not None:
+                source_ranges[id(entry)] = (entry.get("title_end", start), starts[bisect_right(starts, start)])
     if source_ownership is not None:
         ends = [start for start, _ in owners[1:]] + [text.count("\n") + 1]
         for item, _, rows, footer in table_ownership(text, owners):
@@ -744,10 +749,13 @@ def _rendered_line_cells(entry, cells):
 
 def parse_annex_entries(
     text: str, attachment: dict, record: dict, *, source_ownership: dict | None = None,
+    source_ranges: dict | None = None,
 ) -> list[dict]:
     entries = []
     ownership_positions = {} if source_ownership is not None else None
-    parsed, sections = split_annex(text, include_matching_title=True, source_ownership=ownership_positions)
+    ranges = {} if source_ranges is not None else None
+    parsed, sections = split_annex(text, include_matching_title=True, source_ownership=ownership_positions,
+                                   source_ranges=ranges)
     replacements = {}
     structural_entries = {(entry["title"], entry["body"]) for entry in [*parsed, *sections]}
     if page_text := getattr(text, "page_text", ""):
@@ -762,6 +770,10 @@ def parse_annex_entries(
                 previous["tables"] = section["tables"]
                 replacements[id(section)] = previous
         sections = old_sections
+    if source_ranges is not None:
+        positions = {id(replacements[key]) if key in replacements else key: span for key, span in ranges.items()}
+        source_ranges.update((i, positions[id(entry)]) for i, entry in enumerate([*parsed, *sections])
+                             if id(entry) in positions)
     if ownership_positions is not None:
         indices = {id(entry): i for i, entry in enumerate([*parsed, *sections])}
 

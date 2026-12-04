@@ -115,8 +115,10 @@ def _prepare_version(version_dir: Path, meta: dict[str, Any], qa_records=None) -
                 raise ExtractionError("문서에서 텍스트를 추출하지 못했습니다")
             record["parser_status"] = "complete"
             if attachment["role"] == "annex":
-                annex_entries = parse_annex_entries(text, attachment, record)
-                apply_records(annex_entries, confirmed.get(attachment["ordinal"], ()))
+                matches = confirmed.get(attachment["ordinal"], ())
+                ranges = {} if matches else None
+                annex_entries = parse_annex_entries(text, attachment, record, source_ranges=ranges)
+                apply_records(annex_entries, matches, text=text, source_ranges=ranges)
                 entries.extend(annex_entries)
             else:
                 identity = f"__{attachment['role']}__{attachment['sha256']}"

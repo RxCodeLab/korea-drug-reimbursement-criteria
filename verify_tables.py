@@ -110,7 +110,7 @@ def table_errors(document: dict) -> list[str]:
 
 
 def _owned_tables(entry, expected):
-    count = sum(len(block["table_indices"]) for block in expected.get("shared_qa", ()))
+    count = sum("source_title" in table.get("view", {}) for table in expected.get("tables", ()))
     tables = entry.get("tables", ())
     return tables[:-count] if count else tables
 
@@ -303,10 +303,13 @@ def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, 
         if type(stored_count) is not int or stored_count != source_count:
             raise ValueError(f"{mismatch} (원본 표 {source_count}개, 정규화 표 {stored_count}개)")
         ownership = {}
-        expected_entries = parse_annex_entries(text, attachment, expected, source_ownership=ownership)
-        failures = apply_records(expected_entries, qa_records)
+        ranges = {} if qa_records else None
+        expected_entries = parse_annex_entries(text, attachment, expected, source_ownership=ownership, source_ranges=ranges)
+        original = [dict(entry) for entry in expected_entries] if qa_records and qa_warnings is not None else ()
+        failures = apply_records(expected_entries, qa_records, text=text, source_ranges=ranges)
         if qa_warnings is not None:
-            qa_warnings.extend(record_warnings(text, qa_records, failures, notice, attachment))
+            qa_warnings.extend(record_warnings(text, qa_records, failures, notice, attachment,
+                                               entries=original, source_ranges=ranges))
         ownership_errors = _row_ownership_errors(getattr(text, "tables", ()), entries, ownership, expected_entries)
         if ownership_errors:
             raise ValueError(f"첨부 {ordinal} 원본 표 행 귀속 오류: " + " / ".join(ownership_errors))

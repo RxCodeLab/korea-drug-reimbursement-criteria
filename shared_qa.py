@@ -9,6 +9,7 @@ from pathlib import Path
 from common import DATA
 from outline import heading_path
 from tables import entry_views, llm_view, view_ranges, walk_tables
+from text_normalization import normalize_punctuation
 
 
 def load_records(path: Path = DATA / "shared_qa_blocks.json") -> list[dict]:
@@ -18,6 +19,8 @@ def load_records(path: Path = DATA / "shared_qa_blocks.json") -> list[dict]:
         raise ValueError(f"공통 질의응답 확정 목록을 읽을 수 없습니다: {path}") from exc
     if not isinstance(records, list):
         raise ValueError(f"공통 질의응답 확정 목록은 배열이어야 합니다: {path}")
+    headings = set()
+    copies = set()
     for number, record in enumerate(records, 1):
         where = f"공통 질의응답 확정 목록 {path}의 {number}번 항목"
         if not isinstance(record, dict):
@@ -35,6 +38,20 @@ def load_records(path: Path = DATA / "shared_qa_blocks.json") -> list[dict]:
                 or any(not isinstance(title, str) or not title.strip() for title in titles)
                 or len(set(titles)) != len(titles) or record["owner_title"] in titles):
             raise ValueError(f"{where}에 올바른 recipient_titles 값이 필요합니다")
+        indices = record.get("table_indices")
+        if (not isinstance(indices, list) or any(type(index) is not int or index < 0 for index in indices)
+                or len(set(indices)) != len(indices)):
+            raise ValueError(f"{where}에 올바른 table_indices 값이 필요합니다")
+        attachment = record["notice_number"], ordinal, record["attachment_sha256"]
+        heading = (*attachment, record["heading"])
+        if heading in headings:
+            raise ValueError(f"{where}의 고시·첨부·제목이 같은 확정 기록이 중복되었습니다")
+        headings.add(heading)
+        for title in titles:
+            copy = (*attachment, record["block_sha256"], title)
+            if copy in copies:
+                raise ValueError(f"{where}에서 같은 블록을 같은 수신 기준에 복사하는 기록이 중복되었습니다 ({title})")
+            copies.add(copy)
     return records
 
 
@@ -80,42 +97,79 @@ def _copy_block(owner, recipient, start, source_start, tables):
     recipient.setdefault("shared_qa", []).append({
         "attachment_ordinal": owner["attachment_ordinal"], "attachment_sha256": owner["attachment_sha256"],
         "block_identity": owner["block_identity"], "action": owner["action"], "row_ordinal": owner.get("row_ordinal", 1),
-        "start": len(prefix), "source_start": len(source_prefix), "table_indices": [table["index"] for table in tables],
+        "start": len(prefix), "source_start": len(source_prefix), "table_indices": [table["index"] for table in walk_tables(tables)],
     })
 
 
-def _plan_block(entries, record):
-    owners = [entry for entry in entries if entry["title"] == record["owner_title"]]
+def _heading_start(source, heading):
+    lines = source.split("\n")
+    if lines.count(heading) == 1:
+        return sum(len(line) + 1 for line in lines[:lines.index(heading)])
+    return None
+
+
+def _heading_line(lines, span, heading):
+    first, end = span
+    matches = [i for i in range(first, end) if lines[i].strip() == heading]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _plan_block(entries, record, text, source_ranges):
+    owners = [(i, entry) for i, entry in enumerate(entries) if entry["title"] == record["owner_title"]]
     if len(owners) != 1:
         return None, "원본 기준을 하나로 특정할 수 없습니다"
-    owner = owners[0]
+    owner_index, owner = owners[0]
     source = owner.get("source_body", owner["body"])
     heading = record["heading"]
-    lines = source.split("\n")
-    if lines.count(heading) != 1:
+    start = _heading_start(source, heading)
+    if start is None:
         return None, "원본 기준에 제목이 정확히 한 번 있어야 합니다"
-    start = sum(len(line) + 1 for line in lines[:lines.index(heading)])
     if hashlib.sha256(source[start:].encode()).hexdigest() != record["block_sha256"]:
         return None, "블록의 SHA-256이 일치하지 않습니다"
     recipients = [entry for entry in entries if entry["title"] in record["recipient_titles"]]
     for title in record["recipient_titles"]:
         if sum(entry["title"] == title for entry in recipients) != 1:
             return None, f"수신 기준을 하나로 특정할 수 없습니다 ({title})"
-    return (owner, source, start, recipients), ""
+    tables = owner.get("tables", [])
+    indices = record["table_indices"]
+    owned = list(walk_tables(tables))
+    for index in indices:
+        matches = [table for table in owned if table["index"] == index]
+        if len(matches) != 1:
+            return None, f"원본 기준에서 표 {index}번을 하나로 특정할 수 없습니다"
+        view = matches[0].get("view", {})
+        if view.get("inline") is not True:
+            return None, f"표 {index}번이 원본 기준 본문에 삽입되지 않았습니다"
+        if not start <= view["source_start"] < view["source_end"] <= len(source):
+            return None, f"표 {index}번이 확정 블록 범위 안에 있지 않습니다"
+    inline = view_ranges(tables)
+    if [table["index"] for table in inline if table["view"]["source_end"] > start] != indices:
+        return None, f"확정 블록의 본문 표 목록 또는 순서가 일치하지 않습니다 ({indices})"
+    if span := source_ranges.get(owner_index):
+        lines = normalize_punctuation(text).split("\n")
+        heading_line = _heading_line(lines, span, heading)
+        if heading_line is not None:
+            for placement in getattr(text, "tables", ()):
+                if placement.start < span[1] and placement.end > heading_line and placement.table["index"] not in indices:
+                    return None, f"확정 블록 범위에 목록에 없는 표가 있습니다 ({placement.table['index']}번)"
+    selected = [table for table in tables if any(item["index"] in indices for item in walk_tables([table]))]
+    if [table["index"] for table in walk_tables(selected)] != indices:
+        return None, "복사할 상위 표 또는 하위 표의 목록이나 순서가 일치하지 않습니다"
+    return (owner, source, start, recipients, selected), ""
 
 
-def apply_records(entries, records):
+def apply_records(entries, records, *, text="", source_ranges=None):
     failures = []
     plans = []
     for record in records:
-        plan, error = _plan_block(entries, record)
+        plan, error = _plan_block(entries, record, text, source_ranges or {})
         if error:
             failures.append((record["heading"], error))
         else:
             plans.append((record["heading"], *plan))
 
     copies = []
-    for heading, owner, source, source_start, recipients in plans:
+    for heading, owner, source, source_start, recipients, selected in plans:
         tables = owner.get("tables", [])
         paths = {}
         earlier_paths = {}
@@ -134,9 +188,8 @@ def apply_records(entries, records):
             )
             if owner["body"] != source:
                 owner["source_body"] = source
-        copied_tables = [table for table in owner.get("tables", ()) if any(
-            item["index"] in paths for item in walk_tables([table])
-        )]
+        selected_indices = {table["index"] for table in selected}
+        copied_tables = [table for table in owner.get("tables", ()) if table["index"] in selected_indices]
         copies.append((dict(owner), recipients, start, source_start, copied_tables))
 
     for owner, recipients, start, source_start, tables in copies:
@@ -145,13 +198,39 @@ def apply_records(entries, records):
     return failures
 
 
-def record_warnings(text, records, failures, notice, attachment):
+def record_warnings(text, records, failures, notice, attachment, *, entries=(), source_ranges=None):
     where = f"{notice}호 첨부 {attachment['ordinal']} ({attachment['stored_name']})"
-    confirmed = {record["heading"] for record in records}
-    lines = text.splitlines()
-    lines.extend(line for table in walk_tables(item.table for item in getattr(text, "tables", ()))
-                 for cell in table.get("cells", ()) for line in cell["text"].splitlines())
-    headings = dict.fromkeys(line.strip() for line in lines if "질의응답" in line and line.strip() not in confirmed)
+    lines = normalize_punctuation(text).split("\n")
+    placements = list(getattr(text, "tables", ()))
+    cells = [(placement, table["index"], cell["row"], cell["col"], i, line.strip())
+             for placement in placements for table in walk_tables([placement.table])
+             for cell in table.get("cells", ()) for i, line in enumerate(cell["text"].splitlines())
+             if "질의응답" in line]
+    confirmed_lines = set()
+    confirmed_cells = set()
+    for record in records:
+        owners = [(i, entry) for i, entry in enumerate(entries) if entry["title"] == record["owner_title"]]
+        if len(owners) != 1:
+            continue
+        i, owner = owners[0]
+        span = (source_ranges or {}).get(i)
+        heading = record["heading"]
+        start = _heading_start(owner.get("source_body", owner["body"]), heading)
+        if span is None or start is None:
+            continue
+        line = _heading_line(lines, span, heading)
+        if line is None:
+            continue
+        confirmed_lines.add(line)
+        heading_tables = {table["index"] for table in view_ranges(owner.get("tables", ()))
+                          if table["view"]["source_start"] == start}
+        matches = [(index, row, col, part) for placement, index, row, col, part, label in cells
+                   if index in heading_tables and placement.start <= line < placement.end and label == heading]
+        if len(matches) == 1:
+            confirmed_cells.add(matches[0])
+    headings = [line.strip() for i, line in enumerate(lines) if "질의응답" in line and i not in confirmed_lines]
+    headings.extend(label for _, index, row, col, part, label in cells
+                    if (index, row, col, part) not in confirmed_cells)
     return [
         *(f"{where} 「{heading}」: {error}" for heading, error in failures),
         *(f"{where} 「{heading}」: 미확정 질의응답이므로 확인이 필요합니다" for heading in headings),

@@ -48,7 +48,7 @@ ALLOWED_IMPORTS = {
     "outline": {"tables"},
     "outline_export": {"common", "outline", "tables"},
     "search": {"common", "criteria_constants"},
-    "shared_qa": {"common", "outline", "tables"},
+    "shared_qa": {"common", "outline", "tables", "text_normalization"},
     "site_data": {"criteria_constants", "mfds_match"},
     "site_indexes": {"common", "site_data", "tables"},
     "site_pages": {"common", "criteria_constants", "site_data", "tables"},

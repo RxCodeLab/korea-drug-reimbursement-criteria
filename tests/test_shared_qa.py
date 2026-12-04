@@ -20,7 +20,7 @@ ANNEX = f"[변경]\n[218] 동맥경화용제\n[218] {RECIPIENT}\n수신 본문\n
 ATTACHMENT = {"ordinal": 2, "sha256": "a" * 64, "role": "annex", "stored_name": "별지.hwpx", "format": "hwpx"}
 RECORD = {"notice_number": "2026-1", "attachment_ordinal": 2, "attachment_sha256": "a" * 64,
           "owner_title": OWNER, "heading": HEADING, "block_sha256": sha256(BLOCK.encode()).hexdigest(),
-          "recipient_titles": [RECIPIENT]}
+          "recipient_titles": [RECIPIENT], "table_indices": []}
 
 
 @pytest.mark.parametrize(("text", "attachment", "records", "warning", "copied"), [
@@ -28,6 +28,8 @@ RECORD = {"notice_number": "2026-1", "attachment_ordinal": 2, "attachment_sha256
     (ANNEX.replace("인정", "제한"), ATTACHMENT, [RECORD], "블록의 SHA-256", False),
     (ANNEX, {**ATTACHMENT, "sha256": "b" * 64}, [RECORD], "미확정 질의응답", False),
     (f"{ANNEX}\n{HEADING}", ATTACHMENT, [RECORD], "제목이 정확히 한 번", False),
+    (f"{ANNEX}\n[218] Other 주사제 (품명: 제품C)\n{HEADING}\n다른 답변", ATTACHMENT, [RECORD],
+     "미확정 질의응답", True),
     (ANNEX.replace(RECIPIENT, "다른 주사제"), ATTACHMENT, [RECORD], "수신 기준", False),
     (ANNEX, ATTACHMENT, [], "미확정 질의응답", False),
 ])
@@ -46,9 +48,10 @@ def test_shared_qa_confirmation(tmp_path, text, attachment, records, warning, co
     _verify_table_attachment(tmp_path, attachment, stored, entries, extract=lambda *args, **kwargs: text,
                              qa_records=matches, qa_warnings=warnings, notice="2026-1")
     if warning:
-        [message] = warnings
-        assert f"2026-1호 첨부 2 (별지.hwpx) 「{HEADING}」" in message
-        assert warning in message
+        assert all(f"2026-1호 첨부 2 (별지.hwpx) 「{HEADING}」" in message for message in warnings)
+        assert sum(warning in message for message in warnings) == 1
+        if "제목이 정확히 한 번" in warning:
+            assert sum("미확정 질의응답" in message for message in warnings) == 2
     else:
         assert not warnings
 
@@ -58,6 +61,17 @@ def test_unconfirmed_table_cell_warns():
     text = ExtractedText("기준 본문", [PositionedTable(end=0, table=table)])
     [warning] = record_warnings(text, [RECORD], [], "2026-1", ATTACHMENT)
     assert "「별도 질의응답」: 미확정 질의응답" in warning
+
+
+def test_same_heading_in_unconfirmed_cell_warns():
+    source = f"{ANNEX}\n[218] Other 주사제 (품명: 제품C)\n다른 본문"
+    table = {"index": 0, "cells": [{"row": 0, "col": 0, "text": HEADING}]}
+    line = source.count("\n")
+    text = ExtractedText(source, [PositionedTable(end=line + 1, table=table, start=line)])
+    ranges = {}
+    entries = parse_annex_entries(source, ATTACHMENT, {}, source_ranges=ranges)
+    [warning] = record_warnings(text, [RECORD], [], "2026-1", ATTACHMENT, entries=entries, source_ranges=ranges)
+    assert f"「{HEADING}」: 미확정 질의응답" in warning
 
 
 def test_records_do_not_apply_when_notice_or_attachment_is_absent():
@@ -88,6 +102,7 @@ def test_real_shared_qa(real_annex):
     [recipient] = [entry for entry in entries if "shared_qa" in entry]
     assert recipient["title"] in record["recipient_titles"]
     [block] = recipient["shared_qa"]
+    assert block["table_indices"] == record["table_indices"]
     assert len(recipient["body"][block["start"]:].splitlines()) == 42
     for entry in (recipient, next(item for item in entries if item["title"] == record["owner_title"])):
         tables = [table for table in entry["tables"] if table["index"] in block["table_indices"]]
@@ -106,9 +121,24 @@ def test_real_shared_qa(real_annex):
     assert not warnings
 
 
+@pytest.mark.parametrize(("indices", "warning"), [
+    ([5, 6, 99], "표 99번을 하나로 특정할 수 없습니다"),
+    ([4, 5, 6, 7], "표 4번이 원본 기준 본문에 삽입되지 않았습니다"),
+    ([5, 7, 6], "본문 표 목록 또는 순서"),
+    ([5, 6], "본문 표 목록 또는 순서"),
+])
+def test_shared_qa_rejects_incorrect_tables(real_annex, indices, warning):
+    _, attachment, _, _, text, matches = real_annex
+    entries = parse_annex_entries(text, attachment, {})
+    original = deepcopy(entries)
+    [failure] = apply_records(entries, [{**matches[0], "table_indices": indices}])
+    assert warning in failure[1]
+    assert entries == original
+
+
 @pytest.mark.parametrize("mutation", ["answer", "reorder", "table_order", "unnamed", "remove", "character",
                                      "drop_cells", "shift_cells", "range", "title", "source_title",
-                                     "path", "inline", "unbacked"])
+                                     "path", "inline", "table_indices", "unbacked"])
 def test_exact_shared_qa_validation(real_annex, mutation):
     directory, attachment, stored, entries, text, matches = real_annex
     entries = deepcopy(entries)
@@ -149,6 +179,8 @@ def test_exact_shared_qa_validation(real_annex, mutation):
         view["heading"] += "가"
     elif mutation == "inline":
         view["inline"] = 1
+    elif mutation == "table_indices":
+        block["table_indices"].reverse()
     else:
         other["shared_qa"] = [deepcopy(block)]
     with pytest.raises(ValueError):
@@ -160,9 +192,20 @@ def test_exact_shared_qa_validation(real_annex, mutation):
     ("[", "확정 목록을 읽을 수 없습니다"),
     (json.dumps([{key: value for key, value in RECORD.items() if key != "block_sha256"}]),
      "올바른 block_sha256 값이 필요합니다"),
+    (json.dumps([{key: value for key, value in RECORD.items() if key != "table_indices"}]),
+     "올바른 table_indices 값이 필요합니다"),
+    (json.dumps([RECORD, {**RECORD, "owner_title": "다른 원본"}]), "고시·첨부·제목이 같은 확정 기록"),
+    (json.dumps([RECORD, {**RECORD, "heading": "다른 제목"}]), "같은 블록을 같은 수신 기준"),
 ])
 def test_invalid_shared_qa_list(tmp_path, content, error):
     path = tmp_path / "shared_qa_blocks.json"
     path.write_text(content)
     with pytest.raises(ValueError, match=error):
         load_records(path)
+
+
+def test_shared_qa_accepts_the_first_table_index(tmp_path):
+    path = tmp_path / "shared_qa_blocks.json"
+    record = {**RECORD, "table_indices": [0]}
+    path.write_text(json.dumps([record]))
+    assert load_records(path) == [record]
