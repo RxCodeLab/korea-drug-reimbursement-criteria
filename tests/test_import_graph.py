@@ -28,6 +28,7 @@ CLI_MODULES = {
         "ingest",
         "outline_export",
         "parse_benefit",
+        "parse_hira_guideline",
         "parse_hira_onc",
         "search",
         "verify",
@@ -99,6 +100,7 @@ ALLOWED_IMPORTS = {
         "contracts.research_paths", "infra.checked_files", "infra.common", "l1.benefit_inputs",
         "parsing.benefit", "sources.law.benefit",
     },
+    "cli.parse_hira_guideline": {"contracts.research_paths", "l1.hira_guideline"},
     "cli.parse_hira_onc": {"contracts.research_paths", "l1.hira_onc"},
     "cli.search": {"search.local"},
     "cli.verify": {"verify.runner"},
@@ -156,6 +158,10 @@ ALLOWED_IMPORTS = {
         "contracts.text_normalization", "infra.common", "l1.mohw_drug", "parsing.hira_drug",
         "sources.hira.cache", "sources.hira.drug_portal", "storage.l1",
     },
+    "l1.hira_guideline": {
+        "contracts.hira_records", "infra.checked_files", "l1.hira_records", "parsing.hira_dates",
+        "parsing.hira_guideline", "storage.l1",
+    },
     "l1.hira_onc": {
         "contracts.hira_records", "l1.hira_onc_changes", "l1.hira_onc_reconciliation", "l1.hira_records",
         "parsing.documents", "parsing.hira_onc", "parsing.hira_onc_history", "parsing.hira_onc_pdf",
@@ -190,6 +196,7 @@ ALLOWED_IMPORTS = {
     },
     "parsing.hira_dates": set(),
     "parsing.hira_drug": {"contracts.text_normalization"},
+    "parsing.hira_guideline": {"contracts.hira_records", "parsing.documents", "parsing.hira_dates"},
     "parsing.hira_onc": {
         "contracts.hira_records", "contracts.text_normalization", "parsing.documents", "parsing.hira_dates",
     },
