@@ -434,9 +434,8 @@ def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch):
     assert page.count("mfds/search-index.json") == 1
     # Every product file is checked against the page's build.
     assert 'const mfdsBuild="' in page and "file.build!==mfdsBuild" in page
-    # Documents load last, and never while the MFDS index is downloading.
     assert "data.mfds.state==='loading')return;" in page.split("function ensureDocuments()")[1]
-    assert "raw.map(searchableCriterion)" in page and "record.hay.includes(term)" in page
+    assert "raw.map(searchableCriterion)" in page
     assert "setTimeout(render,150)" in page
     # Each dataset reports its own failure.
     assert "급여기준 검색 실패" in page and "허가 품목을 불러오지 못했습니다" in page and "사이트가 갱신되었습니다" in page
@@ -470,9 +469,6 @@ def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch):
     assert "<lastmod>2024-12-31</lastmod>" in sitemap
     assert '"BreadcrumbList"' in detail and '"dateModified":"2024-12-31"' in detail
     assert "history.replaceState" in page
-    # 시행일(2026-04-01·20260401)과 고시번호도 검색 대상에 포함된다
-    assert "dateLabel(record.effective_date)+'\\n'+record.effective_date" in page
-    assert "고시 제'+record.notice_number+'호" in page
     assert "비공식" not in page
 
 
@@ -528,13 +524,7 @@ def test_cli_query_follows_web_substring_contract(tmp_path, monkeypatch):
     assert len(search.query(["없는말", "dapa"])) == 1
 
 
-def test_cli_haystack_matches_browser_search_key():
-    """파이썬 haystack과 브라우저 searchableCriterion은 같은 필드를 같은 순서·구분자로 잇는다."""
-    page = build_site.render_index_page([], "")
-    # The browser also appends Korean name aliases, which the CLI database does not have.
-    assert ("hay:normalizeSearchText(record.title+'\\n'+record.body+'\\n'+(record.class_header||'')+'\\n'"
-            "+dateLabel(record.effective_date)+'\\n'+record.effective_date+'\\n고시 제'+record.notice_number+'호'"
-            "+(record.aliases?'\\n'+record.aliases:''))") in page
+def test_cli_haystack_covers_notice_search_fields():
     record = criterion_record("a", "20260401", "2026-92", title="Dapagliflozin 경구제", class_header="[219] 기타",
                               notice_number="2026-92")
     assert search.haystack(record) == "\n".join([
@@ -975,3 +965,137 @@ def test_failed_publish_rename_restores_live_output(redirect_build, monkeypatch)
 
     assert live.read_text(encoding="utf-8") == "기존 게시물"
     assert not list(public.parent.glob(".public-*"))
+
+
+def test_interrupt_after_moving_output_restores_live_site(redirect_build, monkeypatch):
+    public, _ = redirect_build
+    public.mkdir()
+    live = public / "index.html"
+    live.write_text("기존 게시물", encoding="utf-8")
+    rename = type(public).rename
+
+    def interrupt_after_move(source, target):
+        result = rename(source, target)
+        if source == public:
+            raise KeyboardInterrupt
+        return result
+
+    monkeypatch.setattr(type(public), "rename", interrupt_after_move)
+    with pytest.raises(KeyboardInterrupt):
+        build_site.main()
+
+    assert live.read_text(encoding="utf-8") == "기존 게시물"
+    assert not list(public.parent.glob(".public-*"))
+
+
+def test_publish_reports_both_errors_and_next_build_recovers_backup(redirect_build, monkeypatch):
+    public, _ = redirect_build
+    public.mkdir()
+    live = public / "index.html"
+    live.write_text("기존 게시물", encoding="utf-8")
+    rename = type(public).rename
+
+    def fail_install_and_restore(source, target):
+        if target == public:
+            raise OSError(f"{source.name} failed")
+        return rename(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(public), "rename", fail_install_and_restore)
+        with pytest.raises(RuntimeError, match=r"site failed.*previous failed.*\.public-.*/previous") as failure:
+            build_site.main()
+
+    backup, = public.parent.glob(".public-*/previous/index.html")
+    assert str(backup.parent) in str(failure.value)
+    assert backup.read_text(encoding="utf-8") == "기존 게시물"
+    assert not public.exists()
+
+    def fail_new_build(*args):
+        raise OSError("build failed")
+
+    monkeypatch.setattr(build_site, "build_output", fail_new_build)
+    with pytest.raises(OSError, match="build failed"):
+        build_site.main()
+    assert live.read_text(encoding="utf-8") == "기존 게시물"
+    assert not list(public.parent.glob(".public-*"))
+
+
+def test_criterion_hira_href_normalizes_equivalent_default_port():
+    newest = build_site.criteria_groups([normalized_document()])[0][0]
+    newest["hira_url"] = "HTTPS://WWW.HIRA.OR.KR:0443/rc/"
+    page = build_site.criteria_page(newest, [newest], "criteria/drug.html")
+    assert 'href="https://www.hira.or.kr/rc/"' in page
+    for url in ("https://www.hira.or.kr:444/rc/", "https://@www.hira.or.kr/",
+                "https://www.hira.or.kr/\\path", "https://www.hira.or.kr/\tpath"):
+        assert not build_site.official_hira_url(url)
+
+
+def test_only_search_input_can_be_sticky_on_mobile():
+    page = build_site.render_index_page([], "")
+    assert re.search(r"@media\(width > 600px\)\{\.bar\{position:sticky;", page)
+    assert re.search(r"@media\(max-width:600px\)\{\.bar\{display:contents\}\.bar-input\{position:sticky;", page)
+    assert re.search(r'id="q"[^>]*></div><p id="result-counts"', page)
+
+
+def test_product_prose_wraps_by_word_without_the_latest_revision_box():
+    page = build_site.render_index_page([], "")
+    assert re.search(r"\.ee\{[^}]*word-break:keep-all;overflow-wrap:break-word;[^}]*background:var\(--soft\)", page)
+    assert ".product .current{margin:.65rem 0 .45rem}" in page
+    assert "details.product{border-color:var(--control-line)}" in page
+
+
+def test_mobile_revision_source_and_summary_have_separate_touch_targets():
+    page = build_site.render_index_page([], "")
+    assert re.search(
+        r"@media\(max-width:600px\)\{\s*"
+        r"\.criterion-revision \.revision-source a\{[^}]*min-height:44px;[^}]*\}\s*"
+        r"\.criterion-revision>\.rev\{margin-top:\.5rem\}\s*"
+        r"\.criterion-revision>\.rev>summary\{[^}]*min-height:44px;",
+        page,
+    )
+
+
+def test_search_section_heading_uses_the_subtle_divider():
+    page = build_site.render_index_page([], "")
+    assert re.search(r"\.block>h2,\.related>summary>h2\{[^}]*border-bottom:1px solid var\(--line\)\}", page)
+
+
+def test_home_recent_chips_use_latest_date_action_order_and_original_ingredients():
+    def document(date, entries):
+        return {"version": {"시행일자": date}, "entries": [
+            {"class_no": number, "action": action, "title": title} for number, action, title in entries
+        ]}
+
+    older = document("20260101", [("119", "신설", "Older 주사제")])
+    latest = document("20260201", [
+        ("119", "삭제", "Deleted 경구제"),
+        ("119", "변경", "한글 성분 경구제"),
+        ("일반원칙", "변경", "일반 기준"),
+        ("119", "신설", "[119] A&B 주사제 (품명: 예시)"),
+        ("", "notice", "고시문"),
+    ])
+    extra = document("20260201", [
+        ("119", "변경", "Second"), ("119", "변경", "Third"), ("119", "변경", "Fourth"),
+        ("119", "변경", "Fifth"),
+    ])
+
+    def chips(page):
+        return re.findall(r'<button type="button" data-q="([^"]+)">([^<]+)</button>', page)
+
+    fixed = [("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")]
+    page = build_site.render_index_page([], "", [latest, older])
+    assert "최근 개정 (2026-02-01 시행)" in page
+    assert chips(page) == [
+        ("A&amp;B", "신설 A&amp;B"), ("한글 성분", "변경 한글 성분"),
+        ("Deleted", "삭제 Deleted"), ("2026-02-01", "4건 모두 보기"),
+        *fixed,
+    ]
+    assert chips(build_site.render_index_page([], "", [latest, extra, older])) == [
+        ("A&amp;B", "신설 A&amp;B"), ("한글 성분", "변경 한글 성분"), ("Second", "변경 Second"),
+        ("Third", "변경 Third"), ("Fourth", "변경 Fourth"), ("Fifth", "변경 Fifth"),
+        ("2026-02-01", "8건 모두 보기"), *fixed,
+    ]
+    assert chips(build_site.render_index_page([], "", [older])) == [
+        ("Older", "신설 Older"), ("2026-01-01", "1건 모두 보기"), *fixed,
+    ]
+    assert chips(build_site.render_index_page([], "")) == fixed

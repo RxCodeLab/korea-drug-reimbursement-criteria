@@ -132,14 +132,15 @@ test('indicationGroups keeps tier order', () => {
   assert.deepEqual(groups.map(g => g.ingredient), ['메트포르민', '다파글리플로진']);
 });
 
-test('searchableCriterion builds a lowercase haystack', () => {
+test('searchableCriterion normalizes each field independently', () => {
   const record = core.searchableCriterion({
     title: 'Dapagliflozin 경구제', body: '제2형 당뇨병', class_header: '[219] 당뇨병용제',
     effective_date: '20260601', notice_number: '2026-117',
   });
-  assert.ok(record.hay.includes('dapagliflozin'));
-  assert.ok(record.hay.includes('2026-06-01'));
-  assert.ok(record.hay.includes('고시 제2026-117호'));
+  assert.ok(record.searchFields.includes('dapagliflozin 경구제'));
+  assert.ok(record.searchFields.includes('2026-06-01'));
+  assert.ok(record.searchFields.includes('20260601'));
+  assert.ok(record.searchFields.includes('고시 제2026-117호'));
 });
 
 test('groupsBy keeps first-seen order', () => {
@@ -333,7 +334,8 @@ test('criterion search normalizes whitespace in indexed text and ranking', () =>
   const body = { ...criterion('body', 'Other', '20260601'), body: 'Drug\n   Name, Trial\nName' };
   for (const phrase of ['Drug Name', 'Trial Name']) {
     const terms = core.searchTerms(phrase);
-    const matching = [body, drug].map(core.searchableCriterion).filter(record => record.hay.includes(terms[0]));
+    const matching = [body, drug].map(core.searchableCriterion)
+      .filter(record => record.searchFields.some(field => field.includes(terms[0])));
     assert.deepEqual(core.groupCriteria(matching, terms).map(group => group[0].key), ['drug', 'body']);
   }
 });

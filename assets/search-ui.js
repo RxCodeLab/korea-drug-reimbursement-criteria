@@ -49,8 +49,17 @@ function noticeBody(record){
   return {body,hasSections};
 }
 let revisionId=0;
-const officialHiraUrl=url=>typeof url==='string'&&!/[\\\x00-\x20\x7f]/.test(url)&&
-  /^https:\/\/(www|repository)\.hira\.or\.kr(?::443)?(?:[/?#]|$)/i.test(url);
+function officialHiraUrl(url){
+  if(typeof url!=='string'||/[\\\x00-\x20\x7f]/.test(url)||!/^https:\/\/[a-z.]+(?::[0-9]*)?(?:[/?#]|$)/i.test(url))return '';
+  try{
+    const parsed=new URL(url);
+    if(parsed.protocol==='https:'&&!parsed.port&&!parsed.username&&!parsed.password&&
+      ['www.hira.or.kr','repository.hira.or.kr'].includes(parsed.hostname))return parsed.href;
+  }catch(error){
+    if(!(error instanceof TypeError))throw error;
+  }
+  return '';
+}
 function revisionNode(record,latest){
   const hira=Boolean(record.hira_url);
   const revision=el('div',undefined,latest&&!hira?'criterion-revision latest':'criterion-revision');
@@ -65,9 +74,10 @@ function revisionNode(record,latest){
   if(hira){
     const label='건강보험심사평가원 보험인정기준';
     source.append('기준 본문 출처 · ');
-    if(officialHiraUrl(record.hira_url)){
+    const url=officialHiraUrl(record.hira_url);
+    if(url){
       const link=el('a',label);
-      link.href=record.hira_url;link.target='_blank';link.rel='noopener';source.append(link);
+      link.href=url;link.target='_blank';link.rel='noopener';source.append(link);
     }else source.append(label);
   }else source.append(noticeLink(record.sequence,'보건복지부 고시 원문'));
   const summary=el('summary');
@@ -171,7 +181,7 @@ async function loadItem(item){
     return await getJson(url).then(check);
   }catch(error){
     if(!(error instanceof StaleBuild))return null;
-    return getJson(url,{cache:'reload'}).then(check);
+    return getJson(url,{cache:'reload'}).then(check,()=>{throw error});
   }
 }
 const revisionDate=revision=>revision.official_revision_date?`허가사항 변경일 ${revision.official_revision_date}`
@@ -179,7 +189,7 @@ const revisionDate=revision=>revision.official_revision_date?`허가사항 변�
 const eeText=text=>el('div',numberedLines(text),'ee');
 // Current indication and its earlier versions, laid out like a criterion's latest and earlier revisions.
 function currentNode(revision){
-  const box=el('div',undefined,'current rev latest'),head=el('p',undefined,'revision');
+  const box=el('div',undefined,'current'),head=el('p',undefined,'revision');
   head.append(badge('최신','latest'),' ',revisionDate(revision));
   box.append(head,eeText(revision.ee_text));
   return box;
@@ -267,9 +277,25 @@ function jump(label,id){
   });
   return a;
 }
-function setStatus(links=[]){
-  counts.replaceChildren(...links.filter(Boolean));
-  status.replaceChildren(...stateNotes());
+function updateRows(container,rows,entries){
+  const keys=new Set(entries.map(([key])=>key));
+  for(const [key,node] of rows){
+    if(keys.has(key))continue;
+    node.remove();
+    rows.delete(key);
+  }
+  entries.forEach(([key,create],index)=>{
+    if(rows.has(key))return;
+    const node=create();
+    container.insertBefore(node,container.children[index]||null);
+    rows.set(key,node);
+  });
+}
+const countRows=new Map(),statusRows=new Map();
+if(status.firstElementChild)statusRows.set('criteria-loading',status.firstElementChild);
+function setStatus(links=[],empty=false){
+  updateRows(counts,countRows,links);
+  updateRows(status,statusRows,stateNotes(empty));
 }
 // mfds tracks only the full product index, which is downloaded when a query needs too many blocks.
 const data={criteria:{rows:null,latest:new Map(),revisionsOf:new Map(),state:'loading'},mfds:{full:null,promise:null,state:'idle'},documents:{rows:null,state:'idle'}};
@@ -289,36 +315,43 @@ function failurePanel(title,message,label,retry){
   panel.append(el('strong',title),el('p',message),retryButton(label,retry));
   return panel;
 }
-function stateNotes(){
+function stateNotes(empty){
   const notes=[];
-  if(data.criteria.state==='loading')notes.push(el('p','급여기준 검색 자료를 불러오는 중…'));
+  const message=(key,text)=>notes.push([key,()=>el('p',text)]);
+  if(data.criteria.state==='loading')message('criteria-loading','급여기준 검색 자료를 불러오는 중…');
   if(data.criteria.state==='failed'){
-    const failure=failurePanel('급여기준 검색 실패',
-      '급여기준을 불러오지 못했습니다. 급여 적용 여부는 공식 고시에서 확인하세요.','급여기준',loadCriteria);
-    if(view?.documents.length)failure.append(jump('관련 고시문 및 첨부자료 보기','sec-docs'));
-    notes.push(failure);
+    const hasDocuments=Boolean(view?.documents.length);
+    notes.push([`criteria-failed:${hasDocuments}`,()=>{
+      const failure=failurePanel('급여기준 검색 실패',
+        '급여기준을 불러오지 못했습니다. 급여 적용 여부는 공식 고시에서 확인하세요.','급여기준',loadCriteria);
+      if(hasDocuments)failure.append(jump('관련 고시문 및 첨부자료 보기','sec-docs'));
+      return failure;
+    }]);
   }
   if(['failed','stale'].includes(view?.products.state)){
     const current=view;
     const message=current.products.state==='stale'
       ?'식약처 허가 품목을 불러오지 못했습니다. 사이트가 갱신되었습니다. 계속 실패하면 새로고침해 주세요.'
       :'식약처 허가 품목을 불러오지 못했습니다.';
-    notes.push(failurePanel('식약처 허가 품목 검색 실패',
-      message+(current.criteria.length?' 급여기준은 아래에서 볼 수 있습니다.':''),
-      '식약처 허가 품목',()=>showProducts(current,productTerms([current.query]))));
+    notes.push([`products:${current.query}:${current.products.state}:${Boolean(current.criteria.length)}`,()=>failurePanel(
+      '식약처 허가 품목 검색 실패',message+(current.criteria.length?' 급여기준은 아래에서 볼 수 있습니다.':''),
+      '식약처 허가 품목',()=>showProducts(current,productTerms([current.query])))]);
   }
-  else if(view&&PRODUCT_NOTES[view.products.state])notes.push(el('p',PRODUCT_NOTES[view.products.state]));
-  if(view&&data.documents.state==='idle')notes.push(el('p','관련 문서 검색 자료를 기다리는 중…'));
-  if(view&&data.documents.state==='loading')notes.push(el('p','관련 문서 검색 자료를 불러오는 중…'));
+  else if(view&&PRODUCT_NOTES[view.products.state])message(`products:${view.products.state}`,PRODUCT_NOTES[view.products.state]);
+  if(view&&data.documents.state==='idle')message('documents-idle','관련 문서 검색 자료를 기다리는 중…');
+  if(view&&data.documents.state==='loading')message('documents-loading','관련 문서 검색 자료를 불러오는 중…');
   if(data.documents.state==='failed'){
-    const row=el('p');row.append(retryNote('관련 문서 검색 자료','관련 문서 검색 자료를 불러오지 못했습니다.',()=>{
-      data.documents.state='idle';ensureDocuments();
-    }));notes.push(row);
+    notes.push(['documents-failed',()=>{
+      const row=el('p');row.append(retryNote('관련 문서 검색 자료','관련 문서 검색 자료를 불러오지 못했습니다.',()=>{
+        data.documents.state='idle';ensureDocuments();
+      }));return row;
+    }]);
   }
+  if(empty)message(`empty:${view.query}`,'문구 일치 결과 0건');
   return notes;
 }
-const queryTerms=()=>searchTerms(q.value);
-const matching=(records,terms)=>(records||[]).filter(record=>terms.some(term=>record.hay.includes(term)));
+const queryTerms=()=>searchTerms(committedQuery);
+const matching=(records,terms)=>(records||[]).filter(record=>terms.some(term=>record.searchFields.some(field=>field.includes(term))));
 // Results for the query on screen. Datasets that arrive later replace only their own section, so open
 // entries and '더 보기' pages elsewhere survive.
 let view=null;
@@ -331,19 +364,26 @@ function documentsNode(documents){
 }
 function renderStatus(){
   // Empty sections are left out; the empty-result message covers a query that finds nothing.
-  const count=(n,label,unit,id)=>n?jump(`${label} ${n.toLocaleString()}${unit}`,id):null;
-  setStatus([
+  const count=(n,label,unit,id)=>{
+    if(!n)return null;
+    const text=`${label} ${n.toLocaleString()}${unit}`,link=countRows.get(id);
+    if(link&&link.textContent!==text)link.textContent=text;
+    return [id,()=>jump(text,id)];
+  };
+  const links=[
     count(view.criteria.length,'급여기준','개','sec-criteria'),
     view.products.state==='ready'&&count(view.products.matches.length,'식약처 허가 품목','개','sec-mfds'),
     data.documents.rows&&count(view.documents.length,'관련 문서','건','sec-docs'),
-  ]);
-  root.querySelector(':scope>.empty')?.remove();
+  ].filter(Boolean);
   const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&['ready','short','none'].includes(view.products.state);
-  if(!root.childElementCount&&complete){
+  const existing=root.querySelector(':scope>.empty');
+  const empty=complete&&root.childElementCount===Number(Boolean(existing));
+  setStatus(links,empty);
+  if(!empty)existing?.remove();
+  else if(!existing){
     const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
     edit.type='button';edit.addEventListener('click',()=>{q.focus();q.select()});
     const message='문구 일치 결과 0건';
-    status.append(el('p',message));
     empty.append(el('h2',message),
       el('p','성분명이나 제품명으로 다시 검색해 보세요. 결과가 없어도 급여 제외를 뜻하지 않습니다. 급여 여부는 공식 고시나 심평원에서 확인하세요.'),edit);
     root.append(empty);
@@ -356,8 +396,12 @@ function render(){
     return;
   }
   root.replaceChildren();intro.hidden=terms.length>0;view=null;
-  document.title=terms.length?`${q.value.trim()} - ${pageTitle}`:pageTitle;
-  if(!terms.length){setStatus(data.criteria.state==='ready'?[`급여기준 ${data.criteria.latest.size.toLocaleString()}개 · 개정 이력 ${data.criteria.revisions.toLocaleString()}건 수록`]:[]);return}
+  document.title=terms.length?`${committedQuery.trim()} - ${pageTitle}`:pageTitle;
+  if(!terms.length){
+    setStatus(data.criteria.state==='ready'?[['catalog',()=>el('span',
+      `급여기준 ${data.criteria.latest.size.toLocaleString()}개 · 개정 이력 ${data.criteria.revisions.toLocaleString()}건 수록`)]]:[]);
+    return;
+  }
   const products=productTerms(terms);
   // 'short' notes the two-character minimum; 'none' is a date or notice-number query, which names no product.
   const productState=products.length?'loading':terms.some(term=>Array.from(term).length<2)?'short':'none';
@@ -398,7 +442,8 @@ function refreshDocuments(){
 }
 const initialQuery=new URLSearchParams(location.search).get('q');
 if(initialQuery!==null)q.value=initialQuery;
-const syncUrl=()=>{history.replaceState(null,'',queryTerms().length?`?q=${encodeURIComponent(q.value.trim())}`:location.pathname)};
+let committedQuery=q.value,composing=false;
+const syncUrl=()=>{history.replaceState(null,'',queryTerms().length?`?q=${encodeURIComponent(committedQuery.trim())}`:location.pathname)};
 let renderTimer=null;const scheduleRender=()=>{clearTimeout(renderTimer);renderTimer=setTimeout(render,150)};
 const getJson=(url,options)=>fetch(url,options).then(r=>{if(!r.ok)throw new Error(`HTTP ${r.status}`);return r.json()});
 // Product files of one build only: a file from another build would pair rows with the wrong row numbers.
@@ -416,7 +461,7 @@ function loadMfds(path){
 // The full product index (~1MB) is fetched once, and only when a query needs too many blocks.
 function fullIndex(){
   if(!data.mfds.promise){
-    pauseDocuments();data.mfds.state='loading';
+    data.mfds.state='loading';
     data.mfds.promise=getJson(`mfds/search-index.json?v=${mfdsBuild}`).then(checkBuild).then(raw=>{
       data.mfds={full:buildMfdsIndex(raw),promise:data.mfds.promise,state:'ready'};ensureDocuments();return data.mfds.full;
     }).catch(error=>{data.mfds={full:null,promise:null,state:'failed'};ensureDocuments();throw error});
@@ -450,35 +495,31 @@ function loadCriteria(){
     data.criteria={rows,latest,revisionsOf,revisions:rows.length,state:'ready'};
   }).catch(error=>{data.criteria.state='failed';console.error(error)}).then(updateCriteria);
 }
-// Documents never share bandwidth with the full product index: they wait for it, and a download already
-// running is dropped when the full index starts and restarted afterwards.
-let documentsDownload=null;
 function ensureDocuments(){
   if(!view||data.criteria.state==='loading'||data.documents.state!=='idle'||data.mfds.state==='loading')return;
   data.documents.state='loading';
   renderStatus();
-  const download=documentsDownload=new AbortController();
-  getJson('documents-index.json',{priority:'low',signal:download.signal}).then(raw=>{
-    if(download.signal.aborted)return;
+  getJson('documents-index.json',{priority:'low'}).then(raw=>{
     data.documents={rows:raw.map(searchableCriterion),state:'ready'};refreshDocuments();
   })
-    .catch(e=>{if(download.signal.aborted)return;data.documents={rows:null,state:'failed'};refreshDocuments();console.error(e)});
-}
-function pauseDocuments(){
-  if(data.documents.state!=='loading')return;
-  documentsDownload.abort();
-  data.documents.state='idle';
-  if(view)renderStatus();
+    .catch(e=>{data.documents={rows:null,state:'failed'};refreshDocuments();console.error(e)});
 }
 if(queryTerms().length)render();
 else if(initialQuery!==null)syncUrl();
 loadCriteria().then(ensureDocuments);
-const handleInput=()=>{syncUrl();scheduleRender()};
-q.addEventListener('compositionstart',()=>clearTimeout(renderTimer));
-q.addEventListener('compositionend',handleInput);
-q.addEventListener('input',event=>{if(!event.isComposing)handleInput()});
+const commitInput=()=>{committedQuery=q.value;syncUrl()};
+const handleInput=()=>{commitInput();scheduleRender()};
+q.addEventListener('compositionstart',()=>{composing=true;clearTimeout(renderTimer)});
+q.addEventListener('compositionend',()=>{composing=false;handleInput()});
+q.addEventListener('input',event=>{if(!composing&&!event.isComposing)handleInput()});
 // Enter searches at once; on touch screens it also closes the keyboard so the results are visible.
-q.addEventListener('keydown',event=>{if(event.key!=='Enter'||event.isComposing)return;clearTimeout(renderTimer);render();if(matchMedia('(pointer:coarse)').matches)q.blur()});
+q.addEventListener('keydown',event=>{
+  if(event.key!=='Enter'||composing||event.isComposing||event.keyCode===229)return;
+  clearTimeout(renderTimer);
+  if(committedQuery!==q.value)commitInput();
+  render();
+  if(matchMedia('(pointer:coarse)').matches)q.blur();
+});
 // Focus the box only on a fresh desktop visit; on phones and ?q= links the keyboard would cover the results.
 if(!queryTerms().length&&matchMedia('(pointer:fine)').matches)q.focus();
-intro.addEventListener('click',event=>{const button=event.target.closest('button[data-q]');if(!button)return;q.value=button.dataset.q;syncUrl();render()});
+intro.addEventListener('click',event=>{const button=event.target.closest('button[data-q]');if(!button)return;q.value=button.dataset.q;commitInput();render()});

@@ -6,7 +6,10 @@ const byNewest=(a,b)=>b.effective_date.localeCompare(a.effective_date)||b.sequen
 const baseName=name=>name.replace(/[(].*$/,'');
 const brandName=name=>baseName(name).replace(/[0-9][0-9./]*(밀리그램|밀리그람|그램|그람|밀리리터|리터|마이크로그램|mg|㎎|㎍|ml|㎖|g|iu|%|만단위|단위).*$/i,'').trim().toLowerCase();
 const normalizeSearchText=text=>text.toLowerCase().replace(/\s+/g,' ').trim();
-const searchableCriterion=record=>({...record,hay:normalizeSearchText(record.title+'\n'+record.body+'\n'+(record.class_header||'')+'\n'+dateLabel(record.effective_date)+'\n'+record.effective_date+'\n고시 제'+record.notice_number+'호'+(record.aliases?'\n'+record.aliases:''))});
+const searchableCriterion=record=>({...record,searchFields:[
+  record.title,record.body,record.class_header||'',dateLabel(record.effective_date),
+  record.effective_date,`고시 제${record.notice_number}호`,record.aliases||'',
+].map(normalizeSearchText)});
 const distinctClassHeader=record=>{const header=record.class_header.replace(/^\[[^\]]+\]\s*/,'').replace(/\s+/g,''),title=record.title.replace(/\s+/g,'');return header&&!header.startsWith(title)&&!title.startsWith(header)};
 const TRUNCATED='\n\n[검색 색인에는 본문 일부만 표시됩니다. 전체 내용은 DB에서 확인하세요.]';
 // Results drawn per '더 보기' page; common one-letter terms match hundreds of criteria and thousands of products.

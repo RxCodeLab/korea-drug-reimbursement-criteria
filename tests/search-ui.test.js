@@ -17,19 +17,33 @@ function page(search = '', respond = () => []) {
       tagName: tag.toUpperCase(), children: [], hidden: false, style: {}, value: '', dataset: {},
       get childElementCount() { return this.children.length; },
       get firstElementChild() { return this.children[0]; },
-      append(...children) {
-        for (const child of children) {
-          if (child.tagName === '#FRAGMENT') this.append(...child.children);
-          else this.children.push(child);
+      append(...children) { for (const child of children) this.insertBefore(child, null); },
+      replaceChildren(...children) {
+        for (const child of [...this.children]) child.remove?.();
+        this.children = [];
+        this.append(...children);
+      },
+      prepend(child) { this.insertBefore(child, this.firstElementChild); },
+      insertBefore(child, before) {
+        if (child.tagName === '#FRAGMENT') {
+          for (const entry of [...child.children]) this.insertBefore(entry, before);
+          return;
         }
-      },
-      replaceChildren(...children) { this.children = []; this.append(...children); },
-      prepend(...children) { this.children.unshift(...children); },
-      insertBefore(fragment, before) {
+        child.remove?.();
         const at = before ? this.children.indexOf(before) : this.children.length;
-        this.children.splice(at, 0, ...fragment.children);
+        this.children.splice(at, 0, child);
+        if (typeof child === 'object') child.parentElement = this;
       },
-      querySelector() { return null; },
+      remove() {
+        if (!this.parentElement) return;
+        this.parentElement.children.splice(this.parentElement.children.indexOf(this), 1);
+        this.parentElement = null;
+        if (document.activeElement === this) document.activeElement = null;
+      },
+      querySelector(selector) {
+        if (selector === ':scope>.empty') return this.children.find(child => child.className === 'empty');
+        return null;
+      },
       addEventListener(type, listener) { listeners[type] = listener; },
       fire(type, event = {}) { listeners[type](event); },
       focus() { document.activeElement = this; },
@@ -64,7 +78,7 @@ test('an empty page leaves document loading idle until a search', async () => {
   const { calls, run } = page();
   await settled();
   assert.deepEqual(calls.map(call => call.url), ['search-index.json']);
-  run("q.value='20260101';render()");
+  run("q.value='20260101';q.fire('keydown',{key:'Enter'})");
   await settled();
   assert.deepEqual(calls.map(call => call.url), ['search-index.json', 'documents-index.json']);
 });
@@ -133,7 +147,7 @@ test('invalid queries leave the intro visible and clear the URL', () => {
   const { urls, nodes, run } = page('?q=!!!');
   assert.equal(nodes.get('#intro').hidden, false);
   assert.deepEqual(urls, ['/']);
-  run("q.value='20260101';syncUrl();render();q.value='!!!';syncUrl();render()");
+  run("q.value='20260101';q.fire('input');q.fire('keydown',{key:'Enter'});q.value='!!!';q.fire('input');q.fire('keydown',{key:'Enter'})");
   assert.deepEqual(urls, ['/', '?q=20260101', '/']);
   assert.equal(nodes.get('#intro').hidden, false);
 });
@@ -200,7 +214,7 @@ test('a full-index search from an empty page downloads documents once', async ()
     return [];
   });
   await settled();
-  run("q.value='a-';render()");
+  run("q.value='a-';q.fire('keydown',{key:'Enter'})");
   await settled();
   finishFull(full);
   await settled();
@@ -209,4 +223,146 @@ test('a full-index search from an empty page downloads documents once', async ()
     ['mfds/search-index.json?v=current', false],
     ['documents-index.json', false],
   ]);
+});
+
+const criterion = {
+  key: 'a', title: 'Alpha', body: 'Beta\n   Gamma', class_header: '',
+  effective_date: '20260101', notice_number: '2026-1', sequence: '1',
+};
+
+test('phrases match within a field without crossing field boundaries', () => {
+  const { run } = page();
+  run(`const criteria=[searchableCriterion(${JSON.stringify(criterion)})];`);
+  assert.equal(run("matching(criteria,['beta gamma']).length"), 1);
+  for (const phrase of ['alpha beta', 'gamma 2026-01-01', '20260101 고시']) {
+    assert.equal(run(`matching(criteria,[${JSON.stringify(phrase)}]).length`), 0, phrase);
+  }
+});
+
+test('composition confirmation Enter preserves focus until a regular Enter', () => {
+  const { nodes, run, document } = page();
+  const input = nodes.get('#q');
+  input.focus();
+  input.fire('compositionstart');
+  input.value = '20260101';
+  input.fire('compositionend');
+  input.fire('keydown', { key: 'Enter', isComposing: false, keyCode: 229 });
+  assert.equal(run('view'), null);
+  assert.equal(document.activeElement, input);
+  input.fire('keydown', { key: 'Enter', isComposing: false, keyCode: 13 });
+  assert.equal(run('view.query'), '20260101');
+  assert.equal(document.activeElement, null);
+});
+
+test('index responses during composition use only the committed query', async () => {
+  let finishCriteria;
+  const response = new Promise(resolve => { finishCriteria = resolve; });
+  const { nodes, run, calls, urls } = page('', url => url === 'search-index.json' ? response : []);
+  const input = nodes.get('#q');
+  input.fire('compositionstart');
+  input.value = '한글';
+  input.fire('input', { isComposing: true });
+  finishCriteria([]);
+  await settled();
+  assert.equal(run('view'), null);
+  assert.deepEqual(calls.map(call => call.url), ['search-index.json']);
+  assert.deepEqual(urls, []);
+});
+
+test('late gram fallback keeps the document request already in flight', async () => {
+  let finishGram;
+  const grams = new Promise(resolve => { finishGram = resolve; });
+  const fields = ['entp_name', 'main_item_ingr', 'main_item_ingr_eng', 'permit_date', 'withdrawn'];
+  const dicts = Object.fromEntries(fields.map(field => [field, []]));
+  const { run, calls } = page('?q=al', url => {
+    if (url.startsWith('mfds/grams/')) return grams;
+    if (url === 'documents-index.json') return new Promise(() => {});
+    if (url.startsWith('mfds/search-index')) return {
+      build: 'current', dicts, ...dicts, item_seq: [], item_name: [],
+      content_group: [], detail_version: [], revision_count: [],
+    };
+    return [criterion];
+  });
+  await settled();
+  assert.equal(run('view.criteria.length'), 1);
+  finishGram({ build: 'current', grams: { al: Array.from({ length: 81 }, (_, index) => index) } });
+  await settled();
+  assert.equal(run('view.products.state'), 'ready');
+  const documents = calls.filter(call => call.url === 'documents-index.json');
+  assert.equal(documents.length, 1);
+  assert.ok(!documents[0].options?.signal?.aborted);
+});
+
+test('a failed reload after a stale detail displays refresh guidance', async () => {
+  const { run, calls, nodes, element } = page('', (url, options) => {
+    if (!url.startsWith('mfds/items/')) return [];
+    if (options?.cache === 'reload') throw new Error('offline');
+    return { detail_version: 'old' };
+  });
+  nodes.set('#item', element('details'));
+  run(`const item=document.getElementById('item');
+    loadOnOpen(item,item,'효능·효과',()=>loadItem({item_seq:42,detail_version:'expected'}),()=>{throw new Error('stale detail rendered')});
+    item.open=true;item.fire('toggle');`);
+  await settled();
+  assert.match(nodes.get('#item').children[0].children[0].textContent, /사이트가 갱신되었습니다.*새로고침/);
+  assert.equal(calls.filter(call => call.url.startsWith('mfds/items/')).length, 2);
+});
+
+test('unrelated responses preserve a loading announcement and a focused count link', async () => {
+  let finishGram;
+  const grams = new Promise(resolve => { finishGram = resolve; });
+  const { run, nodes, document } = page('?q=al', url => {
+    if (url.startsWith('mfds/grams/')) return grams;
+    if (url === 'documents-index.json') return new Promise(() => {});
+    return [criterion];
+  });
+  await settled();
+  const counts = nodes.get('#result-counts'), status = nodes.get('#status');
+  const link = counts.firstElementChild, note = status.children.find(node => node.textContent.includes('관련 문서'));
+  link.focus();
+  finishGram({ build: 'current', grams: {} });
+  await settled();
+  assert.equal(run('view.products.state'), 'ready');
+  assert.equal(counts.firstElementChild, link);
+  assert.equal(document.activeElement, link);
+  assert.ok(status.children.includes(note));
+});
+
+test('repeated rendering of a completed empty query preserves its announcement', async () => {
+  const { run, nodes } = page('?q=20260101');
+  await settled();
+  const status = nodes.get('#status'), note = status.firstElementChild;
+  assert.equal(note.textContent, '문구 일치 결과 0건');
+  run('renderStatus()');
+  assert.deepEqual(status.children, [note]);
+});
+
+test('HIRA result links normalize the default port and preserve the official path', () => {
+  const { run } = page();
+  assert.equal(run("officialHiraUrl('HTTPS://WWW.HIRA.OR.KR:0443/rc/')"), 'https://www.hira.or.kr/rc/');
+  for (const url of ['https://www.hira.or.kr:444/rc/', 'https://@www.hira.or.kr/',
+    'https://www.hira.or.kr/\\path', 'https://www.hira.or.kr/\tpath']) {
+    assert.equal(run(`officialHiraUrl(${JSON.stringify(url)})`), '', url);
+  }
+});
+
+test('current product text has a single inner text panel and keeps the latest badge', () => {
+  const { run } = page();
+  const current = run("currentNode({official_revision_date:'2026-01-01',ee_text:'식사요법'})");
+  assert.equal(current.className, 'current');
+  assert.equal(current.children[0].firstElementChild.dataset.kind, 'latest');
+  assert.equal(current.children[1].className, 'ee');
+  assert.equal(current.children[1].textContent, '식사요법');
+});
+
+test('home chips search by their ingredient or effective date', () => {
+  const { nodes, run, urls } = page('', url => url.startsWith('mfds/grams/') ? { build: 'current', grams: {} } : []);
+  const intro = nodes.get('#intro');
+  const clickChip = query => intro.fire('click', { target: { closest: () => ({ dataset: { q: query } }) } });
+  clickChip('Marstacimab');
+  assert.equal(run('view.query'), 'marstacimab');
+  clickChip('2026-12-01');
+  assert.equal(run('view.query'), '2026-12-01');
+  assert.deepEqual(urls, ['?q=Marstacimab', '?q=2026-12-01']);
+  assert.equal(intro.hidden, true);
 });

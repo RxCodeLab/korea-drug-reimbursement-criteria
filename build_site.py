@@ -10,13 +10,13 @@ import shutil
 import tempfile
 import unicodedata
 from pathlib import Path
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from html import escape as html_escape
 
 import mfds_match
 from common import BASE, DATA
-from fetch_mfds import CLASS_HEADER, term_groups_from_titles
+from fetch_mfds import CLASS_HEADER, FORM_SUFFIX, term_groups_from_titles
 from search import ACTION_LABELS, ROLE_ORDER
 
 ASSETS = BASE / "assets"
@@ -431,29 +431,36 @@ HTML = r'''<!doctype html>
 __HEAD_META__
 <style>
 __BASE_CSS__
-.hint{margin:0 0 .8rem}.bar{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem;border-bottom:1px solid var(--line)}
+.hint{margin:0 0 .8rem}
 input{width:100%;box-sizing:border-box;padding:.8rem;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--muted);border-radius:6px}input:focus{border-color:var(--accent)}
 #q::placeholder{color:var(--muted);opacity:1}
 #result-counts{display:flex;flex-wrap:wrap;gap:.2rem 1rem;margin:.45rem 0;font-size:.9375rem}#result-counts:empty{display:none}
+@media(width > 600px){.bar{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem;border-bottom:1px solid var(--line)}}
 @media(max-width:600px){.bar{display:contents}.bar-input{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem;border-bottom:1px solid var(--line)}}
 #result-counts a{white-space:nowrap}#status{font-size:.9375rem}#status>p{margin:.35rem 0}.item-status{margin:.4rem 0;font-size:.9375rem}
 .search-failure{margin:.65rem 0;padding:.65rem .8rem;color:var(--fg);background:var(--del-bg);border-inline-start:4px solid var(--del);border-radius:4px}.search-failure strong{color:var(--del);font-size:1rem}.search-failure p{margin:.25rem 0 .55rem}.search-failure a{display:inline-block;margin:.3rem 0 .15rem .65rem}
-.intro{margin:1.15rem 0;color:var(--muted)}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.intro{margin:1.15rem 0;color:var(--muted)}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.recent-revisions .examples{margin:.4rem 0 0}
+.recent-revisions h2{margin:0;font-size:1rem;color:var(--fg)}
 #query-help{margin:.4rem 0;font-size:.9375rem}.retry{font:inherit;color:var(--accent);background:var(--bg);border:1px solid var(--control-line);border-radius:6px;padding:.2rem .55rem;cursor:pointer}
 .examples button{font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:.3rem .9rem;cursor:pointer}
-.block{margin:1.8rem 0;scroll-margin-top:7rem}.block>h2,.related>summary>h2{font-size:1.3rem;margin:0 0 .4rem;padding-bottom:.35rem;border-bottom:2px solid var(--fg)}
+.block{margin:1.8rem 0;scroll-margin-top:7rem}.block>h2,.related>summary>h2{font-size:1.3rem;margin:0 0 .4rem;padding-bottom:.35rem;border-bottom:1px solid var(--line)}
 .criterion{padding:.5rem 0 .9rem;border-bottom:1px solid var(--line)}.criterion:last-child{border-bottom:0}.criterion h3{font-size:1.1rem;margin:.6rem 0 .2rem}.criterion>.meta{margin:0 0 .5rem;font-size:.92rem}.criterion>.names{margin:-.3rem 0 .5rem}
 .mfds h3{font-size:1rem;margin:1.5rem 0 .3rem;padding-left:.55rem;border-left:3px solid var(--accent)}.mfds>.meta{font-size:.92rem}.group-meta{font-size:.9rem;margin:.4rem 0}
 details.product{border-color:var(--control-line)}.product-info{display:block;margin:.2rem 0 0 1.125rem;color:var(--muted);font-size:.9rem;font-weight:400}
 .group-members{margin:.65rem 0;font-size:.9375rem}.group-members h4{margin:0}.group-members ul{margin:.25rem 0;padding-inline-start:1.25rem;overflow-wrap:anywhere}
-.criterion,.mfds,.ee{word-break:keep-all;overflow-wrap:anywhere}
-.ee{white-space:pre-line;line-height:1.7;margin:.4rem 0;padding:.7rem .8rem;background:var(--soft);border-radius:4px}.rev>.ee{margin-bottom:.2rem}
-.product .current.rev.latest{margin:.65rem 0 .45rem}.current>.revision{margin-top:0}
+.criterion,.mfds{word-break:keep-all;overflow-wrap:anywhere}
+.ee{white-space:pre-line;word-break:keep-all;overflow-wrap:break-word;line-height:1.7;margin:.4rem 0;padding:.7rem .8rem;background:var(--soft);border-radius:4px}.rev>.ee{margin-bottom:.2rem}
+.product .current{margin:.65rem 0 .45rem}.current>.revision{margin-top:0}
 details{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}summary{cursor:pointer;font-weight:600}
 .older{border:0;padding:0}.older>summary{color:var(--accent);font-weight:500;padding:.2rem 0}.older>.rev{margin-left:1rem}
 .criterion-revision{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}.criterion-revision.latest{border-left:3px solid var(--accent)}
 .criterion-revision>.revision{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem;margin:0}.criterion-revision>.rev{border:0;padding:0;margin:.35rem 0 0}.criterion-revision summary{color:var(--accent);font-size:.9375rem}
 .revision-source,.attachment{margin:.25rem 0;font-size:.9375rem;overflow-wrap:anywhere}.older>.criterion-revision{margin-left:.5rem}
+@media(max-width:600px){
+  .criterion-revision .revision-source a{display:inline-flex;align-items:center;min-height:44px;padding:.35rem 0;box-sizing:border-box}
+  .criterion-revision>.rev{margin-top:.5rem}
+  .criterion-revision>.rev>summary{min-height:44px;padding:.65rem 0;box-sizing:border-box}
+}
 .rev:not([open]) .hide-body,.rev[open] .show-body{display:none}
 .revision{font-weight:700;margin:.8rem 0 .2rem}.empty{margin:1.5rem 0}.empty h2{font-size:1.15rem;margin:0 0 .4rem}.empty p{color:var(--muted);margin:0 0 .65rem}
 .more{display:block;width:100%;margin:.8rem 0;padding:.7rem;font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:6px;cursor:pointer}.more:hover,.examples button:hover{border-color:var(--muted)}
@@ -637,10 +644,17 @@ def notice_body_html(body: str, hira: bool) -> tuple[str, bool]:
     return "".join(parts).replace("\r", "&#13;"), has_sections
 
 
-def official_hira_url(url: str) -> bool:
-    return isinstance(url, str) and not re.search(r"[\\\x00-\x20\x7f]", url) and bool(re.match(
-        r"https://(?:www|repository)\.hira\.or\.kr(?::443)?(?:[/?#]|$)", url, re.IGNORECASE | re.ASCII
-    ))
+def official_hira_url(url: str) -> str:
+    if not isinstance(url, str) or re.search(r"[\\\x00-\x20\x7f]", url):
+        return ""
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme == "https" and parsed.hostname in ("www.hira.or.kr", "repository.hira.or.kr")
+                and parsed.username is None and parsed.password is None and parsed.port in (None, 443)):
+            return urlunsplit(("https", parsed.hostname, parsed.path or "/", parsed.query, parsed.fragment))
+    except ValueError:
+        return ""
+    return ""
 
 
 def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | None = None,
@@ -703,7 +717,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         source_label = "보건복지부 고시 원문"
         source_prefix = ""
         if hira:
-            notice_url = html_escape(record["hira_url"]) if official_hira_url(record["hira_url"]) else ""
+            notice_url = html_escape(official_hira_url(record["hira_url"]))
             source_label = "건강보험심사평가원 보험인정기준"
             source_prefix = "기준 본문 출처 · "
         source = (f'<a href="{notice_url}" target="_blank" rel="noopener">{source_label}</a>'
@@ -902,16 +916,32 @@ def search_script() -> str:
                      for name in ("search-core.js", "search-ui.js"))
 
 
-def intro_html(latest_effective: str) -> str:
-    examples = [("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")]
-    if latest_effective:
-        date = iso_date(latest_effective)
-        examples.append((date, f"{date} 시행분"))
-    buttons = "".join(
+def search_chips(examples: list[tuple[str, str]]) -> str:
+    return "".join(
         f'<button type="button" data-q="{html_escape(query)}">{html_escape(label)}</button>' for query, label in examples
     )
-    return ('<section id="intro" class="intro">'
-            f'<p class="examples">예시 {buttons}</p></section>')
+
+
+def intro_html(documents: list[dict]) -> str:
+    latest_effective = latest_effective_date(documents)
+    recent = ""
+    if latest_effective:
+        actions = ("신설", "변경", "삭제")
+        entries = [entry for document in documents if str(document["version"]["시행일자"]) == latest_effective
+                   for entry in document["entries"] if entry["class_no"]]
+        chips = []
+        for action in actions:
+            for entry in entries:
+                if entry["class_no"] != "일반원칙" and entry["action"] == action:
+                    ingredient = FORM_SUFFIX.sub("", title_head(entry["title"]))
+                    if ingredient:
+                        chips.append((ingredient, f"{action} {ingredient}"))
+        date = iso_date(latest_effective)
+        buttons = search_chips(chips[:6] + [(date, f"{len(entries):,}건 모두 보기")])
+        recent = (f'<div class="recent-revisions"><h2>최근 개정 ({html_escape(date)} 시행)</h2>'
+                  f'<p class="examples">{buttons}</p></div>')
+    fixed = search_chips([("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")])
+    return f'<section id="intro" class="intro">{recent}<p class="examples">예시 {fixed}</p></section>'
 
 
 INDEX_DESCRIPTION = ("건강보험 약제 급여기준(보건복지부 고시 「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」)의 "
@@ -947,13 +977,13 @@ def latest_effective_date(documents: list[dict]) -> str:
     return max((str(document["version"]["시행일자"]) for document in documents), default="")
 
 
-def render_index_page(catalog: list[dict], footer_label: str, latest_effective: str = "", latest_notice: str = "",
-                      mfds_build: str = "") -> str:
+def render_index_page(catalog: list[dict], footer_label: str, documents: list[dict] | None = None,
+                      latest_notice: str = "", mfds_build: str = "") -> str:
     role_ranks = {role: rank for rank, role in enumerate(ROLE_ORDER)}
     return (
         HTML.replace("__HEAD_META__", index_head(latest_notice))
         .replace("__BASE_CSS__", BASE_CSS)
-        .replace("__INTRO__", intro_html(latest_effective))
+        .replace("__INTRO__", intro_html(documents or []))
         .replace("__SEARCH_JS__", search_script())
         .replace("__ACTION_LABELS__", json.dumps(ACTION_LABELS, ensure_ascii=False, separators=(",", ":")))
         .replace("__ROLE_RANKS__", json.dumps(role_ranks, ensure_ascii=False, separators=(",", ":")))
@@ -989,37 +1019,52 @@ def build_output(public: Path, include_hira: bool) -> tuple[int, int, int, int]:
         [(SITE_URL, latest_notice)] + [(SITE_URL + entry["path"], entry["lastmod"]) for entry in catalog],
         public=public,
     )
-    page = render_index_page(catalog, footer_label, latest_effective_date(documents), latest_notice, mfds_build)
+    page = render_index_page(catalog, footer_label, documents, latest_notice, mfds_build)
     (public / "index.html").write_text(page + "\n", encoding="utf-8")
     return len(index), len(mfds_rows), len(catalog), len(names)
 
 
+def recover_output() -> None:
+    if PUBLIC.exists() or PUBLIC.is_symlink():
+        return
+    backups = sorted(PUBLIC.parent.glob(f".{PUBLIC.name}-*/previous"))
+    if len(backups) > 1:
+        raise RuntimeError(f"복구할 게시물 백업이 여러 개입니다: {', '.join(map(str, backups))}")
+    if backups:
+        backup = backups[0]
+        backup.rename(PUBLIC)
+        shutil.rmtree(backup.parent)
+
+
 def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
-    staging = Path(tempfile.mkdtemp(prefix=f".{PUBLIC.name}-", dir=PUBLIC.parent))
-    staged = staging / "site"
-    previous = staging / "previous"
-    installed = False
+    parent_fd = os.open(PUBLIC.parent, os.O_RDONLY)
     try:
-        records, items, pages, named_pages = build_output(staged, include_hira)
-        parent_fd = os.open(PUBLIC.parent, os.O_RDONLY)
+        fcntl.flock(parent_fd, fcntl.LOCK_EX)
+        if replace_output:
+            recover_output()
+        if PUBLIC.is_symlink() or (PUBLIC.exists() and (not replace_output or not PUBLIC.is_dir())):
+            raise FileExistsError(f"출력 디렉터리를 바꿀 수 없습니다: {PUBLIC}")
+        staging = Path(tempfile.mkdtemp(prefix=f".{PUBLIC.name}-", dir=PUBLIC.parent))
+        staged = staging / "site"
+        previous = staging / "previous"
         try:
-            fcntl.flock(parent_fd, fcntl.LOCK_EX)
-            if PUBLIC.is_symlink() or (PUBLIC.exists() and (not replace_output or not PUBLIC.is_dir())):
-                raise FileExistsError(f"출력 디렉터리를 바꿀 수 없습니다: {PUBLIC}")
-            if PUBLIC.exists():
-                PUBLIC.rename(previous)
+            records, items, pages, named_pages = build_output(staged, include_hira)
             try:
+                if PUBLIC.exists():
+                    PUBLIC.rename(previous)
                 staged.rename(PUBLIC)
-                installed = True
-            except BaseException:
-                if previous.exists():
-                    previous.rename(PUBLIC)
+            except BaseException as error:
+                if previous.exists() and not PUBLIC.exists():
+                    try:
+                        previous.rename(PUBLIC)
+                    except BaseException as restore_error:
+                        raise RuntimeError(f"게시 실패: {error}. 백업 복원 실패: {restore_error}. 백업: {previous}") from error
                 raise
         finally:
-            os.close(parent_fd)
+            if PUBLIC.is_dir() or not previous.exists():
+                shutil.rmtree(staging)
     finally:
-        if installed or not previous.exists():
-            shutil.rmtree(staging)
+        os.close(parent_fd)
     print(f"wrote {records} search records, {items} MFDS items and "
           f"{pages} criteria pages ({named_pages} with Korean names) to {PUBLIC}")
 
