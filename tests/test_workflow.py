@@ -1,6 +1,8 @@
 import json
 import os
+import re
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -15,46 +17,48 @@ def _source() -> str:
     return WORKFLOW.read_text(encoding="utf-8")
 
 
-def _steps(source: str, job: str) -> list[str]:
-    body = source.split(f"\n  {job}:\n", 1)[1]
-    body = body.split("\n\n  ", 1)[0]
-    return body.split("\n      - ")[1:]
+AUDIT = "Audit collected data for leaked secrets"
 
 
-def _step(source: str, job: str, name: str) -> str:
-    matches = [step for step in _steps(source, job) if step.startswith(f"name: {name}\n")]
+def _workflow() -> dict:
+    document = yaml.safe_load(_source())
+    if True in document:
+        document["on"] = document.pop(True)
+    return document
+
+
+def _steps(job: str) -> list[dict]:
+    return _workflow()["jobs"][job]["steps"]
+
+
+def _step(job: str, name: str) -> dict:
+    matches = [step for step in _steps(job) if step.get("name") == name]
     assert len(matches) == 1, f"step {name!r} not found in job {job!r}"
     return matches[0]
 
 
 def test_workflow_parses_as_yaml():
-    document = yaml.safe_load(_source())
-    assert set(document["jobs"]) == {"build", "publish-data", "report-upstream", "deploy-pages"}
-    build_steps = [step.get("name") for step in document["jobs"]["build"]["steps"]]
-    assert "Run tests" in build_steps
+    assert set(_workflow()["jobs"]) == {"build", "publish-data", "report-upstream", "deploy-pages"}
+    assert "Run tests" in [step.get("name") for step in _steps("build")]
 
 
 def test_code_and_workflow_changes_trigger_publication():
     """*.py 변경이 다음 cron까지 배포되지 않던 문제: push 트리거가 소스도 포함해야 한다."""
-    source = _source()
-    paths = source.split("    paths:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
-    assert "- .github/workflows/update.yml" in paths
-    assert '- "*.py"' in paths
-    assert "- requirements.txt" in paths
-    assert "- tests/**" in paths
+    paths = _workflow()["on"]["push"]["paths"]
+    assert {".github/workflows/update.yml", "*.py", "requirements.txt", "tests/**"} <= set(paths)
 
 
 def test_transient_upstream_failures_do_not_block_verified_pages_build():
-    source = _source()
-
-    assert "mfds_fetch: ${{ steps.fetch_mfds.outcome }}" in source
-    assert "id: fetch_mfds\n        continue-on-error: true" in source
-    assert "id: fetch_law\n        continue-on-error: true" in source
-    assert 'test -n "$DATA_GO_KEY" || {' in source
-    assert (
-        "if: needs.build.outputs.law_fetch == 'failure' || "
-        "needs.build.outputs.mfds_fetch == 'failure'"
-    ) in source
+    jobs = _workflow()["jobs"]
+    assert jobs["build"]["outputs"]["mfds_fetch"] == "${{ steps.fetch_mfds.outcome }}"
+    mfds = _step("build", "Fetch MFDS permit data")
+    law = _step("build", "Fetch law notices")
+    assert (mfds["id"], law["id"]) == ("fetch_mfds", "fetch_law")
+    assert mfds["continue-on-error"] is True and law["continue-on-error"] is True
+    assert 'test -n "$DATA_GO_KEY" || {' in mfds["run"]
+    assert jobs["report-upstream"]["if"] == (
+        "needs.build.outputs.law_fetch == 'failure' || needs.build.outputs.mfds_fetch == 'failure'"
+    )
 
 
 def test_secret_audit_is_a_fail_closed_step_before_publication():
@@ -62,110 +66,136 @@ def test_secret_audit_is_a_fail_closed_step_before_publication():
 
     게시되는 모든 산출물(정규화, MFDS, 공개 DB, Pages)이 만들어진 뒤, artifact 업로드 전에 검사한다.
     """
-    source = _source()
-    steps = _steps(source, "build")
-    names = [step.split("\n", 1)[0] for step in steps if step.startswith("name: ")]
-    audit = _step(source, "build", "Audit collected data for leaked secrets")
+    steps = _steps("build")
+    names = [step.get("name") for step in steps]
+    audit = _step("build", AUDIT)
     assert "continue-on-error" not in audit
-    assert "LAW_OC: ${{ secrets.LAW_OC }}" in audit and "DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}" in audit
-    assert "sys.exit(1)" in audit
-    for scanned in ('Path("data/criteria.db")', 'Path("public").rglob("*")', 'Path("data/normalized").glob("*.json")',
-                    'Path("data/mfds/items").glob("*.json")'):
-        assert scanned in audit
-    order = [names.index(f"name: {name}") for name in
+    assert "if" not in audit
+    assert audit["env"]["LAW_OC"] == "${{ secrets.LAW_OC }}"
+    assert audit["env"]["DATA_GO_KEY"] == "${{ secrets.DATA_GO_KEY }}"
+    order = [names.index(name) for name in
              ("Fetch law notices", "Fetch MFDS permit data", "Normalize and build SQLite",
-              "Verify candidate publication", "Build static search", "Audit collected data for leaked secrets")]
+              "Verify candidate publication", "Build static search", AUDIT)]
     assert order == sorted(order)
-    build_body = source.split("\n  build:\n", 1)[1].split("\n\n  publish-data:", 1)[0]
-    assert build_body.index("Audit collected data for leaked secrets") < build_body.index("actions/upload-artifact")
-    fetch_law = _step(source, "build", "Fetch law notices")
-    assert "leaked" not in fetch_law
+    uploads = set()
+    for index, step in enumerate(steps):
+        action = step.get("uses", "").split("@", 1)[0]
+        if action.startswith("actions/upload-"):
+            uploads.add(action)
+            assert order[-1] < index, f"{action} must follow the audit"
+            assert "if" not in step, f"{action} must use the default success condition"
+    assert {"actions/upload-artifact", "actions/upload-pages-artifact"} <= uploads
+    assert "leaked" not in _step("build", "Fetch law notices")["run"]
+
+
+def test_workflow_contracts_accept_yaml_quoting(monkeypatch):
+    expected = _workflow()
+    quoted = _source().replace("on:\n", '"on":\n', 1)
+    quoted = quoted.replace(f"name: {AUDIT}\n", f'name: "{AUDIT}"\n')
+    quoted = quoted.replace('- "*.py"', "- '*.py'")
+    monkeypatch.setitem(globals(), "_source", lambda: quoted)
+    assert _workflow() == expected
+    test_code_and_workflow_changes_trigger_publication()
+    test_secret_audit_is_a_fail_closed_step_before_publication()
+
+
+@pytest.mark.parametrize("action", ["actions/upload-artifact", "actions/upload-pages-artifact"])
+@pytest.mark.parametrize("mutation", ["before_audit", "always"])
+def test_secret_audit_contract_rejects_unsafe_uploads(monkeypatch, action, mutation):
+    document = _workflow()
+    steps = document["jobs"]["build"]["steps"]
+    upload = next(step for step in steps if step.get("uses", "").startswith(f"{action}@"))
+    if mutation == "before_audit":
+        audit_index = next(index for index, step in enumerate(steps) if step.get("name") == AUDIT)
+        steps.insert(audit_index, upload.copy())
+    else:
+        upload["if"] = "always()"
+    monkeypatch.setitem(globals(), "_workflow", lambda: document)
+    with pytest.raises(AssertionError, match=re.escape(action + " must ")):
+        test_secret_audit_is_a_fail_closed_step_before_publication()
+
+
+def test_actions_are_pinned_to_full_commits():
+    actions = [step["uses"] for job in _workflow()["jobs"].values() for step in job["steps"] if "uses" in step]
+    assert actions
+    assert all(re.fullmatch(r"[^@]+@[0-9a-f]{40}", action) for action in actions)
+
+
+def test_checkout_persists_credentials_only_for_data_push():
+    for name, job in _workflow()["jobs"].items():
+        for step in job["steps"]:
+            if step.get("uses", "").startswith("actions/checkout@"):
+                assert step["with"].get("persist-credentials", True) is (name == "publish-data")
+    assert "git push" in _step("publish-data", "Promote canonical data and commit")["run"].splitlines()
 
 
 def test_raw_archive_cache_is_gone():
     """raw는 git에 커밋되므로 run_id별 55MB 캐시는 무의미했고 실패한 실행의 자료까지 보존했다."""
-    assert "actions/cache" not in _source()
+    assert all(not step.get("uses", "").startswith("actions/cache@")
+               for job in _workflow()["jobs"].values() for step in job["steps"])
 
 
 def test_build_site_no_longer_receives_collection_status():
     """푸터는 실패·시도 정보를 담지 않으므로 COLLECTION_STATUS 경로는 사라져야 한다."""
-    build = _step(_source(), "build", "Build static search")
-    assert "COLLECTION_STATUS" not in build
-    assert "LAW_FETCH" not in build
-    run_line = [line for line in build.splitlines() if line.strip().startswith("run:")]
-    assert run_line == ["        run: python build_site.py"]
+    build = _step("build", "Build static search")
+    assert {"COLLECTION_STATUS", "LAW_FETCH"}.isdisjoint(build.get("env", {}))
+    assert build["run"] == "python build_site.py"
 
 
 def test_last_success_recorded_only_when_both_fetches_succeed_before_build():
     """법제처·식약처 둘 다 성공한 실행만 상태 파일을 갱신한다. 하나라도 실패하면 구식 자료로 검증되지 않은 자료가 있을 수 있어
     "안전한 날짜"로 신뢰할 수 없다."""
-    source = _source()
-    record_step = _step(source, "build", "Record last successful collection date")
-    assert record_step.startswith(
-        "name: Record last successful collection date\n"
-        "        if: steps.fetch_law.outcome == 'success' && steps.fetch_mfds.outcome == 'success'\n"
-    )
-    assert "data/collection.json" in record_step
-    assert "last_success_date" in record_step
+    record_name = "Record last successful collection date"
+    record_step = _step("build", record_name)
+    assert record_step["if"] == "steps.fetch_law.outcome == 'success' && steps.fetch_mfds.outcome == 'success'"
+    assert "data/collection.json" in record_step["run"]
+    assert "last_success_date" in record_step["run"]
 
-    names = [step.split("\n", 1)[0] for step in _steps(source, "build") if step.startswith("name: ")]
-    order = [names.index(f"name: {name}") for name in
-             ("Verify candidate publication", "Record last successful collection date", "Build static search")]
+    names = [step.get("name") for step in _steps("build")]
+    order = [names.index(name) for name in
+             ("Verify candidate publication", record_name, "Build static search")]
     assert order == sorted(order)
 
 
-def test_record_last_success_step_actually_runs(tmp_path):
-    """run 블록을 미리 뿑아 bash로 실제 실행해, 파일이 없는 상태에서 시작해 성공/실패 각각을 검증한다."""
-    record_step = _step(_source(), "build", "Record last successful collection date")
-    run_block = record_step.split("run: |\n", 1)[1]
-    run_lines = [line[10:] if line.startswith(" " * 10) else line for line in run_block.split("\n")]
-    run_script = "\n".join(run_lines).rstrip("\n")
-
-    workdir = tmp_path / "run"
-    workdir.mkdir()
-    result = subprocess.run(["bash", "-c", run_script], capture_output=True, text=True, cwd=workdir)
-    assert result.returncode == 0, result.stderr
-    state = json.loads((workdir / "data" / "collection.json").read_text(encoding="utf-8"))
+def _run_collection_step(tmp_path, script):
+    subprocess.run(["bash", "-c", script], capture_output=True, text=True, cwd=tmp_path, check=True)
+    state = json.loads((tmp_path / "data" / "collection.json").read_text(encoding="utf-8"))
     assert set(state) == {"last_success_date"}
-    assert len(state["last_success_date"]) == 8 and state["last_success_date"].isdigit()
+    value = state["last_success_date"]
+    assert re.fullmatch(r"[0-9]{8}", value)
+    return datetime.strptime(value, "%Y%m%d").date()
 
 
-def test_secret_audit_scans_collection_state_file():
-    audit = _step(_source(), "build", "Audit collected data for leaked secrets")
-    assert 'Path("data/collection.json")' in audit
+def test_record_last_success_step_actually_runs(tmp_path):
+    script = _step("build", "Record last successful collection date")["run"]
+    _run_collection_step(tmp_path, script)
+
+
+def test_record_last_success_step_check_rejects_impossible_date(tmp_path):
+    script = _step("build", "Record last successful collection date")["run"]
+    script, changed = re.subn(r"^today = .*$", 'today = "20250229"', script, flags=re.MULTILINE)
+    assert changed == 1
+    with pytest.raises(ValueError):
+        _run_collection_step(tmp_path, script)
 
 
 def test_upstream_failure_opens_or_updates_issue():
-    source = _source()
-    report = source.split("\n  report-upstream:\n", 1)[1].split("\n  deploy-pages:\n", 1)[0]
-    assert "permissions:\n      issues: write" in report
-    assert "GH_TOKEN: ${{ github.token }}" in report
-    assert "gh issue list --label upstream-failure --state open" in report
-    assert "gh issue edit" in report and "gh issue create --title" in report
-    assert "gh issue comment" not in report  # 장애가 길어져도 댓글이 매일 쌓이지 않는다
-    assert "GITHUB_STEP_SUMMARY" in report
-    assert "exit 1" not in report
-
-
-def test_publish_data_commits_collection_state_file():
-    """상태 파일을 git add 대상에 넣지 않으면 다음 실행에서 사라진다."""
-    source = _source()
-    commit = _step(source, "publish-data", "Promote canonical data and commit")
-    assert "data/collection.json" in commit
-    assert "git add -f data/collection.json" in commit
-    assert "upload-artifact" not in commit
-    build_body = source.split("\n  build:\n", 1)[1].split("\n\n  publish-data:", 1)[0]
-    assert "data/collection.json" in build_body  # upload-artifact path
+    report = _workflow()["jobs"]["report-upstream"]
+    assert report["permissions"]["issues"] == "write"
+    step = _step("report-upstream", "Report stale upstream data")
+    assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
+    run = step["run"]
+    assert "gh issue list --label upstream-failure --state open" in run
+    assert "gh issue edit" in run and "gh issue create --title" in run
+    assert "gh issue comment" not in run
+    assert "GITHUB_STEP_SUMMARY" in run
+    assert "exit 1" not in run
 
 
 def test_pages_deploy_does_not_wait_for_data_commit():
-    source = _source()
-    deploy = source.split("\n  deploy-pages:\n", 1)[1]
-
-    assert deploy.startswith("    needs: build\n")
-    assert "needs: [build, publish-data]" not in deploy
-    assert "pages: write" in deploy
-    assert "id-token: write" in deploy
+    deploy = _workflow()["jobs"]["deploy-pages"]
+    assert deploy["needs"] == "build"
+    assert deploy["permissions"] == {"pages": "write", "id-token": "write"}
 
 
 def test_http_timeout_is_short_enough_to_fail_fast():
@@ -174,12 +204,12 @@ def test_http_timeout_is_short_enough_to_fail_fast():
 
 
 def _schedule_crons(document):
-    return [entry["cron"] for entry in document[True]["schedule"]]
+    return [entry["cron"] for entry in document["on"]["schedule"]]
 
 
 def test_schedule_has_separate_weekday_and_saturday_crons():
     """평일 증분 / 토요일 전량을 서로 다른 cron으로 나눈다. 일요일은 어느 쪽에도 없어야 한다."""
-    document = yaml.safe_load(_source())
+    document = _workflow()
     crons = _schedule_crons(document)
     assert len(crons) == 2
     dow_fields = [cron.split()[-1] for cron in crons]
@@ -191,34 +221,27 @@ def test_schedule_has_separate_weekday_and_saturday_crons():
         assert "*" != field
 
 
-def _mfds_full_sweep_expression(source: str) -> str:
-    fetch_mfds = _step(source, "build", "Fetch MFDS permit data")
-    line = next(line for line in fetch_mfds.splitlines() if line.strip().startswith("MFDS_FULL_SWEEP:"))
-    return line.split("MFDS_FULL_SWEEP:", 1)[1].strip().removeprefix("${{").removesuffix("}}").strip()
+def _mfds_full_sweep_expression() -> str:
+    value = _step("build", "Fetch MFDS permit data")["env"]["MFDS_FULL_SWEEP"]
+    return value.removeprefix("${{").removesuffix("}}").strip()
 
 
 def test_full_sweep_only_on_saturday_schedule():
-    source = _source()
-    fetch_mfds = _step(source, "build", "Fetch MFDS permit data")
-    document = yaml.safe_load(source)
-    crons = _schedule_crons(document)
+    crons = _schedule_crons(_workflow())
     saturday_cron = next(cron for cron in crons if cron.split()[-1] == "6")
     weekday_cron = next(cron for cron in crons if cron.split()[-1] == "1-5")
-    assert saturday_cron in fetch_mfds
-    assert f"github.event.schedule == '{saturday_cron}'" in fetch_mfds
-    assert weekday_cron not in fetch_mfds.split("MFDS_FULL_SWEEP")[1].split("\n")[0]
-    assert "--full" in fetch_mfds
-    assert "inputs.full_sweep" in fetch_mfds
+    expression = _mfds_full_sweep_expression()
+    assert f"github.event.schedule == '{saturday_cron}'" in expression
+    assert weekday_cron not in expression
+    assert "inputs.full_sweep" in expression
+    assert "--full" in _step("build", "Fetch MFDS permit data")["run"]
 
 
 def test_saturday_cron_literal_in_expression_matches_actual_schedule():
     """cron 표현을 바꾸면 MFDS_FULL_SWEEP 식 안의 리터럴도 같이 바뀌지 않으면 토요일에도 전량이 안 돌아간다."""
-    source = _source()
-    document = yaml.safe_load(source)
-    crons = _schedule_crons(document)
+    crons = _schedule_crons(_workflow())
     saturday_cron = next(cron for cron in crons if cron.split()[-1] == "6")
-    expression = _mfds_full_sweep_expression(source)
-    assert f"github.event.schedule == '{saturday_cron}'" in expression
+    assert f"github.event.schedule == '{saturday_cron}'" in _mfds_full_sweep_expression()
 
 
 def test_boolean_full_sweep_input_is_not_compared_to_a_string_literal():
@@ -227,30 +250,22 @@ def test_boolean_full_sweep_input_is_not_compared_to_a_string_literal():
     ``inputs.full_sweep == 'true'``는 항상 false로 평가된다. 식은 불리언 입력을 문자열 리터럴과
     ``==``로 비교하지 않고 그대로 써야 한다.
     """
-    source = _source()
-    document = yaml.safe_load(source)
-    inputs = document[True]["workflow_dispatch"]["inputs"]
+    inputs = _workflow()["on"]["workflow_dispatch"]["inputs"]
     assert inputs["full_sweep"]["type"] == "boolean"
-    expression = _mfds_full_sweep_expression(source)
+    expression = _mfds_full_sweep_expression()
     assert "inputs.full_sweep" in expression
-    for banned in ("inputs.full_sweep == 'true'", 'inputs.full_sweep == "true"',
-                   "inputs.full_sweep=='true'", "'true' == inputs.full_sweep"):
-        assert banned not in expression, expression
-    # 식은 단순히 boolean 값을 그대로 써야 한다(또는 fromJSON 같은 타입 안전한 변환). 문자열 리터럴과의
-    # ==/!= 비교가 아니라면, 항상 참으로 평가되지 않는다는 것만 확인한다.
-    assert expression.count("==") == 1  # github.event.schedule 비교 하나뿐, full_sweep은 안 비교
-    assert expression.strip().endswith("inputs.full_sweep")
+    assert expression.count("==") == 1
+    assert expression.endswith("inputs.full_sweep")
 
 
 def test_push_trigger_stays_incremental():
     """push로 도는 실행에서는 github.event.schedule이 빈 값이고 inputs.full_sweep도 없어 증분 경로로 떨어져야 한다."""
-    fetch_mfds = _step(_source(), "build", "Fetch MFDS permit data")
-    assert "MFDS_FULL_SWEEP: ${{ github.event.schedule ==" in fetch_mfds
+    assert _mfds_full_sweep_expression().startswith("github.event.schedule ==")
 
 
 def test_workflow_dispatch_has_full_sweep_input():
-    document = yaml.safe_load(_source())
-    inputs = document[True]["workflow_dispatch"]["inputs"]
+    document = _workflow()
+    inputs = document["on"]["workflow_dispatch"]["inputs"]
     assert "full_sweep" in inputs
     assert inputs["full_sweep"]["type"] == "boolean"
     assert inputs["full_sweep"]["default"] is False
@@ -260,7 +275,7 @@ def test_workflow_dispatch_has_full_sweep_input():
 
 def test_full_and_changes_since_are_mutually_exclusive_in_branch():
     """--full과 --changes-since를 함께 붙이면 fetch_mfds.py의 argparse가 거부한다. 워크플로도 그 조합을 만들면 안 된다."""
-    fetch_mfds = _step(_source(), "build", "Fetch MFDS permit data")
+    fetch_mfds = _step("build", "Fetch MFDS permit data")["run"]
     assert 'if [ "$MFDS_FULL_SWEEP" = "true" ]; then' in fetch_mfds
     branch = fetch_mfds.split('if [ "$MFDS_FULL_SWEEP" = "true" ]; then', 1)[1].split("fi\n", 1)[0]
     full_branch = branch.split("elif", 1)[0]
@@ -270,12 +285,9 @@ def test_full_and_changes_since_are_mutually_exclusive_in_branch():
     assert "--changes-since" not in invocation_lines[0]
 
 
-def test_mfds_fetch_branches_execute_expected_argv(tmp_path):
+def test_mfds_fetch_branches_execute_expected_argv():
     """run 블록을 뽑아 bash로 실제 실행하고, 각 트리거 조합의 최종 argv를 검증한다."""
-    fetch_mfds = _step(_source(), "build", "Fetch MFDS permit data")
-    run_block = fetch_mfds.split("run: |\n", 1)[1]
-    run_lines = [line[10:] if line.startswith(" " * 10) else line for line in run_block.split("\n")]
-    run_script = "\n".join(run_lines).rstrip("\n")
+    run_script = _step("build", "Fetch MFDS permit data")["run"]
     script = run_script.replace("python fetch_mfds.py", "echo fetch_mfds.py")
 
     def run(full_sweep: str, changes_since: str = "") -> str:
@@ -309,12 +321,12 @@ def test_mfds_fetch_branches_execute_expected_argv(tmp_path):
 
 def test_timeout_budget_documented_for_full_sweep():
     """토요일 전량 실행(열거 ~8분 + 매칭 + 이력 백필)이 350분 예산 안에 들어온다는 근거가 있어야 한다."""
-    document = yaml.safe_load(_source())
+    document = _workflow()
     assert document["jobs"]["build"]["timeout-minutes"] == 350
 
 
 def test_mfds_snapshot_is_built_on_full_listings_and_published_to_a_fixed_release():
-    workflow = yaml.safe_load(_source())
+    workflow = _workflow()
     build = {step.get("name"): step for step in workflow["jobs"]["build"]["steps"]}
     publish = {step.get("name"): step for step in workflow["jobs"]["publish-data"]["steps"]}
     condition = build["Build MFDS SQLite"]["if"]
@@ -325,17 +337,17 @@ def test_mfds_snapshot_is_built_on_full_listings_and_published_to_a_fixed_releas
     assert order.index("Build MFDS SQLite") < order.index("Audit collected data for leaked secrets")
     assert order.index("Audit collected data for leaked secrets") < order.index("Compress MFDS SQLite")
     assert build["Compress MFDS SQLite"]["if"] == "steps.build_mfds_db.outcome == 'success'"
-    assert "data/mfds.db.gz" in next(step for step in workflow["jobs"]["build"]["steps"]
-                                     if step.get("uses", "").startswith("actions/upload-artifact"))["with"]["path"]
+    candidate = next(step["with"] for step in _steps("build")
+                     if step.get("uses", "").startswith("actions/upload-artifact@"))
+    assert "mv data/mfds.db.gz data/mfds.db.gz.sha256 " + candidate["path"] + "/" in build["Compress MFDS SQLite"]["run"]
     run = publish["Publish MFDS SQLite snapshot"]["run"]
     assert "--latest=false" in run and "gh release upload mfds-latest" in run and "--clobber" in run
 
 
 @pytest.mark.parametrize("artifact", ["data/cautions/cautions.jsonl", "data/mfds.db"])
 def test_secret_audit_rejects_decoded_mfds_key_across_chunks(tmp_path, artifact):
-    workflow = yaml.safe_load(_source())
-    audit = next(step for step in workflow["jobs"]["build"]["steps"]
-                 if step.get("name") == "Audit collected data for leaked secrets")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    audit = _step("build", AUDIT)
     path = tmp_path / artifact
     path.parent.mkdir(parents=True)
     encoded, decoded = "fake%2FMFDS%3D", "fake/MFDS="
@@ -346,3 +358,135 @@ def test_secret_audit_rejects_decoded_mfds_key_across_chunks(tmp_path, artifact)
     assert result.returncode == 1
     assert artifact in result.stdout
     assert all(value not in result.stdout + result.stderr for value in (encoded, decoded))
+
+
+@pytest.mark.parametrize("relative_path", [
+    "data/raw/notice/001_notice.pdf",
+    "data/raw/notice/999_unlisted.txt",
+    "data/normalized/nested/extra.txt",
+    "data/mfds/items/extra.txt",
+    "data/collection.json",
+    "data/criteria.db",
+    "public/nested/page.html",
+])
+def test_secret_audit_rejects_leaks_from_publication_paths(tmp_path, relative_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "data/mfds/items").mkdir(parents=True)
+    content = tmp_path / relative_path
+    content.parent.mkdir(parents=True, exist_ok=True)
+    marker = "fixture-value/for-audit"
+    content.write_text(marker, encoding="utf-8")
+    result = subprocess.run(
+        ["bash", "-e", "-c", _step("build", AUDIT)["run"]],
+        cwd=tmp_path, env={**os.environ, "LAW_OC": marker, "DATA_GO_KEY": ""},
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 1
+    assert relative_path in result.stdout
+    assert marker not in result.stdout + result.stderr
+    assert not (tmp_path / "candidate").exists()
+
+
+@pytest.mark.parametrize("leaked", [True, False])
+def test_secret_audit_checks_mfds_state_without_items(tmp_path, leaked):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    relative_path = Path("data/mfds/sync.json")
+    state = tmp_path / relative_path
+    state.parent.mkdir(parents=True)
+    marker = "fixture-value/for-audit"
+    state.write_text(json.dumps({"state": marker if leaked else "clean"}), encoding="utf-8")
+    (tmp_path / "data" / "criteria.db").touch()
+
+    result = subprocess.run(
+        ["bash", "-e", "-c", _step("build", AUDIT)["run"]],
+        cwd=tmp_path, env={**os.environ, "LAW_OC": marker, "DATA_GO_KEY": ""},
+        capture_output=True, text=True,
+    )
+    candidate = tmp_path / "candidate"
+    assert result.returncode == int(leaked)
+    if leaked:
+        assert str(relative_path) in result.stdout
+        assert marker not in result.stdout + result.stderr
+        assert not candidate.exists()
+    else:
+        assert (candidate / "canonical-paths").read_bytes() == b""
+        assert not (candidate / "canonical" / relative_path).exists()
+
+
+def test_secret_audit_and_publish_use_identical_canonical_paths(tmp_path):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path)
+
+    git("init", "-q")
+    (tmp_path / ".gitignore").write_text("data/raw/\n*.tmp\n", encoding="utf-8")
+    canonical = {
+        "data/raw/notice/001_[첨부] 안내.pdf",
+        "data/raw/notice/999_unlisted.txt",
+        "data/raw/notice/meta.json",
+        "data/normalized/nested/extra.txt",
+        "data/mfds/items/extra.txt",
+        "data/versions.json",
+        "data/collection.json",
+    }
+    other = {"data/criteria.db", "data/raw/notice/notes.txt", "data/normalized/ignored.tmp"}
+    for relative_path in canonical | other:
+        path = tmp_path / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(os.fsencode(relative_path))
+
+    env = {**os.environ, "LAW_OC": "", "DATA_GO_KEY": ""}
+    subprocess.run(["bash", "-e", "-c", _step("build", AUDIT)["run"]], cwd=tmp_path, env=env, check=True)
+    candidate = tmp_path / "candidate"
+    manifest = set(os.fsdecode((candidate / "canonical-paths").read_bytes()).rstrip("\0").split("\0"))
+    assert manifest == canonical
+    assert (candidate / "criteria.db").read_bytes() == b"data/criteria.db"
+    assert {str(path.relative_to(candidate / "canonical"))
+            for path in (candidate / "canonical").rglob("*") if path.is_file()} == canonical
+
+    for relative_path in canonical:
+        (tmp_path / relative_path).unlink()
+    script = _step("publish-data", "Promote canonical data and commit")["run"]
+    subprocess.run(["bash", "-e", "-c", script.split("if git diff --cached --quiet", 1)[0]], cwd=tmp_path, check=True)
+    staged = set(os.fsdecode(git("diff", "--cached", "--name-only", "-z")).rstrip("\0").split("\0"))
+    assert staged == manifest
+    for relative_path in staged:
+        assert git("show", f":{relative_path}") == os.fsencode(relative_path)
+
+
+def test_secret_audit_opens_each_file_once_for_all_key_forms(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q"], check=True)
+    monkeypatch.setenv("LAW_OC", "fixture credential/first")
+    monkeypatch.setenv("DATA_GO_KEY", "fixture%2Fsecond")
+    paths = [Path("data/raw/notice/meta.json"), Path("data/criteria.db"), Path("public/index.html")]
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"benign fixture")
+    opened = []
+    original = Path.open
+
+    def count_open(self, *args, **kwargs):
+        if self in paths:
+            opened.append(self)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", count_open)
+    script = _step("build", AUDIT)["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    exec(compile(script, str(WORKFLOW), "exec"), {})
+    assert sorted(opened) == sorted(paths)
+
+
+def test_secret_audit_does_not_print_a_leaked_filename(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    marker = "fixture-value-in-filename"
+    attachment = tmp_path / "data" / "raw" / "notice" / f"001_{marker}.pdf"
+    attachment.parent.mkdir(parents=True)
+    attachment.touch()
+    result = subprocess.run(
+        ["bash", "-e", "-c", _step("build", AUDIT)["run"]],
+        cwd=tmp_path, env={**os.environ, "LAW_OC": marker, "DATA_GO_KEY": ""},
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 1
+    assert marker not in result.stdout + result.stderr
+    assert not (tmp_path / "candidate").exists()

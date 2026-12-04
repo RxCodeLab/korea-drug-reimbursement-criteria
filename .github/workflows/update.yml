@@ -46,9 +46,10 @@ jobs:
       law_fetch: ${{ steps.fetch_law.outcome }}
       mfds_fetch: ${{ steps.fetch_mfds.outcome }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Install rhwp
         shell: bash
         run: |
@@ -64,7 +65,7 @@ jobs:
           rhwp --version
           rhwp capabilities > "$RUNNER_TEMP/rhwp-capabilities.json"
           python -c "import json; json.load(open('$RUNNER_TEMP/rhwp-capabilities.json'))"
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
           cache: pip
@@ -140,9 +141,6 @@ jobs:
           PY
       - name: Build static search
         run: python build_site.py
-      # 게시 직전 최후 검사. 수집 성공/실패와 무관하게 실행되고, 비밀값이 저장·게시 자료(원본 메타, 정규화, MFDS,
-      # 공개 DB, Pages 산출물) 어디에든 남았으면 job을 실패시켜 artifact 업로드·커밋·배포를 막는다.
-      # continue-on-error 안에 두면 감지해도 게시가 진행된다.
       - name: Audit collected data for leaked secrets
         env:
           LAW_OC: ${{ secrets.LAW_OC }}
@@ -150,6 +148,8 @@ jobs:
         run: |
           python - <<'PY'
           import os
+          import shutil
+          import subprocess
           import sys
           import urllib.parse
           from pathlib import Path
@@ -159,14 +159,35 @@ jobs:
               secrets.append(urllib.parse.unquote(key))
           forms = {form for value in secrets for form in (value, urllib.parse.quote(value, safe=""), urllib.parse.quote_plus(value))}
           encoded = [form.encode("utf-8") for form in forms]
-          paths = [Path("data/versions.json"), Path("data/collection.json"), *Path("data/raw").glob("*/meta.json"),
-                   *Path("data/normalized").glob("*.json"), *Path("data/mfds").glob("*.json"),
-                   *Path("data/mfds/items").glob("*.json"), Path("data/criteria.db"), Path("data/mfds.db"),
-                   Path("data/cautions/cautions.jsonl"),
-                   *(path for path in Path("public").rglob("*") if path.is_file())]
+          audit_roots = [Path("data/criteria.db"), Path("data/mfds.db"), Path("data/cautions/cautions.jsonl")]
+          audit_roots.extend(Path("data/mfds").glob("*.json"))
+          git_roots = ["data/normalized"]
+          if Path("data/mfds/items").is_dir():
+              git_roots.append("data/mfds")
+          git_paths = subprocess.check_output(
+              ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *git_roots]
+          )
+          raw = Path("data/raw")
+          raw_paths = [*raw.glob("*/meta.json"), *raw.glob("*/[0-9][0-9][0-9]_*")]
+          tracked = {Path(os.fsdecode(name)) for name in git_paths.split(b"\0") if name}
+          tracked.update((Path("data/versions.json"), Path("data/collection.json")))
+          for path in raw_paths:
+              if path.is_dir() and not path.is_symlink():
+                  tracked.update(path.rglob("*"))
+              else:
+                  tracked.add(path)
+          canonical = sorted(
+              path for path in tracked
+              if not any(part.startswith(".") for part in path.parts) and (path.is_file() or path.is_symlink())
+          )
+          paths = sorted(set(canonical) | {path for path in audit_roots if path.is_file()}
+                         | {path for path in Path("public").rglob("*") if path.is_file()})
+          overlap = max(map(len, encoded), default=0)
+
           def contains_secret(path):
-              overlap = max(map(len, encoded), default=0)
-              if not overlap or not path.is_file():
+              if any(form in os.fsencode(path) for form in encoded):
+                  return True
+              if not overlap:
                   return False
               tail = b""
               with path.open("rb") as source:
@@ -176,10 +197,24 @@ jobs:
                           return True
                       tail = window[-overlap:]
               return False
+          if any(path.is_symlink() for path in canonical):
+              sys.exit("::error::게시 대상에는 심볼릭 링크를 사용할 수 없습니다.")
           leaked = [path for path in paths if contains_secret(path)]
           if leaked:
-              print("::error::비밀값이 저장 자료에 남았습니다: " + ", ".join(map(str, leaked[:10])))
+              print(f"::error::비밀값이 저장 자료에 남았습니다 ({len(leaked)}개 파일).")
+              for path in leaked[:10]:
+                  if not any(form in os.fsencode(path) for form in encoded):
+                      print(repr(str(path)))
               sys.exit(1)
+
+          candidate = Path("candidate")
+          candidate.mkdir()
+          for path in canonical:
+              target = candidate / "canonical" / path
+              target.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(path, target)
+          (candidate / "canonical-paths").write_bytes(b"".join(os.fsencode(path) + b"\0" for path in canonical))
+          shutil.copyfile("data/criteria.db", candidate / "criteria.db")
           print(f"비밀값 누출 없음 ({len(paths)}개 파일 검사)")
           PY
       - name: Compress MFDS SQLite
@@ -187,21 +222,14 @@ jobs:
         run: |
           gzip -6 data/mfds.db
           (cd data && sha256sum mfds.db.gz > mfds.db.gz.sha256)
-      - uses: actions/upload-artifact@v7
+          mv data/mfds.db.gz data/mfds.db.gz.sha256 candidate/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: publication-candidate
-          path: |
-            data/raw
-            data/normalized
-            data/versions.json
-            data/criteria.db
-            data/mfds
-            data/collection.json
-            data/mfds.db.gz
-            data/mfds.db.gz.sha256
+          path: candidate
           retention-days: 1
           if-no-files-found: error
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
           path: public
 
@@ -214,10 +242,10 @@ jobs:
       changed: ${{ steps.commit.outputs.changed }}
       tag: ${{ steps.commit.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: publication-candidate
           path: candidate
@@ -225,16 +253,8 @@ jobs:
         id: commit
         shell: bash
         run: |
-          mkdir -p data/raw data/normalized data/mfds
-          cp -a candidate/raw/. data/raw/
-          cp -a candidate/normalized/. data/normalized/
-          if [ -d candidate/mfds ]; then cp -a candidate/mfds/. data/mfds/; fi
-          cp candidate/versions.json data/versions.json
-          if [ -f candidate/collection.json ]; then cp candidate/collection.json data/collection.json; fi
-          git add data/normalized
-          if [ -d data/mfds/items ]; then git add data/mfds; fi
-          git add -f data/versions.json data/raw/*/meta.json data/raw/*/[0-9][0-9][0-9]_*
-          if [ -f data/collection.json ]; then git add -f data/collection.json; fi
+          cp -a candidate/canonical/. .
+          git --literal-pathspecs add -f --pathspec-from-file=candidate/canonical-paths --pathspec-file-nul
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -311,4 +331,4 @@ jobs:
     steps:
       - name: Deploy verified static search
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
