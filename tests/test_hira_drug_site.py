@@ -185,7 +185,10 @@ def test_mohw_copy_distinguishes_quantities(hira_input, original, changed):
     ("용량 1,\t5mg", "용량 1,5mg"),
     ("기준값 1.\n5회", "기준값 1.5회"),
     ("기준값 1.\t5회", "기준값 1.5회"),
+    ("기준값 1 .5회", "기준값 1.5회"),
     ("횟수 1 5회", "횟수 15회"),
+    ("1.5", "1 5"),
+    ("12", "1 2"),
     ("≧0.3", "≦0.3"),
     ("≦0.3", "≧0.3"),
     ("≥0.3", ">=0.3"),
@@ -194,6 +197,7 @@ def test_mohw_copy_distinguishes_quantities(hira_input, original, changed):
     ("용량 5mg", "용량 5MG"),
     ("용량 5mg", "용량 5mg."),
     ("용량 5mg", "용량 5mg 및 추가 기준"),
+    ("1.투여 기준", "1. 투여 기준\n2. 경과규정"),
 ])
 def test_same_notice_mohw_copy_allows_only_whitespace_differences(hira_input, hira_text, mohw_text):
     data, popup, row, save = hira_input
@@ -211,6 +215,27 @@ def test_same_notice_mohw_copy_allows_only_whitespace_differences(hira_input, hi
     entry["body"] = "\r\n " + "\t\u00a0".join(hira_text.split()) + " \n"
     assert select_baselines(documents, data) == ([], [(row, f"동일 보건복지부 고시 {row['notice_no']}")])
     assert hira_drug_site.mohw_copy_evidence(version, entry) == matching
+
+
+@pytest.mark.parametrize("hira_text,mohw_text", [
+    ("투 여", "투여"),
+    ("투여 소견서", "투여소견서"),
+    ("2.중간", "2. 중간"),
+    ("(2)비정신자극제", "(2) 비정신자극제"),
+    ("가.눈물대치제", "가. 눈물대치제"),
+])
+def test_same_notice_mohw_copy_ignores_spacing_outside_numeric_boundaries(hira_input, hira_text, mohw_text):
+    data, popup, row, save = hira_input
+    shutil.rmtree(popup.parent)
+    row["text"] = hira_text
+    save(excluded=[])
+    version = {"발령번호": row["notice_no"], "시행일자": row["effective"]}
+    entry = {"class_no": row["class_no"], "block_identity": row["item_id"], "body": mohw_text}
+    documents = [{"version": version, "entries": [entry]}]
+    assert select_baselines(documents, data) == ([], [(row, f"동일 보건복지부 고시 {row['notice_no']}")])
+    assert hira_drug_site.mohw_copy_evidence(version, entry) == hira_drug_site.mohw_copy_evidence(
+        version, {**entry, "body": hira_text}
+    )
 
 
 @pytest.mark.parametrize("body,complete", [

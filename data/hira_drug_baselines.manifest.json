@@ -1,7 +1,7 @@
 {
  "schema_version": 2,
  "as_of": "20261203",
- "record_count": 187,
+ "record_count": 183,
  "candidate_ids": [
   "20020308/0016/2",
   "20020308/0017/2",
@@ -391,12 +391,8 @@
   "20210201/0015/5",
   "20210601/0002/6",
   "20220701/0004/3",
-  "20220701/0005/3",
   "20220801/0001/3",
-  "20240301/0005/1",
-  "20240401/0011/1",
-  "20250901/0004/2",
-  "20260701/0003/1"
+  "20240401/0011/1"
  ],
  "excluded": [
   {
@@ -483,7 +479,7 @@
     "item_id": "[245]스테로이드주사제",
     "notice_no": "2019-313",
     "effective": "20200101",
-    "body_sha256": "dc0305b55ba4c9d4e0c917c4eb8637e793ea12ba014daa03646fbc50b1502632"
+    "body_sha256": "e7f50da6072e519c6c9b75309c1d46148e47675804889bf94bc8aca91d134273"
    },
    "reason": "동일 보건복지부 고시 2019-313"
   },
@@ -496,7 +492,7 @@
     "item_id": "[일반원칙]경구용서방형제제(정제,캡슐제,과립제)분할처방.투여",
     "notice_no": "2020-69",
     "effective": "20200401",
-    "body_sha256": "e8f031a22f60ce0973b601a5bc52e70ccc5741c31ee5d27ba8cdf9bf1c5db1a9"
+    "body_sha256": "b11e4f09c971133004546d538eb91dd4dace5801bf45b8bae415adacb7319851"
    },
    "reason": "동일 보건복지부 고시 2020-69"
   },
@@ -509,7 +505,7 @@
     "item_id": "[421]hyoscinebutylbromide주사제",
     "notice_no": "2020-69",
     "effective": "20200401",
-    "body_sha256": "7cc833f930b348315c01d60042fe159aafafdd98e36044592f0d8033c9a4e656"
+    "body_sha256": "b00fd15740e6cd140765e59fcd6e5c2af1be3ec9a1f972afa24a7c2dc3f71f7a"
    },
    "reason": "동일 보건복지부 고시 2020-69"
   },
@@ -522,7 +518,7 @@
     "item_id": "[119]cholinealfoscerate경구ᆞ시럽ᆞ주사제",
     "notice_no": "2020-183",
     "effective": "20200901",
-    "body_sha256": "5334a9cced6cd1be7ac2fe0483410feb3cc5732a8637aeb2e2bc6498930450f7"
+    "body_sha256": "b31d4c19c32dedb0afe6978fca65383d623aa73f83c42c6a279f790a8f943599"
    },
    "reason": "동일 보건복지부 고시 2020-183"
   },
@@ -534,6 +530,19 @@
    "reason": "전문 미확인"
   },
   {
+   "popup_id": "20220701/0005/3",
+   "item_id": "[245]budesonide(micronized)2.3mg제제",
+   "notice_no": "2022-160",
+   "reason_code": "mohw_copy",
+   "mohw_copy": {
+    "item_id": "[245]budesonide(micronized)",
+    "notice_no": "2022-160",
+    "effective": "20220701",
+    "body_sha256": "ad7208cde5f175fcf636280b31d4cfd6eaf43610d86b2b9ca481a1bee46ae2eb"
+   },
+   "reason": "동일 보건복지부 고시 2022-160"
+  },
+  {
    "popup_id": "20240101/0001/8",
    "item_id": "[114]loxoprofensodium60mg경구제",
    "notice_no": "2023-296",
@@ -542,7 +551,7 @@
     "item_id": "[114]loxoprofensodiumhydrate60mg경구제",
     "notice_no": "2023-296",
     "effective": "20240101",
-    "body_sha256": "764b9c2e8cddf8605f22031ad629b9b45d2b8bbdeffb019ad93ff222f22396c1"
+    "body_sha256": "506b315bea996b11e01da048d8f2fe8991844f71880d57ae266a2b90fc462990"
    },
    "reason": "동일 보건복지부 고시 2023-296"
   },
@@ -555,7 +564,7 @@
     "item_id": "[131]voretigeneneparvovec주사제",
     "notice_no": "2024-20",
     "effective": "20240201",
-    "body_sha256": "11495d2101aa40aad62033ea98cfd646775dbe8a13692f6e25afdcbf5c47d9b9"
+    "body_sha256": "156dd2ce26322b8ec2c3c1e564fc6b2ed070aea2af5b0015adf0676a4b0954f9"
    },
    "reason": "동일 보건복지부 고시 2024-20"
   },
@@ -568,7 +577,7 @@
     "item_id": "[219]finerenone경구제",
     "notice_no": "2024-20",
     "effective": "20240201",
-    "body_sha256": "d5380bbf8ced0384dba5bf26204af387194f245849d40f36994e280bb2356424"
+    "body_sha256": "81a253bd292d552883e0c39ab7cbebd0769c9ced40651a6063a200b505307e52"
    },
    "reason": "동일 보건복지부 고시 2024-20"
   },
@@ -581,7 +590,7 @@
     "item_id": "[339]susoctocogalfa주사제",
     "notice_no": "2024-20",
     "effective": "20240201",
-    "body_sha256": "22bd12b5e74cfa4ce84579784f18a325decf3d902920cbb79b03aeaa9990325e"
+    "body_sha256": "f75d23702d3cfabf4e2e7276904d645e599557cb8825ea5374d848c25db06db4"
    },
    "reason": "동일 보건복지부 고시 2024-20"
   },
@@ -594,10 +603,49 @@
     "item_id": "[618]ceftazidime+avibactam주사제",
     "notice_no": "2024-20",
     "effective": "20240201",
-    "body_sha256": "ef73b672fa2403a83c3c292c332a954fad88ad61d2c931b8ae61c7850af8492d"
+    "body_sha256": "6cd8cb5d6c0e4a8109a3f39c56705859383ed511e959907eeca217d06bbfea41"
    },
    "reason": "동일 보건복지부 고시 2024-20"
+  },
+  {
+   "popup_id": "20240301/0005/1",
+   "item_id": "[미상]vilanteroltrifenatate+fluticasonefuroate+umeclidinium흡입제",
+   "notice_no": "2024-37",
+   "reason_code": "mohw_copy",
+   "mohw_copy": {
+    "item_id": "[229]vilanteroltrifenatate+fluticasonefuroate+umeclidinium흡입제",
+    "notice_no": "2024-37",
+    "effective": "20240301",
+    "body_sha256": "c59d93f9c133679fefe871690347bf8f7662697fcb6a09812ac3ea0c179cdcde"
+   },
+   "reason": "동일 보건복지부 고시 2024-37"
+  },
+  {
+   "popup_id": "20250901/0004/2",
+   "item_id": "[미상]clonidinehydrochloride경구제",
+   "notice_no": "2025-143",
+   "reason_code": "mohw_copy",
+   "mohw_copy": {
+    "item_id": "[119]clonidinehcl경구제",
+    "notice_no": "2025-143",
+    "effective": "20250901",
+    "body_sha256": "b7d838c22144cc01babb58150a58dd87e11acb4025d88b0e560f1d4010af3456"
+   },
+   "reason": "동일 보건복지부 고시 2025-143"
+  },
+  {
+   "popup_id": "20260701/0003/1",
+   "item_id": "[일반원칙]일회용인공누액제sodiumhyaluronate",
+   "notice_no": "2026-133",
+   "reason_code": "mohw_copy",
+   "mohw_copy": {
+    "item_id": "[일반원칙]일회용인공누액제",
+    "notice_no": "2026-133",
+    "effective": "20260701",
+    "body_sha256": "995faf34321975efa198786002eda53587d4d6d6e678175358073f8b58d9cbc3"
+   },
+   "reason": "동일 보건복지부 고시 2026-133"
   }
  ],
- "records_sha256": "bc865de8ccec5f81a400a1547b639f41219b4a647d051e6bb6a0e0c0e5342e5c"
+ "records_sha256": "8bab15a9f3c7d632c39d5de0f58965d66404e25669faed7727a8b8b40830a2cc"
 }
