@@ -10,6 +10,7 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path
 from typing import Iterable
+from urllib.parse import urlsplit
 
 from common import DATA, DB_PATH, RAW, has_credential_query
 from documents import normalize_punctuation, table_grid
@@ -27,6 +28,10 @@ RE_ITEM_HEADER_LINE = re.compile(r"^\[(\d{3}|일반원칙)\]$")
 # Same marker as ingest.RE_ANNEX_START: a new annex, which must never be inside a criterion body.
 RE_ANNEX_START = re.compile(r"^\[별지\s*\d*\]$")
 REQUIRED_ROLES = {"annex", "notice"}
+LINK_HOSTS = {
+    "source_url": {"law.go.kr", "www.law.go.kr"},
+    "hira_url": {"hira.or.kr", "www.hira.or.kr"},
+}
 
 
 def digest(path: Path) -> tuple[int, str]:
@@ -37,6 +42,26 @@ def digest(path: Path) -> tuple[int, str]:
             size += len(block)
             h.update(block)
     return size, h.hexdigest()
+
+
+def _validate_normalized_links(value: object) -> None:
+    if isinstance(value, list):
+        for child in value:
+            _validate_normalized_links(child)
+    if isinstance(value, dict):
+        for field, child in value.items():
+            if field not in LINK_HOSTS:
+                _validate_normalized_links(child)
+                continue
+            if not isinstance(child, str) or re.search(r"[\\\s\x00-\x1f\x7f]", child):
+                raise ValueError(f"정규화 문서의 {field} 링크가 올바르지 않습니다")
+            try:
+                link = urlsplit(child)
+            except ValueError:
+                raise ValueError(f"정규화 문서의 {field} 링크가 올바르지 않습니다") from None
+            if (link.scheme != "https" or link.netloc.lower() not in LINK_HOSTS[field]
+                    or has_credential_query(child)):
+                raise ValueError(f"정규화 문서의 {field} 링크가 허용된 HTTPS 주소가 아닙니다")
 
 
 def _balanced_title(title: str) -> bool:
@@ -264,6 +289,7 @@ def validate() -> list[str]:
                 raise ValueError("원본이 없거나 내용이 온전하지 않은 정규화 문서입니다")
             if document["version"] != metas[sequence]["version"]:
                 raise ValueError("정규화 문서의 고시 정보가 원본 매니페스트와 다릅니다")
+            _validate_normalized_links(document)
             source = {a["ordinal"]: a["sha256"] for a in metas[sequence]["attachments"]}
             parsed = {a["ordinal"]: a for a in document["attachments"]}
             if set(source) != set(parsed):
@@ -310,13 +336,13 @@ def validate_database(normalized: dict[str, dict]) -> list[str]:
         return [f"데이터베이스가 없습니다: {DB_PATH}"]
     expected_entries = sum(len(document["entries"]) for document in normalized.values())
     expected_keys = {
-        (sequence, entry["attachment_ordinal"], entry["block_identity"])
+        (sequence, entry["attachment_ordinal"], entry["block_identity"], entry["action"])
         for sequence, document in normalized.items()
         for entry in document["entries"]
     }
     errors: list[str] = []
     if len(expected_keys) != expected_entries:
-        errors.append("정규화 항목 식별자(일련번호, 첨부 순번, block_identity)가 중복됩니다")
+        errors.append("정규화 항목 식별자(일련번호, 첨부 순번, block_identity, 조치)가 중복됩니다")
     # FTS5 integrity-check is an INSERT and needs a writable connection; check a temporary copy, never the original.
     try:
         with tempfile.TemporaryDirectory(prefix="verify-db-") as scratch:
@@ -329,7 +355,7 @@ def validate_database(normalized: dict[str, dict]) -> list[str]:
 
 
 def _check_database_copy(
-    path: Path, normalized: dict[str, dict], expected_entries: int, expected_keys: set[tuple[str, int, str]],
+    path: Path, normalized: dict[str, dict], expected_entries: int, expected_keys: set[tuple[str, int, str, str]],
 ) -> list[str]:
     errors: list[str] = []
     con = sqlite3.connect(path)
@@ -344,7 +370,7 @@ def _check_database_copy(
         if versions != len(normalized):
             errors.append(f"SQLite 버전 수 {versions}개가 정규화 문서 수 {len(normalized)}개와 다릅니다")
         stored_keys = set(con.execute(
-            "SELECT v.일련번호, a.ordinal, e.block_identity FROM entries e "
+            "SELECT v.일련번호, a.ordinal, e.block_identity, e.action FROM entries e "
             "JOIN versions v ON v.ver_id = e.ver_id JOIN attachments a ON a.attachment_id = e.attachment_id"
         ).fetchall())
         if len(stored_keys) != expected_entries or stored_keys != expected_keys:
@@ -360,8 +386,9 @@ def _check_database_copy(
             for entry in document["entries"][:1]:
                 matched = con.execute(
                     "SELECT count(*) FROM fts f JOIN entries e ON e.id = f.rowid JOIN versions v ON v.ver_id = e.ver_id "
-                    "WHERE v.일련번호 = ? AND e.block_identity = ? AND fts MATCH ?",
-                    (sequence, entry["block_identity"], _fts_phrase(entry["title"])),
+                    "JOIN attachments a ON a.attachment_id = e.attachment_id "
+                    "WHERE v.일련번호 = ? AND a.ordinal = ? AND e.block_identity = ? AND e.action = ? AND fts MATCH ?",
+                    (sequence, entry["attachment_ordinal"], entry["block_identity"], entry["action"], _fts_phrase(entry["title"])),
                 ).fetchone()[0]
                 if matched != 1:
                     errors.append(f"FTS 색인이 항목 제목을 찾지 못합니다: {sequence} {entry['title'][:40]}")

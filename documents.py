@@ -13,7 +13,7 @@ from zipfile import BadZipFile, ZipFile
 # 환경 문제(pypdf 미설치)는 문서 오류로 위장되지 않고 import 시점에 그대로 터져야 한다.
 from pypdf import PdfReader
 
-PARSER_VERSION = "documents-22-positioned-tables-rhwp-0.8.4"
+PARSER_VERSION = "documents-23-notice-boundaries-rhwp-0.8.4"
 _MAX_RHWP_OUTPUT = 128 * 1024 * 1024
 _MAX_STDERR = 8 * 1024
 _HEADER = re.compile(r"^\[(?:\d{3}|일반원칙)\](?:\s+\S.*)?$")
@@ -571,7 +571,7 @@ def extract_rhwp(path: Path, *, annex: bool = True) -> str:
 def extract_pdf(path: Path) -> str:
     try:
         reader = PdfReader(str(path))
-        return "\n".join(page.extract_text() or "" for page in reader.pages).strip()
+        return ExtractedText("\n".join(page.extract_text() or "" for page in reader.pages).strip(), [])
     except Exception as exc:
         raise ExtractionError(f"PDF 텍스트 추출 실패: {path.name}: {exc}") from exc
 

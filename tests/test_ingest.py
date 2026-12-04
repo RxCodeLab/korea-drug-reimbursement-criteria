@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -41,9 +42,9 @@ def _table(*rows: list[tuple[bool, str]]) -> dict[str, object]:
 
 def test_select_renditions_prefers_hwpx_per_role_and_stem() -> None:
     attachments = [
-        {"ordinal": 3, "original_name": "별지 1.PDF", "format": "pdf", "role": "annex"},
-        {"ordinal": 2, "original_name": "별지-1.hwpx", "format": "hwpx", "role": "annex"},
-        {"ordinal": 1, "original_name": "별지 1.pdf", "format": "pdf", "role": "notice"},
+        {"ordinal": 3, "original_name": "별지 1.PDF", "format": "pdf", "role": "annex", "sha256": "a" * 64},
+        {"ordinal": 2, "original_name": "별지-1.hwpx", "format": "hwpx", "role": "annex", "sha256": "b" * 64},
+        {"ordinal": 1, "original_name": "별지 1.pdf", "format": "pdf", "role": "notice", "sha256": "c" * 64},
     ]
     assert [item["ordinal"] for item in ingest.select_renditions(attachments)] == [2, 1]
 
@@ -516,7 +517,7 @@ def test_split_blocks_normalizes_fullwidth_punctuation_before_matching() -> None
         "［142］",
         "Sirolimus시럽제",
         "（품명∶라파뮨",
-        "시럽）",
+        " 시럽）",
         "약값 전액을 환자가 부담토록 함.",
         "［222］",
         "Budesonide 흡입제",
@@ -871,10 +872,10 @@ def test_split_blocks_restores_title_across_table_page_break(
 def test_split_blocks_keeps_all_artificial_tear_products_in_title(header: str) -> None:
     text = (
         f"{header}\n일회용 인공누액제\n\nSodium hyaluronate\n(품명: 알론점안액 등),\n\n"
-        "Carboxymethylcellulose\n(품명: 리프레쉬플러스\n점안액0.5% 등),\n\n"
+        "Carboxymethylcellulose\n(품명: 리프레쉬플러스 \n점안액0.5% 등),\n\n"
         "Polysorbate 80\n(품명: 아이듀점안액 등),\n\n"
         "Polyethyleneglycol 400+Propyleneglycol (품명: 시스폴점안액),\n\n"
-        "Diquafosol\n(품명: 디쿠아스-에스\n점안액 3% 등),\n\n"
+        "Diquafosol\n(품명: 디쿠아스-에스 \n점안액 3% 등),\n\n"
         "Rebamipide\n(품명: 레바아이점안액 등),\n\n"
         "Cyclosporine0.05%\n(품명: 레스타시스점안액 등),\n\n"
         "Cyclosporine0.1%\n(품명: 아이커비스점안액)\n"
@@ -885,3 +886,186 @@ def test_split_blocks_keeps_all_artificial_tear_products_in_title(header: str) -
     products, _, _ = title.partition("\n1. ")
     assert entry["title"] == "일회용 인공누액제 " + " ".join(products.split())
     assert entry["body"] == "1. 각 약제의 “세부사항” 범위 내에서 요양급여 함을 원칙으로 함."
+
+
+def test_split_annex_keeps_distinct_inline_titles_in_the_same_class() -> None:
+    text = "[142] 면역억제제\n[142] A 주사제 (품명: 예시주)\n1. 첫째 기준\n[142] B 주사제\n1. 둘째 기준"
+
+    assert [(entry["title"], entry["body"], entry["class_header"]) for entry in ingest.split_blocks(text)] == [
+        ("A 주사제 (품명: 예시주)", "1. 첫째 기준", "[142] 면역억제제"),
+        ("B 주사제", "1. 둘째 기준", "[142] 면역억제제"),
+    ]
+
+
+def test_parse_version_keeps_same_base_title_under_different_actions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    text = "[변경]\n[142]\nA 주사제\n(품명: 예시주 1밀리그램)\n1. 변경 기준\n[삭제]\n[142]\nA 주사제\n(품명: 예시주 2밀리그램)\n1. 삭제 기준"
+    source = tmp_path / "annex.hwpx"
+    source.write_bytes(b"fixture")
+    meta = {
+        "version": {"행정규칙일련번호": "1"},
+        "attachments": [{
+            "ordinal": 1, "role": "annex", "format": "hwpx", "stored_name": source.name,
+            "original_name": source.name, "size": source.stat().st_size,
+            "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+        }],
+    }
+    monkeypatch.setattr(ingest, "NORMALIZED", tmp_path / "normalized")
+    monkeypatch.setattr(ingest, "extract_document", lambda *_args, **_kwargs: text)
+
+    entries = ingest._parse_version(tmp_path, meta)["entries"]
+    assert [(entry["title"], entry["action"], entry["body"]) for entry in entries] == [
+        ("A 주사제 (품명: 예시주 1밀리그램)", "변경", "1. 변경 기준"),
+        ("A 주사제 (품명: 예시주 2밀리그램)", "삭제", "1. 삭제 기준"),
+    ]
+    assert {entry["block_identity"] for entry in entries} == {"[142]a주사제"}
+
+
+def test_split_annex_keeps_action_mention_in_body() -> None:
+    note = "※ 종전 [삭제] 표시는 참고 사항이다."
+    text = f"[변경]\n[142] A (품명: 예시주)\n1. 첫째 기준\n{note}\n[143] B (품명: 다른주)\n1. 둘째 기준"
+
+    first, second = ingest.split_blocks(text)
+    assert first["body"] == f"1. 첫째 기준\n{note}"
+    assert second["action"] == "변경"
+
+
+def test_split_annex_stops_title_at_next_action_heading() -> None:
+    text = "[삭제]\n[142]\nA 주사제\n[변경]\n[143] B (품명: 다른주)\n1. 둘째 기준"
+
+    assert [(entry["title"], entry["action"], entry["body"]) for entry in ingest.split_blocks(text)] == [
+        ("A 주사제", "삭제", ""),
+        ("B (품명: 다른주)", "변경", "1. 둘째 기준"),
+    ]
+
+
+@pytest.mark.parametrize(("wrapped", "expected"), [
+    ("심퍼니프리필드시\n린지주", "심퍼니프리필드시린지주"),
+    ("트렘피어프리 \n필드시린지주", "트렘피어프리 필드시린지주"),
+    ("라파뮨\n 시럽", "라파뮨 시럽"),
+    ("에피디올렉스 내복액", "에피디올렉스 내복액"),
+])
+def test_split_annex_preserves_source_spacing_in_wrapped_product_name(wrapped: str, expected: str) -> None:
+    (entry,) = ingest.split_blocks(f"[142]\nA 주사제\n(품명: {wrapped})\n1. 기준")
+    assert entry["title"] == f"A 주사제 (품명: {expected})"
+
+
+def test_select_renditions_keeps_different_hashes_with_similar_names() -> None:
+    attachments = [
+        {"ordinal": ordinal, "original_name": name, "format": "hwpx", "role": "annex", "sha256": digest}
+        for ordinal, name, digest in [
+            (1, "별지-1.hwpx", "a" * 64),
+            (2, "별지 1.hwpx", "b" * 64),
+            (3, "별지_1.hwpx", "a" * 64),
+        ]
+    ]
+
+    assert [item["ordinal"] for item in ingest.select_renditions(attachments)] == [1, 2]
+
+
+@pytest.fixture
+def notice_with_supplement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, dict]:
+    attachments = []
+    for ordinal, role in [(1, "notice"), (2, "qa")]:
+        path = tmp_path / f"{role}.hwpx"
+        content = role.encode()
+        path.write_bytes(content)
+        attachments.append({
+            "ordinal": ordinal, "role": role, "format": "hwpx", "original_name": path.name,
+            "stored_name": path.name, "source_url": f"https://law.go.kr/file/{ordinal}",
+            "size": len(content), "sha256": hashlib.sha256(content).hexdigest(), "status": "complete",
+        })
+    meta = {"version": {"행정규칙일련번호": "1"}, "attachments": attachments}
+    monkeypatch.setattr(ingest, "NORMALIZED", tmp_path / "normalized")
+    return tmp_path, meta
+
+
+def test_parse_version_retries_failed_supplement(notice_with_supplement, monkeypatch: pytest.MonkeyPatch) -> None:
+    raw, meta = notice_with_supplement
+    calls = []
+
+    def extract(path, _format, **_kwargs):
+        calls.append(path.name)
+        if path.name == "qa.hwpx" and calls.count(path.name) == 1:
+            raise documents.ExtractionError("일시적 추출 실패")
+        return path.stem
+
+    monkeypatch.setattr(ingest, "extract_document", extract)
+    first = ingest._parse_version(raw, meta)
+    assert first["attachments"][1]["parser_status"] == "failed"
+    assert [entry["action"] for entry in first["entries"]] == ["notice"]
+
+    second = ingest._parse_version(raw, meta)
+    assert second["attachments"][1]["parser_status"] == "complete"
+    assert [entry["action"] for entry in second["entries"]] == ["notice", "qa"]
+    assert ingest._parse_version(raw, meta) == second
+    assert calls.count("qa.hwpx") == 2
+
+
+def test_parse_version_requires_parser_version_bump_for_changed_output(
+    notice_with_supplement, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw, meta = notice_with_supplement
+    monkeypatch.setattr(ingest, "extract_document", lambda *_args, **_kwargs: "이전")
+    first = ingest._parse_version(raw, meta)
+    monkeypatch.setattr(ingest, "extract_document", lambda *_args, **_kwargs: "갱신")
+
+    assert ingest._parse_version(raw, meta) == first
+    assert first["parser_version"] != "documents-22-positioned-tables-rhwp-0.8.4"
+    monkeypatch.setattr(ingest, "PARSER_VERSION", f"{first['parser_version']}-test")
+    updated = ingest._parse_version(raw, meta)
+    assert updated["input_fingerprint"] == first["input_fingerprint"]
+    assert {entry["body"] for entry in updated["entries"]} == {"갱신"}
+
+
+def test_real_rhwp_normalizes_tracked_hwpx_annex(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("RHWP_BIN", raising=False)
+    if shutil.which("rhwp") is None:
+        pytest.skip("rhwp 명령이 설치되어 있지 않습니다")
+    raw = REAL_ANNEX_PDF.parent
+    meta = ingest._validate_meta(raw / "meta.json")
+    monkeypatch.setattr(ingest, "NORMALIZED", tmp_path)
+
+    normalized = ingest._parse_version(raw, meta)
+    entries = [entry for entry in normalized["entries"] if entry["class_no"]]
+    attachment = normalized["attachments"][0]
+
+    assert (attachment["ordinal"], attachment["format"], attachment["parser_status"]) == (1, "hwpx", "complete")
+    assert len(entries) == 11
+    assert {(entry["attachment_ordinal"], entry["attachment_sha256"]) for entry in entries} == {
+        (1, "b7e886d9af7e387212a83d2539f1e72c2c1931b3c3fdaa655f31640b9190a945"),
+    }
+    sirolimus, inhaler = entries[1:3]
+    assert (sirolimus["class_no"], sirolimus["action"], sirolimus["title"]) == (
+        "142", "신설", "Sirolimus 시럽제 (품명:라파뮨 시럽)",
+    )
+    assert (inhaler["class_no"], inhaler["action"], inhaler["title"]) == (
+        "222", "신설",
+        "Budesonide + Formoterol fumarate + Glycopyrronium bromide 흡입제 (품명:브레즈트리에어로스피어흡입제 160/7.2/5.0마이크로그램)",
+    )
+    assert hashlib.sha256(sirolimus["body"].encode()).hexdigest() == "618cdadb184dbb3d8006251729874b1842f76dd8469d9faf2bf74b780f19d117"
+    assert hashlib.sha256(inhaler["body"].encode()).hexdigest() == "0c57798e4ec5ebdc0cd300fbe8381369bd9ec7f26282a45d5b98e7ba9523f695"
+
+
+def test_real_rhwp_restores_only_product_spaces_absent_from_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("RHWP_BIN", raising=False)
+    if shutil.which("rhwp") is None:
+        pytest.skip("rhwp 명령이 설치되어 있지 않습니다")
+    raw = REAL_ANNEX_PDF.parent.parent / "20261201_2026-242"
+    monkeypatch.setattr(ingest, "NORMALIZED", tmp_path)
+
+    entries = ingest._parse_version(raw, ingest._validate_meta(raw / "meta.json"))["entries"]
+
+    names = {
+        "Satralizumab": "엔스프링프리필드시린지주",
+        "Golimumab": "심퍼니프리필드시린지주",
+        "Guselkumab": "트렘피어프리 필드시린지주",
+        "Risankizumab": "스카이리치프리필드시린지주",
+        "Bimekizumab": "빔젤릭스오토인젝터주",
+    }
+    for drug, product in names.items():
+        (entry,) = [entry for entry in entries if entry["class_no"] and entry["title"].startswith(drug)]
+        assert product in entry["title"]

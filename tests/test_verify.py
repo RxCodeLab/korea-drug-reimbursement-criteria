@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -110,6 +111,17 @@ def test_database_check_accepts_matching_index(built_database: tuple[Path, dict[
     assert verify.validate_database(normalized) == []
 
 
+def test_database_check_accepts_distinct_actions_for_the_same_attachment_and_title(
+    built_database: tuple[Path, dict[str, dict]],
+) -> None:
+    _, normalized = built_database
+    (document,) = normalized.values()
+    document["entries"].append({**document["entries"][0], "action": "삭제"})
+
+    assert ingest._rebuild_database([document]) == (1, 3)
+    assert verify.validate_database(normalized) == []
+
+
 def test_database_check_rejects_entry_set_mismatch(built_database: tuple[Path, dict[str, dict]]) -> None:
     _, normalized = built_database
     (document,) = normalized.values()
@@ -172,3 +184,49 @@ def test_revision_title_check_rejects_balanced_prefix_of_sibling_revision() -> N
     assert verify.revision_title_errors([long, long]) == []
     short["entries"][0] = _entry("Ozanimod 경구제", "본문", class_no="219")
     assert verify.revision_title_errors([short, long]) == []
+
+
+@pytest.mark.parametrize(("record", "field", "url", "allowed"), [
+    ("entries", "hira_url", "mailto:review@example.invalid", False),
+    ("entries", "hira_url", "https://www.hira.or.kr.example.invalid/", False),
+    ("entries", "hira_url", "https://www.hira.or.kr/rc/", True),
+    ("attachments", "hira_url", "http://www.hira.or.kr/", False),
+    ("attachments", "hira_url", "https://user@www.hira.or.kr/", False),
+    ("attachments", "hira_url", "//www.hira.or.kr/", False),
+    ("attachments", "hira_url", "https://www.hira.or.kr/rc/", True),
+    ("attachments", "source_url", "https://example.invalid/file", False),
+    ("attachments", "source_url", "https://law.go.kr/file", True),
+])
+def test_validate_rechecks_normalized_links_despite_unchanged_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: str, field: str, url: str, allowed: bool
+) -> None:
+    raw = tmp_path / "raw"
+    version = raw / "version"
+    version.mkdir(parents=True)
+    normalized = tmp_path / "normalized"
+    normalized.mkdir()
+    document = _document([_entry("A (품명: 예시주)", "1. 기준")])
+    (attachment,) = document["attachments"]
+    source = b"test annex"
+    (version / attachment["stored_name"]).write_bytes(source)
+    size, sha256 = verify.digest(version / attachment["stored_name"])
+    attachment.update(size=size, sha256=sha256)
+    document["entries"][0]["attachment_sha256"] = sha256
+    meta = {**document, "attachments": [{**attachment}], "entries": []}
+    (version / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    document["input_fingerprint"] = ingest._fingerprint(meta)
+    document[record][0][field] = url
+    (normalized / "notice.json").write_text(json.dumps(document), encoding="utf-8")
+    monkeypatch.setattr(verify, "RAW", raw)
+    monkeypatch.setattr(verify, "NORMALIZED", normalized)
+    monkeypatch.setattr(verify, "validate_mfds_items", lambda: [])
+    monkeypatch.setattr(verify, "validate_hira_baselines", lambda _: [])
+    monkeypatch.setattr(ingest, "DB_PATH", tmp_path / "criteria.db")
+    monkeypatch.setattr(verify, "DB_PATH", ingest.DB_PATH)
+    ingest._rebuild_database([document])
+
+    errors = verify.validate()
+    if allowed:
+        assert errors == []
+    else:
+        assert any("링크" in error and field in error for error in errors)
