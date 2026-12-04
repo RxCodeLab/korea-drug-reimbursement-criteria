@@ -87,7 +87,8 @@ test('simple record rows use implicit column headers and share bytes with the de
     ({detail,search:search.children.at(-1).textContent});
   }`);
   assert.equal(output.detail,output.search);
-  assert.match(output.detail,/레코드 1 · 원문 행 2\nR2C1 · "연령" = 어린이\nR2C2 · "최초 투여량" = 40 IU\/kg/);
+  assert.match(output.detail,/레코드 1 · 원문 행 2\nR2C1 · "연령" = 어린이\nR2C2 · 열 머리글: "최초 투여량" · 행 머리글: "어린이" = 40 IU\/kg/);
+  assert.match(output.detail,/R2C3 · 병합 2행 × 1열 · 열 머리글: "추가 관리" · 행 머리글: "어린이" \| "청소년" = /);
   assert.match(output.detail,/레코드 2 · 원문 행 3\n앞 행의 병합 셀 참조: R2C3/);
   assert.equal((output.detail.match(/= 최저혈액치 모니터링/g)||[]).length,1);
 });
@@ -106,8 +107,42 @@ test('assessment rows retain visually labeled primary and supplementary tools', 
       records:section.children[1].children.map(record=>record.textContent),
     });
   }`);
-  assert.match(result.copy,/R2C4 · 병합 2행 × 1열 · "보조평가도구" = HINE-2/);
+  assert.match(result.copy,/R2C4 · 병합 2행 × 1열 · 열 머리글: "보조평가도구" · 행 머리글: "24개월 이하" > "Sitter" \| "24개월 이하" > "Non-sitter" = HINE-2/);
   assert.match(result.copy,/앞 행의 병합 셀 참조: R2C1, R2C4/);
   assert.equal(result.records.length,2);
   assert.equal(result.records[1],'24개월 이하Non-sitter주평가도구HFMSE보조평가도구HINE-2');
+});
+
+test('forms use an in-grid title and carry merged parent labels with each input slot', () => {
+  const {run}=page();
+  const output=run(`{
+    const source=[
+      [['',1,4,0]],
+      [['검사 기록',1,4,0]],
+      [['검사 묶음',3,1,0],['검사 A',3,1,0],['일자 (   )',1,2,0]],
+      [['검체',1,1,0],['□ 기타',1,1,0]],
+      [['결과',1,1,0],['□ 양성',1,1,0]],
+    ];
+    const section=renderTable('앞 문단',0,source,{});
+    const [tools,reading,original]=section.children;
+    ({title:tools.children[0].textContent,reading:reading.textContent,mode:tools.children[1].children[0].textContent,
+      copy:NoticeTables.format({},'앞 문단',NoticeTables.structure(source,0))});
+  }`);
+  assert.equal(output.title,'검사 기록');
+  assert.equal(output.mode,'읽기 보기');
+  assert.equal(output.reading,'검사 묶음검사 A일자 (   )검체□ 기타결과□ 양성');
+  assert.match(output.copy,/^표: 검사 기록$/m);
+  assert.match(output.copy,/^R5C4 · 필드 경로: "검사 묶음" \(R3C1\) > "검사 A" \(R3C2\) · 필드: "결과" \(R5C3\) · 입력 자리 1 = □ 양성$/m);
+});
+
+test('matrix copy gets both paths even when explicit links omit the merged row labels', () => {
+  const {run}=page();
+  const copy=run(`NoticeTables.format({},'약제 표',NoticeTables.structure([
+    [['내성 약제',2,2,3],['치료약제',1,2,3]],
+    [['약제 A',1,1,1],['약제 B',1,1,1]],
+    [['분류',2,1,0],['원인 A',1,1,0],['인정',1,1,0,[1,2]],['',1,1,0]],
+    [['원인 B',1,1,0],['인정',1,1,0,[1,2]],['',1,1,0]],
+  ],2))`);
+  assert.match(copy,/^R4C3 · 열 머리글: "치료약제" > "약제 A" · 행 머리글: "분류" > "원인 B" = 인정$/m);
+  assert.match(copy,/^R4C4 · 열 머리글: "치료약제" > "약제 B" · 행 머리글: "분류" > "원인 B" = \(빈칸\)$/m);
 });

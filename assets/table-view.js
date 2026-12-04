@@ -29,12 +29,28 @@ const NoticeTables=(()=>{
       });
     });
     const columns=Math.max(0,...grid.map(row=>row.length));
-    const compare=headerCount>1&&columns>=4&&cells[0]?.colSpan===2&&cells[0].rowSpan===headerCount;
+    const stub=records[0]?.[0];
+    const implicitMatrix=headerCount<=1&&columns>=4&&stub?.colSpan===2&&stub.rowSpan===1&&
+      records[0].slice(1).every(cell=>cell.text.trim())&&records.slice(1).some(row=>
+        row[0]?.column===0&&row[0].colSpan===1&&row[0].rowSpan>1);
+    if(implicitMatrix)headerCount=1;
+    const compare=headerCount>0&&columns>=4&&stub?.colSpan===2&&stub.rowSpan===headerCount&&
+      (headerCount>1||implicitMatrix);
     const dateHeader=row=>row.length>2&&/(?:채취일|접수일|확인일|검사일|시행일|검사 일자)/.test(row[0].text)&&
       row.slice(1).filter(cell=>cell.text.trim()).length>=2;
     const datedForm=!headerCount&&records.some(dateHeader);
-    const consentRow=records.find(row=>row.length===6&&
-      row[0].text.trim()==='병록번호'&&row[2].text.trim()==='성별/나이'&&compact(row[4].text)==='성 명');
+    const fullWidth=row=>row?.length===1&&row[0].colSpan===columns;
+    const firstContent=records.find(row=>row.some(cell=>cell.text.trim()));
+    const caption=columns>1&&headerCount!==1&&fullWidth(firstContent)&&
+      !slotText(firstContent[0])&&firstContent[0].text.trim().length<=80&&
+      records.some(row=>row.length>1)?firstContent[0]:null;
+    const formRows=records.filter(row=>row.length>1&&!fullWidth(row));
+    const alternating=row=>row.length>=2&&row.length%2===0&&row.every((cell,index)=>
+      index%2?!cell.text.trim()||slotText(cell):cell.text.trim()&&!slotText(cell));
+    const formTable=!headerCount&&columns>1&&(datedForm||
+      formRows.some(row=>row.length>=4&&alternating(row))||
+      formRows.filter(row=>row[0].text.trim()&&!slotText(row[0])&&row.slice(1).some(slotText)).length>=2||
+      formRows.filter(alternating).length>=2);
     const columnHeaders=cells.filter(cell=>cell.row<headerCount);
     const rowHeaders=cells.filter(cell=>cell.scope.startsWith('row'));
     const overlaps=(start,span,otherStart,otherSpan)=>start<otherStart+otherSpan&&otherStart<start+span;
@@ -47,24 +63,38 @@ const NoticeTables=(()=>{
       ];
       cell.headers=headers.filter(header=>header.text.trim());
     }
-    const form=datedForm||consentRow?formLayout(records,grid,columns,datedForm,dateHeader,consentRow):null;
+    const form=formTable?formLayout(records,grid,fullWidth,caption,dateHeader):null;
     const dose=columns===3&&headerCount>0&&columnPath(0).at(-1)?.text.trim()==='연령'&&
       columnPath(2).at(-1)?.text.trim()==='추가 관리';
-    return {grid,cells,records,columns,headerCount,columnPath,compare,form,datedForm,labelCount:assessment?2:dose?1:0};
+    const labelCount=compare?2:assessment?2:dose?1:0;
+    const rowPath=(index,count)=>[...new Set(grid[index].slice(0,count))].filter(cell=>cell?.text.trim());
+    return {grid,cells,records,columns,headerCount,columnPath,rowPath,compare,form,caption,labelCount};
   }
 
-  function formLayout(records,grid,columns,datedForm,dateHeader,consentRow){
+  function slotText(cell){
+    return /[□☐]|_{2,}|\( {2,}|\[ {2,}|^\s*[./]+(?:\s+[./]+)*\s*$/.test(cell.text);
+  }
+
+  function formLayout(records,grid,fullWidth,caption,dateHeader){
     const contexts=new Map();
     const sections=[];
     const fieldsByLabel=new Map();
-    const rowLabels=new Set();
-    const fullWidth=row=>row?.length===1&&row[0].colSpan===columns;
     const geometry=cell=>cell.column+':'+cell.colSpan;
+    const covered=grid.map(row=>[...new Set(row)].filter(Boolean));
+    const numbered=row=>row?.length>=3&&/^\d+[.)]?$/.test(row[0].text.trim())&&
+      row[1].text.trim()&&!slotText(row[1])&&row.slice(2).some(slotText);
     const pairLayouts=new Map();
     for(const row of records){
       if(row.length!==4||dateHeader(row)||!row[0].text.trim()||!row[2].text.trim())continue;
       const layout=row.map(geometry).join(',');
       pairLayouts.set(layout,(pairLayouts.get(layout)||0)+1);
+    }
+    const groups=new Set(records.filter(numbered).map(row=>row[0]));
+    for(const cell of records.flat().sort((a,b)=>b.column-a.column)){
+      if(cell.rowSpan>1&&cell.text.trim()&&covered.slice(cell.row,cell.row+cell.rowSpan).some(row=>{
+        const next=row.indexOf(cell)+1;
+        return row.slice(next,-1).some(label=>groups.has(label)||label.text.trim()&&!slotText(label));
+      }))groups.add(cell);
     }
     let section,dates=[],dateGaps=[],afterSection=false;
     function start(title,source){
@@ -78,11 +108,11 @@ const NoticeTables=(()=>{
     for(const [index,row] of records.entries()){
       const first=row[0];
       if(!first)continue;
-      if(!datedForm&&row!==consentRow){
+      if(numbered(records[index+1])&&!numbered(row)&&row.every(cell=>cell.text.trim()&&!slotText(cell))){
         section.rows.push({cells:row});
         continue;
       }
-      if(datedForm&&fullWidth(row)){
+      if(fullWidth(row)){
         if(!first.text.trim()){
           dates=[];
           dateGaps=[];
@@ -90,7 +120,8 @@ const NoticeTables=(()=>{
           continue;
         }
         const next=records[index+1];
-        if((index===0||fullWidth(records[index-1])&&!records[index-1][0].text.trim())&&next?.[0]?.text.trim()){
+        if(first!==caption&&first.text.trim().length<=80&&!/^\s*[□☐[(]/.test(first.text)&&
+          (index===0||fullWidth(records[index-1])&&!records[index-1][0].text.trim())&&next?.[0]?.text.trim()){
           start(first.text,first);
           continue;
         }
@@ -98,47 +129,60 @@ const NoticeTables=(()=>{
         contexts.set(first,{section});
         continue;
       }
-      const person=!section.title&&datedForm&&row.length===2&&!row[1].text.trim()&&
+      const person=!section.title&&row.length===2&&!row[1].text.trim()&&
         first.text.trim().match(/^(\S+) (?:성명|이름)$/);
       if(person)start(person[1]+' 정보');
       else if(afterSection)start('');
-      const cells=[...new Set(grid[index])].filter(Boolean);
-      const dateRow=datedForm&&dateHeader(row);
+      const cells=covered[index];
+      const dateRow=dateHeader(row);
       if(dateRow){
         dates=cells.slice(1).filter(cell=>cell.text.trim());
         dateGaps=cells.slice(1).filter(cell=>!cell.text.trim());
       }
       const paired=!dates.length&&pairLayouts.get(cells.map(geometry).join(','))>1;
       const fields=[];
+      const parents=[];
       let field;
+      function useField(label,ancestors){
+        field=fieldsByLabel.get(label);
+        if(field)return;
+        field={label,parents:[...ancestors],values:[]};
+        fieldsByLabel.set(label,field);
+        fields.push(field);
+        contexts.set(label,{section,parents:field.parents});
+      }
       for(const [position,cell] of cells.entries()){
+        if(groups.has(cell)&&position===parents.length){
+          contexts.set(cell,{section,parents:[...parents]});
+          parents.push(cell);
+          continue;
+        }
         if(dateRow&&dateGaps.includes(cell))continue;
         const dateIndex=dateRow?-1:dates.findIndex(slot=>
           slot.column<=cell.column&&cell.column+cell.colSpan<=slot.column+slot.colSpan);
         const gapLabel=!dateRow&&dateGaps.some(gap=>geometry(gap)===geometry(cell));
-        if(position===0||!dateRow&&dateIndex<0&&position<cells.length-1&&cell.text.trim()&&
-          (gapLabel||paired&&position===2||cell.scope.startsWith('row')||row===consentRow&&position%2===0)){
-          field=fieldsByLabel.get(cell);
-          if(!field){
-            field={label:cell,values:[]};
-            fieldsByLabel.set(cell,field);
-            fields.push(field);
-            contexts.set(cell,{section});
-          }
+        const firstLabel=position===parents.length&&(!parents.length||position<cells.length-1&&!slotText(cell));
+        const alternatingLabel=!dates.length&&(position-parents.length)%2===0&&(cells.length-parents.length)%2===0&&
+          cells.slice(position+1).every((item,offset)=>offset%2?item.text.trim()&&!slotText(item):
+            !item.text.trim()||slotText(item));
+        if(firstLabel||!dateRow&&dateIndex<0&&position<cells.length-1&&cell.text.trim()&&
+          (gapLabel||cell.scope.startsWith('row')||!slotText(cell)&&(paired&&position===2||alternatingLabel))){
+          useField(cell,parents);
           continue;
         }
         if(cell.row!==index)continue;
+        if(!field&&parents.length)useField(parents.at(-1),parents.slice(0,-1));
+        if(!field)continue;
         const value={cell,date:dates[dateIndex],dateIndex:dateIndex+1,slot:field.values.length+1};
         field.values.push(value);
-        contexts.set(cell,{section,field:field.label,...value});
+        contexts.set(cell,{section,parents:field.parents,field:field.label,...value});
       }
-      if(datedForm&&field&&cells.length-cells.indexOf(field.label)>2)rowLabels.add(field.label);
       section.rows.push({fields});
     }
-    return {contexts,sections,rowLabels};
+    return {contexts,sections,groups};
   }
 
-  function format(identity,caption,table,name=caption){
+  function format(identity,caption,table,name=displayTitle(caption,identity,table)){
     const date=(identity.effective_date||'').replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3');
     const lines=[
       '기준명: '+present(identity.title||''),
@@ -155,35 +199,38 @@ const NoticeTables=(()=>{
       if(context.length)lines.push('앞 행의 병합 셀 참조: '+context.map(coordinate).join(', '));
       for(const cell of row){
         const span=cell.rowSpan>1||cell.colSpan>1?' · 병합 '+cell.rowSpan+'행 × '+cell.colSpan+'열':'';
-        const path=group=>group.map(header=>JSON.stringify(header.text)).join(' > ');
+        const path=(group,withCoordinates=false)=>group.map(header=>JSON.stringify(header.text)+
+          (withCoordinates?' ('+coordinate(header)+')':'')).join(' > ');
         const context=table.form?.contexts.get(cell);
         const labels=[];
-        if(cell.headers.length){
-          if(table.compare){
-            const columns=path(cell.headers.filter(header=>header.row<table.headerCount));
-            const rows=path(cell.headers.filter(header=>header.row>=table.headerCount));
-            if(columns)labels.push('열 머리글: '+columns);
-            if(rows)labels.push('행 머리글: '+rows);
-          }else labels.push(path(cell.headers));
+        if(index>=table.headerCount&&table.labelCount&&cell.column>=table.labelCount){
+          const rows=new Set();
+          for(let y=index;y<Math.min(index+cell.rowSpan,table.grid.length);y++){
+            const labelPath=path(table.rowPath(y,table.labelCount));
+            if(labelPath)rows.add(labelPath);
+          }
+          const columns=path(table.columnPath(cell.column,cell.colSpan).filter(header=>header.text.trim()));
+          if(columns)labels.push('열 머리글: '+columns);
+          if(rows.size)labels.push('행 머리글: '+[...rows].join(' | '));
+        }else if(cell.headers.length){
+          labels.push(path(cell.headers));
         }
         if(context?.section.title){
           labels.push('절: '+JSON.stringify(context.section.title)+
             (context.section.source?' ('+coordinate(context.section.source)+')':''));
         }
+        if(context?.parents?.length)labels.push('필드 경로: '+path(context.parents,true));
         if(context?.field){
           labels.push('필드: '+JSON.stringify(context.field.text)+' ('+coordinate(context.field)+')');
           labels.push('입력 자리 '+context.slot+(context.date?
-            ' · 검사일 자리: '+coordinate(context.date)+' · 검사일 '+context.dateIndex:''));
+            ' · 검사일 자리: '+coordinate(context.date)+' · 검사일 '+context.dateIndex+
+            ' '+JSON.stringify(context.date.text):''));
         }
         const count=cell.text.split(/\r\n?|\n/).length;
         const label=coordinate(cell)+span+(labels.length?' · '+labels.join(' · '):'');
         if(count>1||!cell.text.trim()&&cell.text){
           lines.push(label+(cell.text.trim()?'':' = '+empty)+' · 원문 '+count+'줄',cell.text);
         }else lines.push(label+' = '+present(cell.text));
-      }
-      if(index>=table.headerCount&&table.labelCount){
-        const headers=[...new Set(table.grid[index].slice(0,table.labelCount))].filter(Boolean);
-        lines.push('행 머리글: '+headers.map(header=>JSON.stringify(header.text)+' ('+coordinate(header)+')').join(' > '));
       }
     });
     return lines.join('\n');
@@ -256,6 +303,7 @@ const NoticeTables=(()=>{
   }
 
   function displayTitle(caption,identity,table){
+    if(table.caption)return table.caption.text;
     const leaf=caption.split(' > ').at(-1);
     const first=table.records[0]?.[0];
     const second=table.records[0]?.[1];
@@ -263,55 +311,79 @@ const NoticeTables=(()=>{
     if(/인정 가능 2제 요법/.test(leaf)&&table.columns>=4)return '2제 요법 약제 조합';
     if(/내성 발현/.test(caption)&&table.columns>=4)return '내성 약제별 치료약제';
     if(first?.text.trim()==='붙임1'&&second?.text.trim())return second.text;
-    if(table.datedForm)return '사전심사 요청서 양식';
     if(first?.text.trim()&&first.colSpan===table.columns&&table.records[0].length===1&&
       (!table.headerCount||table.headerCount>1)){
       const candidate=compact(first.text);
       if(candidate.length<=40||/^◆/.test(candidate))return shortLine(candidate.split(/\s+\[출처:/)[0]);
     }
     if(leaf!==identity.title&&leaf.length<=43&&!leaf.startsWith('※'))return leaf;
+    if(table.form)return '입력 서식';
     if(table.headerCount&&table.columns===2&&table.records[0]?.[1]?.text.trim()){
       return shortLine(table.records[0][1].text);
     }
     return shortLine(first?.text.trim()?first.text:leaf)||'고시 표';
   }
 
-  function formView(form,title,id,fieldNodes){
+  function formView(form,caption,id,fieldNodes){
     const view=element('div',undefined,'table-reading table-form');
     for(const section of form.sections){
       const group=element('section');
       if(section.title)group.append(headerText(element('h4',undefined,'table-form-heading'),section.title));
+      const groups=new Map();
+      function groupFor(label,parent){
+        if(groups.has(label))return groups.get(label);
+        const node=element('section',undefined,'table-form-group');
+        const heading=element('div',label.text,'table-form-group-label');
+        heading.id=id+'-field-'+coordinate(label);
+        node.tabIndex=-1;
+        node.setAttribute('role','group');
+        node.setAttribute('aria-labelledby',heading.id);
+        node.append(heading);
+        parent.append(node);
+        groups.set(label,node);
+        fieldNodes.set(label,node);
+        return node;
+      }
       for(const {cells,fields} of section.rows){
         const row=element('div',undefined,'table-record');
         if(fields){
-          for(const {label,values} of fields){
-            const field=element('div',undefined,'table-record-field');
-            const heading=headerText(element('div',undefined,'table-field-label'),label.text);
-            heading.id=id+'-field-'+coordinate(label);
-            field.append(heading);
-            field.tabIndex=-1;
-            field.setAttribute('role','group');
-            field.setAttribute('aria-labelledby',heading.id);
-            fieldNodes.set(label,field);
-            const slots=element('div',undefined,'table-form-slots');
+          for(const {label,parents,values} of fields){
+            let parent=group;
+            for(const ancestor of parents)parent=groupFor(ancestor,parent);
+            const grouped=form.groups.has(label);
+            const field=grouped?groupFor(label,parent):element('div',undefined,'table-record-field');
+            const labelId=id+'-field-'+coordinate(label);
+            if(!grouped){
+              const heading=element('div',label.text,'table-field-label');
+              heading.id=labelId;
+              field.append(heading);
+              field.tabIndex=-1;
+              field.setAttribute('role','group');
+              field.setAttribute('aria-labelledby',labelId);
+              fieldNodes.set(label,field);
+              if(parents.length)parent.append(field);
+              else row.append(field);
+            }
+            const choices=values.some(({cell})=>cell.text.trim())&&
+              values.every(({cell})=>!cell.text.trim()||/^\s*[□☐]/.test(cell.text));
+            const slots=element('div',undefined,choices?'table-form-slots table-form-choices':'table-form-slots');
             for(const {cell,date,dateIndex,slot} of values){
               const entry=element('div');
-              if(date||values.length>1){
+              if(date||values.length>1&&!choices){
                 const caption=element('div',date?'검사일 '+dateIndex:'자리 '+slot,'table-slot-label');
-                caption.id=heading.id+'-'+slot;
+                caption.id=labelId+'-'+slot;
                 entry.setAttribute('role','group');
-                entry.setAttribute('aria-labelledby',heading.id+' '+caption.id);
+                entry.setAttribute('aria-labelledby',labelId+' '+caption.id);
                 entry.append(caption);
               }
               entry.append(cellText(element('div',cell.text,'table-form-value'),cell.text));
               slots.append(entry);
             }
             field.append(slots);
-            row.append(field);
           }
         }else{
           for(const cell of cells){
-            if(cell.text.trim()&&!(cell.row===0&&cell.text===title))row.append(element('div',cell.text));
+            if(cell.text.trim()&&cell!==caption)row.append(element('div',cell.text));
           }
         }
         if(row.children.length)group.append(row);
@@ -476,7 +548,6 @@ const NoticeTables=(()=>{
       Array.from(originalRows).forEach((row,index)=>{
         Array.from(row.cells).forEach((node,column)=>{
           cellText(node,rows[index][column][0]);
-          if(table.form?.rowLabels.has(table.records[index][column]))node.classList.add('table-fixed-label');
         });
       });
     }
@@ -490,14 +561,14 @@ const NoticeTables=(()=>{
     const facts=element('pre',undefined,'table-facts');
     facts.tabIndex=0;
     facts.setAttribute('aria-labelledby',title.id);
-    const labelCount=table.labelCount||(title.textContent==='운동기능 평가도구'?2:0);
+    const labelCount=table.labelCount;
     const reading=!table.compare&&(table.form||labelCount||table.cells.some(cell=>
       cell.row>=headerCount&&cell.text.length>=220&&(table.columns<=2||cell.colSpan===table.columns)));
     const views=new Map();
     const fieldNodes=new Map();
     if(table.compare)views.set('비교 보기',comparison(table,tableId,title));
     if(reading){
-      const panel=table.form?formView(table.form,title.textContent,tableId,fieldNodes):rowView(table,labelCount);
+      const panel=table.form?formView(table.form,table.caption,tableId,fieldNodes):rowView(table,labelCount);
       panel.tabIndex=0;
       panel.setAttribute('role','region');
       panel.setAttribute('aria-labelledby',title.id);
@@ -513,15 +584,30 @@ const NoticeTables=(()=>{
     const returnButton=element('button','표 도구로 돌아가기','table-return');
     returnButton.type='button';
     const lastField=[...fieldNodes].at(-1);
-    const readButton=lastField&&table.datedForm?
+    const readButton=lastField?
       element('button','읽기 보기에서 '+compact(lastField[0].text)+' 확인','table-read-field'):null;
+    function focusField(field){
+      select('읽기 보기');
+      field.focus({preventScroll:true});
+      field.scrollIntoView({block:'start'});
+    }
     if(readButton){
       readButton.type='button';
-      readButton.addEventListener('click',()=>{
-        select('읽기 보기');
-        lastField[1].focus({preventScroll:true});
-        lastField[1].scrollIntoView({block:'start'});
-      });
+      readButton.addEventListener('click',()=>focusField(lastField[1]));
+      if(originalRows){
+        Array.from(originalRows).forEach((row,index)=>{
+          Array.from(row.cells).forEach((node,column)=>{
+            const cell=table.records[index][column];
+            const field=fieldNodes.get(cell);
+            if(!field)return;
+            const jump=element('button',cell.text,'table-field-jump');
+            jump.type='button';
+            jump.setAttribute('aria-label',compact(cell.text)+' 읽기 보기에서 확인');
+            jump.addEventListener('click',()=>focusField(field));
+            node.replaceChildren(jump);
+          });
+        });
+      }
     }
     let text,activeButton,activePanel;
     const buttons=new Map();
