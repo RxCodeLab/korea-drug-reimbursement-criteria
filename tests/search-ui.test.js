@@ -289,8 +289,10 @@ test('partial failures put retries beside their own sections and preserve availa
 
 test('criteria failure links to surviving documents and total failure keeps every retry together', async () => {
   for (const documents of [[criterion], null]) {
+    let criteriaRecovered = false;
     const { nodes, document } = page('?q=Alpha', url => {
       if (url === 'documents-index.json' && documents) return documents;
+      if (url === 'search-index.json' && criteriaRecovered) return [criterion];
       throw new Error('offline');
     });
     await settled();
@@ -299,10 +301,16 @@ test('criteria failure links to surviving documents and total failure keeps ever
     assert.match(top.textContent, /급여기준 다시 불러오기/);
     if (documents) {
       const link = top.firstElementChild.children.at(-1);
-      assert.equal(link.textContent, '관련 고시문 및 첨부자료 보기');
+      assert.equal(link.textContent, '관련 고시문 및 첨부자료 1건 보기');
+      assert.ok(!nodes.get('#result-counts').children.some(child => child.href === '#sec-docs'));
       link.fire('click', { preventDefault() {} });
       assert.equal(document.getElementById('sec-docs').open, true);
       assert.equal(local.children.length, 1);
+      criteriaRecovered = true;
+      top.firstElementChild.children[1].firstElementChild.fire('click');
+      await settled();
+      assert.equal(top.children.length, 0);
+      assert.equal(nodes.get('#result-counts').children.filter(child => child.href === '#sec-docs').length, 1);
     } else {
       assert.equal(top.firstElementChild.firstElementChild.textContent, '검색 자료를 불러오지 못했습니다');
       assert.match(top.textContent, /식약처 허가 품목 다시 불러오기.*관련 문서 검색 자료 다시 불러오기/);

@@ -29,6 +29,8 @@ function updateRows(container,rows,entries){
     rows.set(key,node);
   });
 }
+const resultCountLabel=(label,n,unit)=>`${label} ${n.toLocaleString()}${unit} 보기`;
+const documentsLabel='관련 고시문 및 첨부자료';
 function setStatus(links=[],empty=false){
   updateRows(counts,countRows,links);
   const failures=sourceFailures();
@@ -37,10 +39,13 @@ function setStatus(links=[],empty=false){
   const top=allFailed?failures:criteriaFailure?[criteriaFailure]:[];
   const local=allFailed?[]:failures.filter(failure=>failure!==criteriaFailure);
   updateRows(status,statusRows,stateNotes(empty,local));
-  const hasDocuments=Boolean(view?.documents.length);
-  updateRows(recovery,recoveryRows,top.length?[[`${top.map(failure=>failure.id+failure.message).join('|')}:${hasDocuments}:${view?.query}`,()=>{
+  const documentCount=view?.documents.length||0;
+  updateRows(recovery,recoveryRows,top.length?[[`${top.map(failure=>failure.id+failure.message).join('|')}:${documentCount}:${view?.query}`,()=>{
     const panel=failurePanel(allFailed?'검색 자료를 불러오지 못했습니다':criteriaFailure.message,top);
-    if(hasDocuments)panel.append(jump('관련 고시문 및 첨부자료 보기','sec-docs'));
+    if(documentCount){
+      const link=jump(resultCountLabel(documentsLabel,documentCount,'건'),'sec-docs');
+      link.className='recovery-documents';panel.append(link);
+    }
     return panel;
   }]]:[]);
   updateRows(sectionRecovery,sectionRecoveryRows,local.map(failure=>[`${view?.query}:${failure.id}:${failure.message}`,()=>{
@@ -146,7 +151,7 @@ function renderStatus(){
   const count=(n,label,unit,id)=>{
     if(!n)return null;
     const shortcut=documentsOnly&&id==='sec-docs';
-    const text=shortcut?'고시 목록으로 이동':`${label} ${n.toLocaleString()}${unit} 보기`;
+    const text=shortcut?'고시 목록으로 이동':resultCountLabel(label,n,unit);
     const link=countRows.get(id)||jump(text,id);
     if(link.textContent!==text)link.textContent=text;
     link.className=shortcut?'documents-shortcut':'';
@@ -155,7 +160,7 @@ function renderStatus(){
   const links=[
     count(view.criteria.length,'급여기준','개','sec-criteria'),
     count(productCount,'식약처 허가 품목','개','sec-mfds'),
-    data.documents.rows&&count(view.documents.length,'관련 고시문 및 첨부자료','건','sec-docs'),
+    data.criteria.state!=='failed'&&count(view.documents.length,documentsLabel,'건','sec-docs'),
   ].filter(Boolean);
   const empty=complete&&!links.length;
   setStatus(links,empty);

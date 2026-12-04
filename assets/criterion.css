@@ -9,11 +9,12 @@ article,.criterion-context{word-break:keep-all;overflow-wrap:anywhere}
 .criterion-context p{margin:.25rem 0 0}
 .criterion-context a,.general-principles a,article>a,.siblings a{font-size:1rem;line-height:1.5}
 article>.meta{margin:.25rem 0 0;font-size:.875rem;line-height:1.5}
-article>.notice-body{margin:.5rem 0}
+article>:is(.notice-body,.notice-content){margin:.5rem 0}
 .badge[data-kind='삭제']{font-size:1rem}
 .siblings{margin-top:2rem}
 .siblings h2{font-size:1rem;font-weight:600;line-height:1.5;margin:0 0 .5rem}
 .siblings ul{columns:2;padding-inline-start:1.2rem}
 @media(max-width:600px){.siblings ul{columns:1}
+.table-toggle>summary,.table-source>summary{min-height:44px;box-sizing:border-box;align-content:center}
 .siblings li + li{margin-top:.75rem}
 .siblings a,article a,.ingredient-search a,.general-principles a,.crumbs a,footer a{display:inline-flex;align-items:center;min-height:44px}}
