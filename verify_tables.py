@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
+from itertools import zip_longest
 from pathlib import Path
 from typing import Iterable
 
@@ -186,11 +187,23 @@ def verify_attachment_cells(version_dir: Path, attachment: dict, record: dict, e
     except ExtractionError as exc:
         raise ValueError(f"원본 첨부의 표·셀 위치를 다시 읽지 못했습니다: 첨부 {ordinal} ({exc})") from exc
     positions = getattr(extracted, "line_cells", None)
-    if positions is None and "cell_tables" not in record:
-        return
-    if (len(entries) != 1 or entries[0].get("line_cells") != positions
-            or record.get("cell_tables") != getattr(extracted, "cell_tables", None)):
-        raise ValueError(f"원본 첨부의 표·셀 위치가 정규화 자료와 다릅니다: 첨부 {ordinal}")
+    mismatch = f"원본 첨부의 본문·표·셀 위치가 정규화 자료와 다릅니다: 첨부 {ordinal}"
+    catalog = getattr(extracted, "cell_tables", None) if positions is not None else None
+    if len(entries) != 1 or record.get("cell_tables") != catalog:
+        raise ValueError(mismatch)
+    entry = entries[0]
+    stored_lines = entry["body"].split("\n")
+    source_lines = extracted.split("\n")
+    stored_positions = entry.get("line_cells")
+    if (positions is None) != (stored_positions is None):
+        raise ValueError(mismatch)
+    if positions is not None and len(stored_lines) != len(stored_positions):
+        raise ValueError(mismatch)
+    stored = zip(stored_lines, [None] * len(stored_lines) if stored_positions is None else stored_positions)
+    source = zip(source_lines, [None] * len(source_lines) if positions is None else positions)
+    for line, (expected, actual) in enumerate(zip_longest(source, stored), 1):
+        if actual != expected:
+            raise ValueError(f"{mismatch}, 본문 {line}행")
 
 
 def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, entries: list[dict], *, extract=extract_document) -> None:

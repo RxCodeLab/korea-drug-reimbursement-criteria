@@ -1,5 +1,6 @@
 import re
-from collections import Counter
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 
 from tables import llm_view, view_ranges
 
@@ -7,7 +8,9 @@ from tables import llm_view, view_ranges
 KOREAN_MARKERS = "가나다라마바사아자차카타파하"
 SPECIAL_MARKERS = "□○-ㆍ·※"
 FORM_FIELD_RANK = 8
-_RANGE_SEPARATOR = re.compile(r"\s*[.．]?\s*[~〜～∼–-]\s*")
+_REFERENCE_PAGES = re.compile(r"\b(?:19|20)\d{2};\s*\d+(?:\(\d+\))?:\s*\d+\s*[-–]\s*\d*$")
+_COMPARISON_END = re.compile(r"(?:[<>≤≥]|[<>]=)$")
+_RANGE_SEPARATOR = re.compile(r"\s*(?:[.．]?\s*[~〜～∼–-]|,)\s*")
 
 
 def _is_separator(line):
@@ -86,11 +89,17 @@ def _range_end(line, marker, rank, number):
     separator = _RANGE_SEPARATOR.match(line, len(marker))
     if separator is None:
         return None
-    rest = line[separator.end():]
-    end = _marker(rest)
-    if end is None or end[1] != rank or end[2] <= number:
-        return None
-    label = "".join(rest[len(end[0]):].split()).strip(".．。")
+    end = marker, rank, number
+    offset = len(marker)
+    while separator is not None:
+        following = _marker(line[separator.end():])
+        if (following is None or following[1] != rank or following[2] <= end[2]
+                or (separator[0].strip() == "," and following[2] != end[2] + 1)):
+            return None
+        end = following
+        offset = separator.end() + len(end[0])
+        separator = _RANGE_SEPARATOR.match(line, offset)
+    label = "".join(line[offset:].split()).strip(".．。")
     if label.startswith(("(", "（")) and label.endswith((")", "）")):
         label = label[1:-1].rstrip(".．。")
     if label in {"현행과같음", "현행", "생략"}:
@@ -127,18 +136,42 @@ def _form_fields(markers, indents, table_boundaries):
     return fields
 
 
-def _starts_nested_numbering(lines, markers, indents, index, stack, table_boundaries, after_table):
-    if (index == 0 or not _is_separator(lines[index - 1])
-            or not stack or stack[-1][0] <= 2 or indents[index] <= stack[-1][1]
-            or stack[-1][2]["source_lines"][0] <= after_table):
-        return False
-    for following in range(index + 1, len(markers)):
-        if following in table_boundaries:
-            return False
-        marker = markers[following]
-        if marker is not None:
-            return marker[1:] == (2, 2) and indents[following] == indents[index]
-    return False
+def _numbering_context(lines, markers, indents, boundaries, scopes):
+    groups = defaultdict(list)
+    for index, scope in enumerate(scopes):
+        groups[scope].append(index)
+    fields = {}
+    nested_starts = set()
+    for indices in groups.values():
+        local_markers = [markers[index] for index in indices]
+        local_indents = [indents[index] for index in indices]
+        local_boundaries = {local for local, index in enumerate(indices) if index in boundaries}
+        for index, group in _form_fields(local_markers, local_indents, local_boundaries).items():
+            fields[indices[index]] = indices[group]
+        following = None
+        for local in range(len(indices) - 1, -1, -1):
+            index = indices[local]
+            marker = local_markers[local]
+            if local and marker and marker[1:] == (2, 1) and _is_separator(lines[indices[local - 1]]):
+                end = _range_end(lines[index], *marker)
+                if (end is not None or (following is not None and local_markers[following][1:] == (2, 2)
+                                        and local_indents[following] == local_indents[local])):
+                    nested_starts.add(index)
+            if local_markers[local] is not None:
+                following = local
+            if local in local_boundaries:
+                following = None
+    return fields, nested_starts
+
+
+@dataclass
+class _OutlineScope:
+    stack: list = field(default_factory=list)
+    last_numbers: dict = field(default_factory=dict)
+    special: dict | None = None
+    after_table: int = 0
+    previous_text: str = ""
+    previous_indent: int = 0
 
 
 def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_role=None, line_cells=None):
@@ -160,30 +193,27 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
                   if (view := table["view"])["start"] in line_numbers and view["end"] in line_numbers}
     table_boundaries = {*structured, *(end for end, _ in structured.values()),
                         *(index for index, line in enumerate(stripped) if line == "[표]")}
-    scopes = scope_starts = None
+    scopes = [None] * len(lines)
     if line_cells is not None:
-        positions = list(line_cells)
-        boundaries = set(table_boundaries)
+        for index, cell in enumerate(line_cells):
+            if cell is None:
+                if index == 0 or line_cells[index - 1] is not None or index in table_boundaries:
+                    scopes[index] = ("block", index)
+                else:
+                    scopes[index] = scopes[index - 1]
+            else:
+                scopes[index] = ("unknown", index) if cell == -1 else cell
         for start, (end, _) in structured.items():
-            if 0 < start < end < len(positions):
-                outer = positions[start - 1]
-                if outer is not None and outer >= 0 and outer == positions[end]:
-                    positions[start:end] = [outer] * (end - start)
-                    boundaries.difference_update((start, end))
-        scopes = []
-        for index, cell in enumerate(positions):
-            if index == 0 or cell == -1 or cell != positions[index - 1] or index in boundaries:
-                scope = index
-            scopes.append(scope)
-        scope_starts = {index for index, scope in enumerate(scopes) if index == scope}
-        table_boundaries.update(scope_starts)
-    allow_nesting = line_cells is not None or attachment_role == "annex"
-    form_fields = _form_fields(markers, indents, table_boundaries) if allow_nesting else {}
-    stack = []
+            if 0 < start < end < len(scopes):
+                outer = line_cells[start - 1]
+                if outer is not None and outer >= 0 and outer == line_cells[end]:
+                    scopes[start:end] = [outer] * (end - start)
+                    table_boundaries.difference_update((start, end))
+    form_fields, nested_starts = ({}, set())
+    if line_cells is not None or attachment_role == "annex":
+        form_fields, nested_starts = _numbering_context(stripped, markers, indents, table_boundaries, scopes)
+    states = defaultdict(_OutlineScope)
     sibling_counts = {}
-    last_numbers = {}
-    special = None
-    after_table = 0
     position = 0
 
     while position < len(lines):
@@ -192,20 +222,27 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
         line = stripped[start]
         marker, rank, number = markers[start] or ("", None, None)
         indent = indents[start]
-        if scope_starts is not None and start in scope_starts:
-            stack.clear()
-            special = None
+        state = states[scopes[start]]
+        stack = state.stack
+        previous_text, previous_indent = state.previous_text, state.previous_indent
+        if line:
+            state.previous_text, state.previous_indent = line, indent
+        if line_cells is not None and (
+            (rank == 0 and line == marker and _REFERENCE_PAGES.search(previous_text))
+            or (rank == 2 and not line[len(marker):len(marker) + 1].isspace() and _COMPARISON_END.search(previous_text))
+        ):
+            marker, rank, number = "", None, None
         if start in form_fields:
             rank = FORM_FIELD_RANK
         if rank is not None:
             matching = [depth for depth, (active_rank, _, _) in enumerate(stack) if active_rank == rank]
             if matching and not (
-                allow_nesting and rank == 2 and number == 1
-                and _starts_nested_numbering(stripped, markers, indents, start, stack, table_boundaries, after_table)
+                start in nested_starts and stack[-1][0] > 2 and indent > stack[-1][1]
+                and stack[-1][2]["source_lines"][0] > state.after_table
             ):
                 depth = next((depth for depth in reversed(matching) if stack[depth][1] <= indent), matching[0])
                 del stack[depth:]
-            special = None
+            state.special = None
 
         parent = stack[-1][2] if stack else tree
         if marker:
@@ -213,8 +250,8 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
             node = {"kind": kind, "text": lines[start]}
             segment = marker
         elif start in structured or line == "[표]":
-            if special is not None:
-                parent = special
+            if state.special is not None:
+                parent = state.special
             if start in structured:
                 position, table = structured[start]
                 node = table_block(lines[start:position], table, metadata.get("title", ""))
@@ -222,13 +259,13 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
                 while position < len(lines) and stripped[position] and markers[position] is None and position not in structured:
                     position += 1
                 node = table_block(lines[start:position])
-            after_table = position
+            state.after_table = position
             segment = f"@table-{start + 1}"
         else:
             if not line or _is_separator(line):
-                special = None
-            if special is not None:
-                parent = special
+                state.special = None
+            if state.special is not None:
+                parent = state.special
             node = {"kind": "text", "text": lines[start]}
             segment = f"@text-{start + 1}"
 
@@ -249,12 +286,17 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
         parent["children"].append(node)
 
         if rank is not None:
-            key = form_fields.get(start, parent_id), rank, None if scopes is None else scopes[start]
-            if key in last_numbers:
-                previous_number, previous_marker, previous_line, previous_range = last_numbers[key]
-                if number > previous_number + 1:
-                    if previous_line <= after_table:
+            key = form_fields.get(start, parent_id), rank
+            previous = state.last_numbers.get(key)
+            deleted = "".join(line[len(marker):].split()) == "<삭제>"
+            if previous is not None:
+                previous_number, previous_marker, previous_line, previous_range = previous
+                if number > previous_number + 1 and not deleted:
+                    if previous_line <= state.after_table:
                         previous_range = None
+                    editorial = "".join(previous_text.split()) if previous_indent == indent else ""
+                    if line_cells is not None and editorial in {"(중략)", "(현행과같음)"}:
+                        previous_range = number - 1, previous_marker, editorial == "(중략)"
                     end_number, end_marker, omitted = previous_range or (previous_number, previous_marker, False)
                     diagnostic = {
                         "type": "marker_skip", "previous_marker": end_marker, "previous_line": previous_line,
@@ -265,10 +307,11 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
                     elif omitted and number == end_number + 1:
                         diagnostic.update(type="marker_omission", previous_marker=previous_marker)
                         tree.setdefault("infos", []).append(diagnostic)
-            last_numbers[key] = number, marker, start + 1, _range_end(line, marker, rank, number)
+            if previous is None or not deleted or number <= previous[0] + 1:
+                state.last_numbers[key] = number, marker, start + 1, _range_end(line, marker, rank, number)
             stack.append((rank, indent, node))
         elif marker:
-            special = node
+            state.special = node
 
     return tree
 
@@ -280,7 +323,7 @@ def walk_nodes(tree):
 
 
 def render_text(tree):
-    return "\n".join(node["text"] for node in walk_nodes(tree))
+    return "\n".join(node["text"] for node in sorted(walk_nodes(tree), key=lambda node: node["source_lines"][0]))
 
 
 def _markdown_line(line):

@@ -597,3 +597,38 @@ def test_verify_rejects_invalid_cell_positions(path, coordinates, positions):
     attachment = {"ordinal": 1, "format": "hwpx", "cell_tables": [[path, coordinates]]}
     with pytest.raises(ValueError, match="정규화 본문의 표·셀 위치가 올바르지 않습니다"):
         verify_line_cells(attachment, [{"title": "예시", "body": "1. 기준\n2. 기준", "line_cells": positions}])
+
+
+@pytest.mark.parametrize("role", ["notice", "comparison"])
+def test_publication_rejects_swapped_body_lines_with_matching_database(publication, monkeypatch, role):
+    document, normalized_path, manifest_path, _ = publication
+    attachment = _attachment(2, role)
+    payload = b"notice with two cells"
+    manifest_path.with_name(attachment["stored_name"]).write_bytes(payload)
+    attachment.update(size=len(payload), sha256=hashlib.sha256(payload).hexdigest(), selected=True)
+    manifest = json.loads(manifest_path.read_bytes())
+    manifest["attachments"].append({key: value for key, value in attachment.items()
+                                    if key not in {"parser_version", "parser_status", "selected"}})
+    manifest_path.write_text(json.dumps(manifest))
+    document["input_fingerprint"] = ingest._fingerprint(manifest)
+
+    source = "1. 첫 기준\n2. 다음 기준"
+    extracted = documents.ExtractedText(source, [])
+    extracted.cell_tables = [[[0], [[0, 0], [0, 1]]]]
+    extracted.line_cells = [0, 1]
+    monkeypatch.setattr(verify, "extract_document",
+                        lambda *args, annex: PUBLICATION_TEXT if annex else extracted)
+    document["attachments"].append(dict(attachment, cell_tables=extracted.cell_tables))
+    entry = dict(_entry(attachment["original_name"], source, ordinal=2, class_no=""),
+                 action=role, class_header="", line_cells=[0, 1], attachment_sha256=attachment["sha256"],
+                 block_identity=f"__{role}__{attachment['sha256']}")
+    document["entries"].append(entry)
+    normalized_path.write_text(json.dumps(document))
+    ingest._rebuild_database([document])
+    assert verify.validate() == []
+
+    entry["body"] = "2. 다음 기준\n1. 첫 기준"
+    normalized_path.write_text(json.dumps(document))
+    ingest._rebuild_database([document])
+    assert any("원본 첨부의 본문·표·셀 위치가 정규화 자료와 다릅니다: 첨부 2, 본문 1행" in error
+               for error in verify.validate())

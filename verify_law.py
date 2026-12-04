@@ -181,7 +181,7 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path, *, ext
               or any(entry.get("tables") or "source_body" in entry for entry in entries)):
             raise ValueError(f"선택된 별지 외 첨부에 정규화된 표 항목이 있습니다: 첨부 {ordinal}")
         elif record["parser_status"] == "complete":
-            if attachment["format"] != "pdf":
+            if attachment["format"] != "pdf" or attachment["role"] in {"notice", "comparison"}:
                 verify_attachment_cells(version_dir, attachment, record, entries, extract=extract)
         elif "cell_tables" in record:
             raise ValueError(f"파싱이 완료되지 않은 첨부에 표·셀 위치가 있습니다: 첨부 {ordinal}")

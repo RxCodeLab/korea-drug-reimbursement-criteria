@@ -122,7 +122,7 @@ def test_export_keeps_provenance_and_unique_ids_across_attachments(tmp_path):
 
 def test_verify_rejects_lost_text_and_duplicate_node_ids(monkeypatch):
     document = _document("2100000279912")
-    entry = {**document["entries"][0], "body": "1. 첫째\n2. 둘째"}
+    entry = {**document["entries"][0], "body": "1. 첫째\n2. 둘째", "line_cells": [None, None]}
     document["entries"] = [entry]
     _, tree = next(entry_trees(document))
     first, second = tree["children"]
@@ -314,7 +314,8 @@ def test_2025_224_nested_pair_cannot_take_next_cell_as_lookahead_or_parent():
     assert (nodes[7], nodes[9]) == ("1)", "2)")
     assert render_text(tree) == body
     other = parse(body, attachment_role="notice", line_cells=[0] * 5 + [1, 1, 1, 0])
-    assert next(node for node in walk_nodes(other) if node["source_lines"] == [9, 9])["id"] == "2)"
+    assert next(node for node in walk_nodes(other) if node["source_lines"] == [9, 9])["id"] == "나./3)/(가)/2)"
+    assert render_text(other) == body
 
 
 @pytest.mark.parametrize("label", ["생략", "현행과 같음"])
@@ -360,3 +361,20 @@ def test_markers_resume_in_outer_cell_after_a_structured_table(monkeypatch):
     assert (warning["previous_marker"], warning["marker"]) == ("1.", "3.")
     assert any(node["id"] == "1./가." for node in walk_nodes(tree))
     assert render_text(tree) == body
+
+
+@pytest.mark.parametrize("interruption", [1, -1])
+def test_number_gap_is_detected_after_returning_to_cell(interruption):
+    body = "1. 첫 항목\n다른 줄\n3. 셋째 항목"
+    tree = parse(body, attachment_role="notice", line_cells=[0, interruption, 0])
+    warning, = tree["warnings"]
+    assert (warning["previous_line"], warning["line"]) == (1, 3)
+    assert render_text(tree) == body
+
+
+
+def test_listed_editorial_markers_cover_the_next_number_in_the_same_cell():
+    body = "나., 다. (현행과 같음)\n다른 셀\n라. 다음"
+    tree = parse(body, attachment_role="notice", line_cells=[0, 1, 0])
+    assert not tree["warnings"]
+    assert not tree.get("infos")

@@ -1315,6 +1315,12 @@ def test_hwp_page_fallback_recovers_product_space_from_source_paragraph(
     assert item["title"] == "A 주사제 (품명: 트렘피어프리 필드시린지주)"
 
 
+def test_pdf_page_fallback_keeps_uncertain_product_boundary() -> None:
+    pdf_text = documents.ExtractedText("[142] A 주사제 (품명: 심퍼니프리필드시\n린지주)\n1. 보기", [])
+    (item,) = ingest.split_blocks(pdf_text)
+    assert item["title"] == "A 주사제 (품명: 심퍼니프리필드시 린지주)"
+
+
 def test_hwpx_cell_catalog_and_alignment_follow_nested_grid(tmp_path, monkeypatch):
     from zipfile import ZipFile
 
@@ -1341,7 +1347,15 @@ def test_hwpx_cell_catalog_and_alignment_follow_nested_grid(tmp_path, monkeypatc
     body = "첨부 본문\n제목\n개정안\n①∼⑥ (생략)\n(생략)\n⑦ 다음\n2.0"
     monkeypatch.setattr(documents, "_extract_text_payload", lambda _: body)
     monkeypatch.setattr(documents, "_rhwp_json", lambda *_: {"tableCount": 1, "tables": [table]})
+    monkeypatch.setattr(documents, "_render_tree_pages", lambda _: [])
     result = documents.extract_document(path, "hwpx", annex=False)
     assert result == body
     assert result.cell_tables == [[[4], [[0, 0], [0, 1]]], [[4, 0, 1, 0], [[0, 0], [0, 1], [1, 0], [1, 1]]]]
-    assert result.line_cells == [None, 0, 1, 2, 3, 4, 5]
+    assert result.line_cells == [None, 0, 1, 2, -1, 4, 5]
+
+
+
+def test_line_alignment_leaves_unsupported_and_ambiguous_cells_unassigned():
+    source = [("고유 머리말", 0), ("같은 문구", 1), ("같은 문구", 2)]
+    assert documents.align_line_cells(source, "고유 머리말\n같은 문구\n없는 문구") == [0, -1, -1]
+    assert documents.align_line_cells(source, "고유 머리말 같은 문구") == [-1]

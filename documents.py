@@ -7,7 +7,6 @@ import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
-from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -25,7 +24,7 @@ from tables import (
 )
 from text_normalization import normalize_punctuation
 
-PARSER_VERSION = "documents-28-cell-positions-rhwp-0.8.4"
+PARSER_VERSION = "documents-31-cell-positions-rhwp-0.8.4"
 RHWP_VERSION = "0.8.4"
 _MAX_RHWP_OUTPUT = 128 * 1024 * 1024
 _MAX_STDERR = 8 * 1024
@@ -163,136 +162,82 @@ class ExtractedText(str):
 
 
 def _compact_lines(text: str) -> list[str]:
-    return ["".join(line.split()) for line in normalize_punctuation(text).translate(_CIRCLED_NUMBERS).split("\n")]
+    text = normalize_punctuation(text).translate(_CIRCLED_NUMBERS).replace("\u200b", "").replace("\ufeff", "")
+    return ["".join(line.split()) for line in text.split("\n")]
 
 
-def _matching_spans(source: str, target: str):
+def _paired_lines(source, target):
     if source == target:
-        yield 0, 0, len(source)
-        return
-    width = 16
-    source_keys = {}
-    for index in range(0, len(source) - width + 1, width):
-        key = source[index:index + width]
-        source_keys[key] = index if key not in source_keys else None
-    target_keys = {}
-    for index in range(len(target) - width + 1):
-        key = target[index:index + width]
-        if source_keys.get(key) is not None:
-            target_keys[key] = index if key not in target_keys else None
-
-    anchors = sorted((source_keys[key], index) for key, index in target_keys.items() if index is not None)
-    tails = []
-    chain = []
-    for left, right in anchors:
-        slot = bisect_left(tails, right - width + 1)
-        previous = chain[slot - 1] if slot else None
-        if slot == len(tails):
-            tails.append(right)
-            chain.append((left, right, previous))
-        elif right < tails[slot]:
-            tails[slot] = right
-            chain[slot] = left, right, previous
-
-    ordered = []
-    link = chain[-1] if chain else None
-    while link is not None:
-        left, right, link = link
-        ordered.append((left, right))
-    a = b = 0
-    for left, right in [*reversed(ordered), (len(source), len(target))]:
-        if left - a <= 1024 and right - b <= 1024:
-            for match in SequenceMatcher(None, source[a:left], target[b:right], autojunk=False).get_matching_blocks():
-                if match.size:
-                    yield a + match.a, b + match.b, match.size
-        elif source[a:left] == target[b:right]:
-            yield a, b, left - a
-        if left < len(source):
-            yield left, right, width
-        a, b = left + width, right + width
+        return {index: index for index in range(len(source))}
+    forward = {right + offset: left + offset
+               for left, right, length in SequenceMatcher(None, source, target, autojunk=False).get_matching_blocks()
+               for offset in range(length)}
+    return {target_index: source_index
+            for left, right, length in SequenceMatcher(None, source[::-1], target[::-1],
+                                                       autojunk=False).get_matching_blocks()
+            for offset in range(length)
+            if forward.get(target_index := len(target) - right - offset - 1)
+            == (source_index := len(source) - left - offset - 1)}
 
 
-def _line_candidates(source, origins, target, start, end, anchors):
-    width = min(12, end - start)
-    if not width:
-        return set()
-    seed = target[start:start + width]
-    if seed not in anchors:
-        anchors[seed] = []
-        if width < 12:
-            location = source.find(seed)
-            while location != -1:
-                anchors[seed].append(location)
-                location = source.find(seed, location + 1)
-    locations = anchors[seed]
-    length = end - start
-    scores = {}
-    for left in locations:
-        right = left + length
-        if source[left:right] != target[start:end]:
-            continue
-        cell = origins[left]
-        if any(origin != cell for origin in origins[left:right]):
-            continue
-        before = after = 0
-        while (before < min(left, start, 384)
-               and source[left - before - 1] == target[start - before - 1]):
-            before += 1
-        while (after < min(len(source) - right, len(target) - end, 384)
-               and source[right + after] == target[end + after]):
-            after += 1
-        scores[cell] = max(scores.get(cell, 0), length + before + after)
-    best = max(scores.values(), default=0)
-    return {cell for cell, score in scores.items() if score == best and (best >= 12 or len(scores) == 1)}
-
-
-def align_line_cells(source, target: str) -> list[int | None]:
-    source_parts = []
-    origins = []
-    for text, cell in source:
-        compact = "".join(_compact_lines(text))
-        source_parts.append(compact)
-        origins.extend([cell] * len(compact))
-    original = "".join(source_parts)
-    target_lines = _compact_lines(target) if target else []
-    target_lines = ["" if _PAGE_NUMBER.fullmatch(line) else line for line in target_lines]
-    body = "".join(target_lines)
-    mapped = [-1] * len(body)
-    for left, right, length in _matching_spans(original, body):
-        mapped[right:right + length] = origins[left:left + length]
-
+def align_line_cells(source, target: str, *, ordered=False) -> list[int | None]:
+    parts = []
+    runs = []
     anchors = defaultdict(list)
-    for index in range(len(original) - 11):
-        anchors[original[index:index + 12]].append(index)
-    position = 0
-    options = []
-    for line in target_lines:
-        end = position + len(line)
-        matches = set(mapped[position:end])
-        if line:
-            candidates = _line_candidates(original, origins, body, position, end, anchors)
-            if len(candidates) == 1 or (candidates and not matches <= candidates):
-                matches = candidates
-        options.append(matches)
-        position = end
-
-    result = [next(iter(cells)) if len(cells) == 1 else -1 for cells in options]
-    known = defaultdict(list)
-    for index, cell in enumerate(result):
-        if cell != -1:
-            known[cell].append(index)
-    for index, choices in enumerate(options):
-        if result[index] != -1 or len(choices) < 2:
+    offset = 0
+    if ordered:
+        source = list(source)
+    for cell, spans in groupby(source, key=lambda span: span[1]):
+        compact = "".join(part for text, _ in spans for part in _compact_lines(text))
+        if not compact or cell == -1:
             continue
-        distances = {}
-        for cell in choices - {-1}:
-            indices = known[cell]
-            following = bisect_left(indices, index)
-            distances[cell] = min((abs(index - at) for at in indices[max(0, following - 1):following + 1]),
-                                  default=129)
-        nearby = [cell for cell, distance in distances.items() if distance <= 128]
-        if len(nearby) == 1:
-            result[index] = nearby[0]
+        runs.append((cell, offset, offset + len(compact)))
+        for index in range(len(compact) - 11):
+            anchors[compact[index:index + 12]].append((len(runs) - 1, offset + index))
+        parts.append(compact)
+        offset += len(compact)
+    original = "".join(parts)
+    lines = _compact_lines(target) if target else []
+    lines = ["" if _PAGE_NUMBER.fullmatch(line) else line for line in lines]
+    body = "".join(lines)
+    options = []
+    start = 0
+    for line in lines:
+        end = start + len(line)
+        scores = {}
+        if line and len(line) < 12 and line not in anchors:
+            locations = anchors[line]
+            for run, (_, left, right) in enumerate(runs):
+                index = original.find(line, left, right)
+                while index >= 0:
+                    locations.append((run, index))
+                    index = original.find(line, index + 1, right)
+        for run, left in anchors.get(line[:12], ()):
+            cell, low, high = runs[run]
+            right = left + len(line)
+            if right > high or not original.startswith(line, left):
+                continue
+            before = after = 0
+            while (before < min(left - low, start, 384)
+                   and original[left - before - 1] == body[start - before - 1]):
+                before += 1
+            while (after < min(high - right, len(body) - end, 384)
+                   and original[right + after] == body[end + after]):
+                after += 1
+            scores[cell] = max(scores.get(cell, 0), before + after)
+        best = max(scores.values(), default=0)
+        options.append({cell for cell, score in scores.items() if score == best or best < 6})
+        start = end
+
+    result = [next(iter(choices)) if len(choices) == 1 else -1 for choices in options]
+    if ordered:
+        source_rows = [(line, cell) for text, cell in source for line in _compact_lines(text)
+                       if line and not _PAGE_NUMBER.fullmatch(line)]
+        target_indices = [index for index, line in enumerate(lines) if line]
+        pairs = _paired_lines([line for line, _ in source_rows], [lines[index] for index in target_indices])
+        for ordinal, at in pairs.items():
+            if pairs.get(ordinal - 1) == at - 1 or pairs.get(ordinal + 1) == at + 1:
+                result[target_indices[ordinal]] = source_rows[at][1]
     for unresolved, run in groupby(range(len(result)), key=lambda index: result[index] == -1):
         if not unresolved:
             continue
@@ -301,10 +246,7 @@ def align_line_cells(source, target: str) -> list[int | None]:
         previous = result[first - 1] if first else -1
         following = result[last + 1] if last + 1 < len(result) else -1
         for index in range(first, last + 1):
-            neighbors = ({previous, following} & options[index]) - {-1}
-            if len(neighbors) == 1:
-                result[index] = next(iter(neighbors))
-            elif not target_lines[index] and previous == following:
+            if previous == following and (previous in options[index] or not lines[index]):
                 result[index] = previous
     return result
 
@@ -325,6 +267,101 @@ def _cell_catalog(tables):
     for table in tables:
         visit(table, [table["index"]])
     return catalog, cells
+
+
+def _render_tree_pages(path):
+    with tempfile.TemporaryDirectory() as directory:
+        try:
+            subprocess.run([_rhwp_executable(), "export-render-tree", str(path), "-o", directory],
+                           check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+            return [json.loads(page.read_bytes()) for page in sorted(Path(directory).glob("render_tree_*.json"),
+                                                                   key=lambda page: int(page.stem.split("_")[-1]))]
+        except RhwpVersionError:
+            raise
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise ExtractionError(f"원본 페이지의 표·셀 위치를 읽지 못했습니다: {path.name}") from exc
+
+
+def _render_line(node):
+    return "".join(_compact_lines("".join(child.get("text", "") for child in node.get("children", ())
+                                          if child["type"] == "TextRun")))
+
+
+def _render_table_cells(table, path, cells, originals):
+    grid = {}
+    nested = defaultdict(list)
+    for cell in table["cells"]:
+        address = cell["row"], cell["col"]
+        cell_path = (*path, *address)
+        origin = cells[cell_path]
+        originals[origin].add("".join(_compact_lines(cell["text"])))
+        grid[address] = origin
+        for child in cell.get("nested", ()):
+            anchor = child.get("containerPath", ())
+            paragraph = anchor[-1].get("paragraph") if anchor else child.get("paragraph")
+            key = paragraph, child["rows"], child["cols"]
+            nested[address, key].append(_render_table_cells(child, (*cell_path, child["index"]), cells, originals))
+    return grid, nested
+
+
+def _rendered_line_cells(pages, tables, cells, source, target, positions):
+    if not pages:
+        return positions
+    originals = defaultdict(set)
+    xml = defaultdict(list)
+    for text, origin in source:
+        if origin is not None and origin >= 0:
+            xml[origin].extend(_compact_lines(text))
+    for origin, parts in xml.items():
+        originals[origin].add("".join(parts))
+    roots = defaultdict(list)
+    for table in tables:
+        key = table["paragraph"], table["control"], table["rows"], table["cols"]
+        roots[key].append(_render_table_cells(table, (table["index"],), cells, originals))
+
+    def walk(node, enclosing=None, address=None, cell=None):
+        kind = node["type"]
+        children = node.get("children", ())
+        if kind == "Table":
+            dimensions = node.get("pi"), node["rows"], node["cols"]
+            candidates = (roots.get((dimensions[0], node.get("ci"), *dimensions[1:]), ())
+                          if enclosing is None else enclosing[1].get((address, dimensions), ()))
+            if len(candidates) > 1:
+                evidence = [(cell["row"], cell["col"], line)
+                            for cell in children if cell["type"] == "Cell"
+                            for child in cell.get("children", ()) if child["type"] == "TextLine"
+                            if (line := _render_line(child))]
+                scores = [sum(len(line) for row, col, line in evidence
+                              if any(line in text for text in originals[grid.get((row, col))]))
+                          for grid, _ in candidates]
+                best = max(scores)
+                candidates = [candidate for candidate, score in zip(candidates, scores) if score == best]
+            for child in children:
+                child_address = (child["row"], child["col"]) if child["type"] == "Cell" else None
+                if len(candidates) == 1:
+                    selected = candidates[0]
+                    cell = selected[0].get(child_address, -1)
+                    yield from walk(child, selected, child_address, cell)
+                else:
+                    yield from walk(child, ({}, {}), child_address, -1)
+            return
+        if kind == "TextLine" and (line := _render_line(node)):
+            yield line, cell
+        for child in children:
+            yield from walk(child, enclosing, address, cell)
+
+    rendered = [row for page in pages for row in walk(page)]
+    target_rows = [(index, line) for index, line in enumerate(_compact_lines(target)) if line]
+    observed = [line.replace("\uf0fc", "✔") for line, _ in rendered]
+    expected = [line for _, line in target_rows]
+    for right, left in _paired_lines(observed, expected).items():
+        index, line = target_rows[right]
+        rendered_line, origin = rendered[left]
+        if origin is None and positions[index] is not None and positions[index] >= 0:
+            positions[index] = None
+        elif origin is not None and origin >= 0 and not _PAGE_NUMBER.fullmatch(line):
+            positions[index] = origin if line == rendered_line and any(line in text for text in originals[origin]) else -1
+    return positions
 
 
 def _section_roots(path):
@@ -353,7 +390,8 @@ def _source_cell_text(path, tables, cells):
     def shape_text(element, origin):
         for paragraph in element.findall(".//{*}drawText/{*}subList/{*}p"):
             for child in paragraph.findall("./{*}run/{*}t"):
-                yield _inline_text(child), origin
+                text = _inline_text(child)
+                yield text.replace("\uf0fc", "✔") if origin is not None and origin < -1 else text, origin
 
     def read_table(element, table, path):
         grid = {(cell["row"], cell["col"]): cell for cell in table["cells"]}
@@ -483,11 +521,13 @@ def _reconstruct_tables(
                 rendered = _table_lines(table, legacy_labels=not preserve_prose, line_cells=line_cells,
                                         criterion_rows=table_rows if has_body_column and not is_comparison else None)
                 if is_comparison:
-                    heading = next((cell["text"] for cell in table["cells"]
-                                    if cell["isHeader"] and _is_class_header(cell["text"])), "")
-                    if heading and heading != "[일반원칙]":
+                    header = next((cell for cell in table["cells"]
+                                   if cell["isHeader"] and _is_class_header(cell["text"])), None)
+                    if header and header["text"] != "[일반원칙]":
+                        heading = header["text"]
                         lines.append(heading)
-                        positions.extend([-1] * (heading.count("\n") + 1))
+                        origin = cells.get((table["index"], header["row"], header["col"]), -1) if cells else -1
+                        positions.extend([origin] * (heading.count("\n") + 1))
             else:
                 rendered = [_render_table_grid(table)]
         except (ExtractionError, KeyError, TypeError, ValueError) as exc:
@@ -582,10 +622,13 @@ def _position_rhwp_text(path, tables, result):
     except (BadZipFile, ET.ParseError, KeyError, OSError, TypeError, ValueError) as exc:
         raise ExtractionError(f"원본 표의 셀 위치를 읽지 못했습니다: {path.name} ({exc})") from exc
     result.cell_tables = catalog
+    target = result.page_text or result
+    positions = align_line_cells(source, target)
+    positions = _rendered_line_cells(_render_tree_pages(path), tables, cells, source, target, positions)
     if result.page_text:
-        result.page_line_cells = align_line_cells(source, result.page_text)
+        result.page_line_cells = positions
     else:
-        result.line_cells = align_line_cells(source, result)
+        result.line_cells = positions
     return result
 
 

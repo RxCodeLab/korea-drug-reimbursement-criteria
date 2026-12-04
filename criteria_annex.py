@@ -610,6 +610,7 @@ def _rendered_line_cells(entry, cells):
 def parse_annex_entries(text: str, attachment: dict, record: dict) -> list[dict]:
     entries = []
     parsed, sections = split_annex(text, include_matching_title=True)
+    structural_entries = {(entry["title"], entry["body"]) for entry in [*parsed, *sections]}
     if page_text := getattr(text, "page_text", ""):
         parsed, old_sections = _existing_annex_text(parsed, normalize_punctuation(page_text))
         for section in sections:
@@ -642,15 +643,21 @@ def parse_annex_entries(text: str, attachment: dict, record: dict) -> list[dict]
         sources = [entry.get("source_body", entry["body"]) for entry in blocks]
         body = "\n".join(sources)
         positioned = list(zip(text.split("\n"), text.line_cells))
-        projected = align_line_cells(positioned, body)
+        projected = align_line_cells(positioned, body, ordered=True)
+        page_projection = None
         if text.page_line_cells is not None:
             pages = list(zip(text.page_text.split("\n"), text.page_line_cells))
-            page_projection = align_line_cells(pages, body)
-            projected = [page if page != -1 else original for page, original in zip(page_projection, projected)]
+            page_projection = align_line_cells(pages, body, ordered=True)
         start = 0
         for entry, source in zip(blocks, sources):
             end = start + source.count("\n") + 1
-            entry["line_cells"] = _rendered_line_cells(entry, projected[start:end]) if source else []
+            positions = projected[start:end]
+            if page_projection is not None:
+                preferred, fallback = page_projection[start:end], positions
+                if (entry["title"], source) in structural_entries:
+                    preferred, fallback = fallback, preferred
+                positions = [primary if primary != -1 else secondary for primary, secondary in zip(preferred, fallback)]
+            entry["line_cells"] = _rendered_line_cells(entry, positions) if source else []
             start = end
     row_counts: Counter[tuple[str, str]] = Counter()
     for block in parsed:
