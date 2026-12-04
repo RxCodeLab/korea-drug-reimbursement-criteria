@@ -9,7 +9,7 @@ from drug_criteria.storage.mfds_public import iter_mfds_records
 
 from drug_criteria.sources.mfds import collector as fetch_mfds
 from drug_criteria.verify import runner as verify
-from mfds_test_support import (
+from tests.mfds_test_support import (
     api_item,
     history_link,
     history_page,

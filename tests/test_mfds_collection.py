@@ -7,7 +7,7 @@ import pytest
 from drug_criteria.cli import fetch_mfds as mfds_cli
 from drug_criteria.sources.mfds import client
 from drug_criteria.sources.mfds import collector as fetch_mfds
-from mfds_test_support import (
+from tests.mfds_test_support import (
     FakeApi,
     SERVICE_KEY,
     api_item,

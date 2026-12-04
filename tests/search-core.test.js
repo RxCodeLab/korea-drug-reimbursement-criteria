@@ -211,7 +211,7 @@ const shards = (rows, blockRows) => {
   return path => Promise.resolve(files[path] ?? { build: 'b', grams: {} });
 };
 
-test('gramBucket matches build_site.gram_bucket', () => {
+test('gramBucket matches search.mfds_indexes.gram_bucket', () => {
   assert.equal(core.gramBucket('다파'), 40);
   assert.deepEqual(core.gramsOf('다파글리'), ['다파', '파글', '글리']);
 });
@@ -272,7 +272,7 @@ test('fragments skip punctuation; a term with no indexed fragment uses the full 
   assert.deepEqual(result.matches.map(([, row]) => full.seqs[row]), [1]);
 });
 
-// A few entries of build_site.PRODUCT_STRIPPED, longest first as the page receives them.
+// A few entries of search.names.PRODUCT_STRIPPED, longest first as the page receives them.
 const SUFFIXES = ['프로판디올수화물', '포르메이트', '오수화물', '시트르산', '염산염', '나트륨', '수화물'];
 test('productBase drops salts but keeps salts that name the drug', () => {
   assert.equal(core.productBase('다파글리플로진프로판디올수화물', SUFFIXES), '다파글리플로진');
