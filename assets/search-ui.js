@@ -1,4 +1,3 @@
-// DOM rendering. render_index_page substitutes placeholders by plain string replace, so never spell them out in comments.
 const {MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,indicationGroups,productTerms,productResults,searchTerms,groupRepresentative,shortProductName,numberedLines,ingredientLabel}=SearchCore;
 const q=document.querySelector('#q'),bar=document.querySelector('.bar'),counts=document.querySelector('#result-counts'),status=document.querySelector('#status'),root=document.querySelector('#results'),intro=document.querySelector('#intro');
 const pageTitle=document.title;
@@ -8,7 +7,6 @@ const actionLabel=action=>actionLabels[action]??action;
 const roleRanks=__ROLE_RANKS__;
 const productSuffixes=__PRODUCT_SUFFIXES__;
 const roleRank=role=>roleRanks[role]??Object.keys(roleRanks).length;
-// Keeps the date and notice number from breaking at their hyphens on narrow screens.
 const versionHeader=(record,separator=' · ')=>{
   const header=document.createDocumentFragment();
   header.append(el('span',`${dateLabel(record.effective_date)} 시행`,'revision-date'),separator,
@@ -16,11 +14,9 @@ const versionHeader=(record,separator=' · ')=>{
   return header;
 };
 const noticeLink=(seq,label='국가법령정보센터 원문')=>{const a=el('a',label);a.href=`https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=${encodeURIComponent(seq)}`;a.target='_blank';a.rel='noopener';return a};
-// data-kind selects the badge color in CSS.
 const badge=(text,kind)=>{const n=el('span',text,'badge');if(kind)n.dataset.kind=kind;return n};
 const byRole=(a,b)=>roleRank(a.role)-roleRank(b.role)||a.ordinal-b.ordinal;
 function groupDocuments(records){return groupsBy(records,'sequence').map(items=>items.sort(byRole)).sort((a,b)=>byNewest(a[0],b[0]))}
-// Builds the content on first open; bodies can be tens of KB each.
 function lazyDetails(summary,build,cls){
   const details=el('details',undefined,cls);details.append(summary);
   let built=false;
@@ -62,8 +58,8 @@ function officialHiraUrl(url){
 }
 function revisionNode(record,latest){
   const hira=Boolean(record.hira_url);
-  const revision=el('div',undefined,latest&&!hira?'criterion-revision latest':'criterion-revision');
-  const head=el('p',undefined,'revision');
+  const revision=el('div',undefined,'criterion-revision');
+  const head=el('h4',undefined,'revision');
   const badges=el('span',undefined,'revision-badges');
   if(hira)badges.append(badge('수록 기준'));
   else if(latest)badges.append(badge('최신','latest'));
@@ -90,7 +86,6 @@ function revisionNode(record,latest){
   },'rev'));
   return revision;
 }
-// Draws count items limit at a time, with a '더 보기' button for the rest.
 function paged(section,count,limit,drawOne,moreLabel,list=section){
   const more=el('button',undefined,'more');more.type='button';
   let drawn=0;
@@ -108,7 +103,6 @@ function paged(section,count,limit,drawOne,moreLabel,list=section){
   section.append(more);
   draw();
 }
-// items holds only matching revisions, so the first one is labeled latest only if it really is.
 function criterionNode(items){
   const article=el('article',undefined,'criterion'),newest=items[0],latest=data.criteria.latest.get(newest.key);
   article.append(el('h3',newest.title));
@@ -118,7 +112,6 @@ function criterionNode(items){
   const revisionCount=data.criteria.revisionsOf.get(newest.key)||items.length;
   meta.push(newest.hira_url&&revisionCount===1?'기준 1건 수록':`개정 이력 ${revisionCount.toLocaleString()}건`);
   article.append(el('p',meta.join(' · '),'meta'));
-  // Korean names from the MFDS items the title matches; they are why a brand search finds this criterion.
   if(newest.aliases){
     const[ingredient,brands]=newest.aliases.split('\n');
     article.append(el('p',`식약처 허가 성분명: ${ingredient}`+(brands?` · 허가 품목: ${brands} 등`:''),'meta names'));
@@ -138,13 +131,15 @@ function criteriaNode(groups){
 }
 function appendDocuments(groups,container){
   for(const items of groups){
-    const section=el('section',undefined,'notice'),head=el('p',undefined,'revision');
-    head.append(versionHeader(items[0]));
-    for(const role of[...new Set(items.map(item=>item.role))].sort((a,b)=>roleRank(a)-roleRank(b)))head.append(' ',badge(actionLabel(role),'role'));
-    head.append(' · ',noticeLink(items[0].sequence));
-    section.append(head);
+    const section=el('section',undefined,'notice'),head=el('h3',undefined,'revision');
+    head.append(versionHeader(items[0],''));
+    const source=el('p',undefined,'meta revision-source');
+    source.append(noticeLink(items[0].sequence));
+    section.append(head,source);
     for(const record of items){
-      const summary=el('summary');summary.append(badge(actionLabel(record.role),'role'),` ${record.title}`);
+      const summary=el('summary'),title=el('h4');
+      title.append(record.title,' ',badge(actionLabel(record.role),'role'));
+      summary.append(title);
       section.append(lazyDetails(summary,details=>details.append(el('pre',bodyText(record),'notice-body')),'rev'));
     }
     container.append(section);
@@ -170,7 +165,6 @@ function loadOnOpen(details,body,label,load,draw){
   };
   details.addEventListener('toggle',()=>{if(details.open)run()});
 }
-// Resolves the item file, or null when it could not be fetched.
 async function loadItem(item){
   const version=item.detail_version,url=`mfds/items/${item.item_seq}.json?v=${version}`;
   const check=file=>{
@@ -187,15 +181,15 @@ async function loadItem(item){
 const revisionDate=revision=>revision.official_revision_date?`허가사항 변경일 ${revision.official_revision_date}`
   :`${revision.first_observed_at.slice(0,10)} ~ ${revision.last_observed_at.slice(0,10)} 확인`;
 const eeText=text=>el('div',numberedLines(text),'ee');
-// Current indication and its earlier versions, laid out like a criterion's latest and earlier revisions.
 function currentNode(revision){
-  const box=el('div',undefined,'current'),head=el('p',undefined,'revision');
+  const box=el('div',undefined,'current'),head=el('h5',undefined,'revision');
   head.append(badge('최신','latest'),' ',revisionDate(revision));
   box.append(head,eeText(revision.ee_text));
   return box;
 }
 function olderNode(count,note,loadDoc){
-  const older=el('details',undefined,'older');older.append(el('summary',`이전 효능·효과 ${count.toLocaleString()}건`));
+  const older=el('details',undefined,'older'),heading=el('summary');
+  heading.append(el('h5',`이전 효능·효과 ${count.toLocaleString()}건`));older.append(heading);
   loadOnOpen(older,older,'이전 효능·효과',loadDoc,doc=>{
     if(note)older.append(el('p',note,'meta'));
     for(const revision of(doc.revisions||[]).slice(1)){
@@ -212,31 +206,33 @@ function mfdsGroupNode(index,bucket){
   for(const match of bucket)if(index.revisions[match[1]]>index.revisions[richest[1]])richest=match;
   const representative=materializeMfds(index,best[1],best[0]);
   const historyProduct=representative.revision_count>1?representative:materializeMfds(index,richest[1],richest[0]);
-  const summary=el('summary');
-  summary.append(el('span',shortProductName(representative.item_name,representative.main_item_ingr),'product-name'));
+  const summary=el('summary'),title=el('h4',shortProductName(representative.item_name,representative.main_item_ingr));
+  summary.append(title);
   const productInfo=[];
   if(representative.withdrawn)productInfo.push(representative.withdrawn);
   const totalWithdrawn=withdrawn+Number(Boolean(representative.withdrawn));
   if(bucket.length>1)productInfo.push(`같은 효능·효과 품목 ${bucket.length.toLocaleString()}개`+(totalWithdrawn?` (허가 종료 ${totalWithdrawn.toLocaleString()}개 포함)`:''));
-  if(productInfo.length)summary.append(el('span',productInfo.join(' · '),'product-info'));
+  if(productInfo.length)title.append(el('span',productInfo.join(' · '),'product-info'));
   const group=lazyDetails(summary,()=>{
     if(bucket.length<2)return;
     const members=el('section',undefined,'group-members'),entries=el('ul');
-    members.append(el('h4','묶음에 포함된 품목'),entries);
+    members.append(el('h5','묶음에 포함된 품목'),entries);
     paged(members,bucket.length,MFDS_GROUP_LIMIT,(i,frag)=>{
       const[tier,row]=bucket[i];
       const item=materializeMfds(index,row,tier);
       frag.append(el('li',item.item_name+(item.withdrawn?` · ${item.withdrawn}`:'')));
     },left=>`남은 묶음 품목 ${left}개 더 보기`,entries);
-    group.insertBefore(members,body);
+    content.prepend(members);
   },'product');
   const permit=representative.permit_date?`허가 ${dateLabel(representative.permit_date)}`:'허가일 미상';
   const meta=el('p',[`대표 품목: ${representative.item_name}`,representative.entp_name,permit,representative.withdrawn].filter(Boolean).join(' · '),'meta group-meta');
   const source=el('a','식약처 원문');
   source.href=representative.source_url;source.target='_blank';source.rel='noopener';
-  meta.append(document.createTextNode(' · '),source);
-  const body=el('div');
-  group.append(meta,body);
+  const sourceGroup=el('span',undefined,'group-source');
+  sourceGroup.append('· ',source);
+  meta.append(' ',sourceGroup);
+  const content=el('div',undefined,'product-content'),body=el('div');
+  content.append(meta,body);group.append(content);
   loadOnOpen(group,body,'효능·효과',()=>loadItem(representative),doc=>{
     const revisions=doc.revisions||[];
     body.append(revisions.length?currentNode(revisions[0]):el('p','효능·효과 정보가 없습니다.','meta'));
@@ -262,7 +258,6 @@ function mfdsNode(index,matches){
   },left=>`남은 품목 묶음 ${left}개 더 보기`);
   return section;
 }
-// Scrolls without touching location.hash so the ?q= URL stays intact.
 function jump(label,id){
   const a=el('a',label);a.href=`#${id}`;
   a.addEventListener('click',event=>{
@@ -293,11 +288,10 @@ function updateRows(container,rows,entries){
 }
 const countRows=new Map(),statusRows=new Map();
 if(status.firstElementChild)statusRows.set('criteria-loading',status.firstElementChild);
-function setStatus(links=[],empty=false){
+function setStatus(links=[],empty=false,documentsOnly=false){
   updateRows(counts,countRows,links);
-  updateRows(status,statusRows,stateNotes(empty));
+  updateRows(status,statusRows,stateNotes(empty,documentsOnly));
 }
-// mfds tracks only the full product index, which is downloaded when a query needs too many blocks.
 const data={criteria:{rows:null,latest:new Map(),revisionsOf:new Map(),state:'loading'},mfds:{full:null,promise:null,state:'idle'},documents:{rows:null,state:'idle'}};
 const PRODUCT_NOTES={short:'식약처 허가 품목은 검색어를 두 글자 이상 입력하세요.',loading:'식약처 허가 품목 검색 자료를 불러오는 중…'};
 function retryButton(label,retry){
@@ -315,7 +309,7 @@ function failurePanel(title,message,label,retry){
   panel.append(el('strong',title),el('p',message),retryButton(label,retry));
   return panel;
 }
-function stateNotes(empty){
+function stateNotes(empty,documentsOnly){
   const notes=[];
   const message=(key,text)=>notes.push([key,()=>el('p',text)]);
   if(data.criteria.state==='loading')message('criteria-loading','급여기준 검색 자료를 불러오는 중…');
@@ -347,23 +341,23 @@ function stateNotes(empty){
       }));return row;
     }]);
   }
+  if(documentsOnly)message('documents-only','입력한 문구와 일치하는 급여기준·허가 품목은 없습니다. 급여 적용 여부는 공식 고시 또는 심평원에서 확인하세요.');
   if(empty)message(`empty:${view.query}`,'문구 일치 결과 0건');
   return notes;
 }
 const queryTerms=()=>searchTerms(committedQuery);
 const matching=(records,terms)=>(records||[]).filter(record=>terms.some(term=>record.searchFields.some(field=>field.includes(term))));
-// Results for the query on screen. Datasets that arrive later replace only their own section, so open
-// entries and '더 보기' pages elsewhere survive.
 let view=null;
 function documentsNode(documents){
   if(!documents.length)return null;
   const heading=el('summary'),related=lazyDetails(heading,details=>appendDocuments(groupDocuments(documents),details),'block related');
-  heading.append(el('h2',`관련 고시문 및 첨부자료 ${documents.length.toLocaleString()}건`));
+  const title=el('h2',`관련 고시문 및 첨부자료 ${documents.length.toLocaleString()}건`);
+  title.append(' ',el('span','펼치기','show-body'),el('span','접기','hide-body'));
+  heading.append(title);
   related.id='sec-docs';
   return related;
 }
 function renderStatus(){
-  // Empty sections are left out; the empty-result message covers a query that finds nothing.
   const count=(n,label,unit,id)=>{
     if(!n)return null;
     const text=`${label} ${n.toLocaleString()}${unit}`,link=countRows.get(id);
@@ -378,7 +372,9 @@ function renderStatus(){
   const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&['ready','short','none'].includes(view.products.state);
   const existing=root.querySelector(':scope>.empty');
   const empty=complete&&root.childElementCount===Number(Boolean(existing));
-  setStatus(links,empty);
+  const documentsOnly=complete&&view.documents.length>0&&!view.criteria.length&&
+    view.products.state==='ready'&&!view.products.matches.length;
+  setStatus(links,empty,documentsOnly);
   if(!empty)existing?.remove();
   else if(!existing){
     const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
@@ -403,7 +399,6 @@ function render(){
     return;
   }
   const products=productTerms(terms);
-  // 'short' notes the two-character minimum; 'none' is a date or notice-number query, which names no product.
   const productState=products.length?'loading':terms.some(term=>Array.from(term).length<2)?'short':'none';
   view={query:terms.join(' '),criteria:groupCriteria(matching(data.criteria.rows,terms),terms),
         products:{state:productState},documents:matching(data.documents.rows,terms)};
@@ -418,7 +413,6 @@ function placeSection(id,node,before){
   if(node)root.insertBefore(node,before?document.getElementById(before):null);
   renderStatus();
 }
-// Responses for a query no longer on screen are dropped.
 function showProducts(current,terms){
   if(view!==current)return;
   current.products={state:'loading'};
@@ -433,7 +427,6 @@ function showProducts(current,terms){
     placeSection('sec-mfds',null);console.error(error);
   });
 }
-// Called when the documents index finishes loading.
 function refreshDocuments(){
   const terms=queryTerms();
   if(!view||view.query!==terms.join(' ')){render();return}
@@ -446,11 +439,9 @@ let committedQuery=q.value,composing=false;
 const syncUrl=()=>{history.replaceState(null,'',queryTerms().length?`?q=${encodeURIComponent(committedQuery.trim())}`:location.pathname)};
 let renderTimer=null;const scheduleRender=()=>{clearTimeout(renderTimer);renderTimer=setTimeout(render,150)};
 const getJson=(url,options)=>fetch(url,options).then(r=>{if(!r.ok)throw new Error(`HTTP ${r.status}`);return r.json()});
-// Product files of one build only: a file from another build would pair rows with the wrong row numbers.
 const mfdsBuild=__MFDS_BUILD__;
 class StaleBuild extends Error{}
 const checkBuild=file=>{if(file.build!==mfdsBuild)throw new StaleBuild(`product data build ${file.build}`);return file};
-// Bounded caches: a phone browsing many queries should not keep every block it ever loaded.
 const MFDS_FILE_CACHE=200,PRODUCT_QUERY_CACHE=8;
 const remember=(cache,key,value,limit)=>{cache.set(key,value);if(cache.size>limit)cache.delete(cache.keys().next().value);value.catch(()=>{if(cache.get(key)===value)cache.delete(key)})};
 const mfdsFiles=new Map();
@@ -458,7 +449,6 @@ function loadMfds(path){
   if(!mfdsFiles.has(path))remember(mfdsFiles,path,getJson(`mfds/${path}?v=${mfdsBuild}`).then(checkBuild),MFDS_FILE_CACHE);
   return mfdsFiles.get(path);
 }
-// The full product index (~1MB) is fetched once, and only when a query needs too many blocks.
 function fullIndex(){
   if(!data.mfds.promise){
     data.mfds.state='loading';
@@ -512,7 +502,6 @@ const handleInput=()=>{commitInput();scheduleRender()};
 q.addEventListener('compositionstart',()=>{composing=true;clearTimeout(renderTimer)});
 q.addEventListener('compositionend',()=>{composing=false;handleInput()});
 q.addEventListener('input',event=>{if(!composing&&!event.isComposing)handleInput()});
-// Enter searches at once; on touch screens it also closes the keyboard so the results are visible.
 q.addEventListener('keydown',event=>{
   if(event.key!=='Enter'||composing||event.isComposing||event.keyCode===229)return;
   clearTimeout(renderTimer);
@@ -520,6 +509,9 @@ q.addEventListener('keydown',event=>{
   render();
   if(matchMedia('(pointer:coarse)').matches)q.blur();
 });
-// Focus the box only on a fresh desktop visit; on phones and ?q= links the keyboard would cover the results.
 if(!queryTerms().length&&matchMedia('(pointer:fine)').matches)q.focus();
-intro.addEventListener('click',event=>{const button=event.target.closest('button[data-q]');if(!button)return;q.value=button.dataset.q;commitInput();render()});
+intro.addEventListener('click',event=>{
+  const button=event.target.closest('button[data-q]');if(!button)return;
+  q.value=button.dataset.q;commitInput();render();
+  if(event.detail===0&&intro.hidden)q.focus();
+});

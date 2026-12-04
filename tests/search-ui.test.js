@@ -54,6 +54,7 @@ function page(search = '', respond = () => []) {
     return node;
   }
   document.createElement = element;
+  document.createTextNode = text => text;
   document.createDocumentFragment = () => element('#fragment');
   for (const key of ['#q', '.bar', '#result-counts', '#status', '#results', '#intro']) nodes.set(key, element('div'));
   nodes.get('.bar').offsetHeight = 20;
@@ -365,4 +366,45 @@ test('home chips search by their ingredient or effective date', () => {
   assert.equal(run('view.query'), '2026-12-01');
   assert.deepEqual(urls, ['?q=Marstacimab', '?q=2026-12-01']);
   assert.equal(intro.hidden, true);
+});
+
+test('keyboard example activation transfers focus without focusing on touch clicks', () => {
+  for (const detail of [0, 1]) {
+    const { nodes, run, document, element } = page();
+    const intro = nodes.get('#intro'), button = element('button');
+    const input = nodes.get('#q'), other = element('div');
+    button.dataset.q = '2026-12-01';
+    (detail === 0 ? button : other).focus();
+    intro.fire('click', { detail, target: { closest: () => button } });
+    assert.equal(run('view.query'), '2026-12-01');
+    assert.equal(intro.hidden, true);
+    assert.equal(document.activeElement, detail === 0 ? input : other);
+  }
+});
+
+test('document-only matches explain the empty criteria and product results after loading', () => {
+  const { nodes, run } = page();
+  run(`data.criteria.state='ready'; data.documents.state='ready';
+    view={query:'sglt2',criteria:[],documents:[{}],products:{state:'loading'}}; renderStatus()`);
+  const message = '입력한 문구와 일치하는 급여기준·허가 품목은 없습니다. 급여 적용 여부는 공식 고시 또는 심평원에서 확인하세요.';
+  const status = nodes.get('#status');
+  assert.ok(!status.children.some(node => node.textContent === message));
+  run("view.products={state:'ready',matches:[]}; root.append(el('details')); renderStatus()");
+  assert.ok(status.children.some(node => node.textContent === message));
+});
+
+test('product metadata keeps the separator and official link in one inline group', () => {
+  const { run } = page();
+  const product = run(`mfdsGroupNode(buildMfdsIndex({
+    item_seq:[1],item_name:['한글정'],entp_name:[0],main_item_ingr:[0],main_item_ingr_eng:[0],
+    permit_date:[0],revision_count:[1],content_group:[0],withdrawn:[0],detail_version:['1'],
+    dicts:{entp_name:['제조사'],main_item_ingr:['한글'],main_item_ingr_eng:['Test'],permit_date:['20200101'],withdrawn:['']}
+  }),[[0,0]])`);
+  const content = product.children.find(node => node.className === 'product-content') || product;
+  const meta = content.children.find(node => node.className === 'meta group-meta');
+  const source = meta.children.at(-1);
+  assert.equal(source.className, 'group-source');
+  assert.equal(source.children[0], '· ');
+  assert.equal(source.children[1].textContent, '식약처 원문');
+  assert.match(source.children[1].href, /^https:\/\/nedrug\.mfds\.go\.kr\//);
 });

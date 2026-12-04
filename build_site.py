@@ -449,7 +449,7 @@ BASE_CSS = (
     "h1,h2,h3,summary{word-break:keep-all;overflow-wrap:anywhere;line-height:1.35}h1{font-size:clamp(1.4rem,5vw,1.9rem);margin:0 0 .4rem}"
     "a{color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}"
     ".meta,.hint{color:var(--muted)}.notice-body{font-family:inherit;font-size:.9375rem;line-height:1.65;word-break:keep-all;"
-    "white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:.8rem;border-radius:4px}"
+    "white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:.75rem;border-radius:.25rem}"
     ".notice-paragraph-gap{display:block;white-space:normal;height:1lh}"
     ".notice-heading{font-weight:700}.revision-date,.revision-badges{display:inline-block;white-space:nowrap}"
     ".revision-badges .badge+.badge{margin-inline-start:.25rem}"
@@ -467,40 +467,62 @@ __HEAD_META__
 <style>
 __BASE_CSS__
 .hint{margin:0 0 .8rem}
-input{width:100%;box-sizing:border-box;padding:.8rem;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--muted);border-radius:6px}input:focus{border-color:var(--accent)}
-#q::placeholder{color:var(--muted);opacity:1}
-#result-counts{display:flex;flex-wrap:wrap;gap:.2rem 1rem;margin:.45rem 0;font-size:.9375rem}#result-counts:empty{display:none}
-@media(width > 600px){.bar{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem;border-bottom:1px solid var(--line)}}
-@media(max-width:600px){.bar{display:contents}.bar-input{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem;border-bottom:1px solid var(--line)}}
+#q{width:100%;box-sizing:border-box;padding:.8rem;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--muted);border-radius:.375rem}
+#q:focus{border-color:var(--accent)}#q::placeholder{color:var(--muted);opacity:1}
+#result-counts{display:flex;flex-wrap:wrap;gap:.2rem 1rem;margin:.5rem 0 0;font-size:.9375rem}#result-counts:empty{display:none}
+@media(width > 600px){.bar{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem}}
+@media(max-width:600px){.bar{display:contents}.bar-input{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem}}
 #result-counts a{white-space:nowrap}#status{font-size:.9375rem}#status>p{margin:.35rem 0}.item-status{margin:.4rem 0;font-size:.9375rem}
-.search-failure{margin:.65rem 0;padding:.65rem .8rem;color:var(--fg);background:var(--del-bg);border-inline-start:4px solid var(--del);border-radius:4px}.search-failure strong{color:var(--del);font-size:1rem}.search-failure p{margin:.25rem 0 .55rem}.search-failure a{display:inline-block;margin:.3rem 0 .15rem .65rem}
-.intro{margin:1.15rem 0;color:var(--muted)}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
-#query-help{margin:.4rem 0;font-size:.9375rem}.retry{font:inherit;color:var(--accent);background:var(--bg);border:1px solid var(--control-line);border-radius:6px;padding:.2rem .55rem;cursor:pointer}
+.search-failure{margin:.65rem 0;padding:.75rem 1rem;color:var(--fg);background:var(--del-bg);border-radius:.25rem}
+.search-failure strong{color:var(--del);font-size:1rem;font-weight:700}.search-failure p{margin:.25rem 0 .5rem}.search-failure a{margin-inline-start:.65rem}
+.intro{margin:.75rem 0;color:var(--muted)}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:0}
+#query-help{margin:.75rem 0 0}.retry{font:inherit;color:var(--accent);background:var(--bg);border:1px solid var(--control-line);border-radius:.375rem;padding:.2rem .55rem;cursor:pointer}
 .examples button{font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:.3rem .9rem;cursor:pointer}
-.block{margin:1.8rem 0;scroll-margin-top:7rem}.block>h2,.related>summary>h2{font-size:1.3rem;margin:0 0 .4rem;padding-bottom:.35rem;border-bottom:1px solid var(--line)}
-.criterion{padding:.5rem 0 .9rem;border-bottom:1px solid var(--line)}.criterion:last-child{border-bottom:0}.criterion h3{font-size:1.1rem;margin:.6rem 0 .2rem}.criterion>.meta{margin:0 0 .5rem;font-size:.92rem}.criterion>.names{margin:-.3rem 0 .5rem}
-.mfds h3{font-size:1rem;margin:1.5rem 0 .3rem;padding-left:.55rem;border-left:3px solid var(--accent)}.mfds>.meta{font-size:.92rem}.group-meta{font-size:.9rem;margin:.4rem 0}
-details.product{border-color:var(--control-line)}.product-info{display:block;margin:.2rem 0 0 1.125rem;color:var(--muted);font-size:.9rem;font-weight:400}
-.group-members{margin:.65rem 0;font-size:.9375rem}.group-members h4{margin:0}.group-members ul{margin:.25rem 0;padding-inline-start:1.25rem;overflow-wrap:anywhere}
-.criterion,.mfds{word-break:keep-all;overflow-wrap:anywhere}
-.ee{white-space:pre-line;word-break:keep-all;overflow-wrap:break-word;line-height:1.7;margin:.4rem 0;padding:.7rem .8rem;background:var(--soft);border-radius:4px}.rev>.ee{margin-bottom:.2rem}
-.product .current{margin:.65rem 0 .45rem}.current>.revision{margin-top:0}
-details{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}summary{cursor:pointer;font-weight:600}
-.older{border:0;padding:0}.older>summary{color:var(--accent);font-weight:500;padding:.2rem 0}.older>.rev{margin-left:1rem}
-.criterion-revision{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}.criterion-revision.latest{border-left:3px solid var(--accent)}
-.criterion-revision>.revision{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem;margin:0}.criterion-revision>.rev{border:0;padding:0;margin:.35rem 0 0}.criterion-revision summary{color:var(--accent);font-size:.9375rem}
-.revision-source,.attachment{margin:.25rem 0;font-size:.9375rem;overflow-wrap:anywhere}.older>.criterion-revision{margin-left:.5rem}
+#results>.block{margin:2rem 0 0;scroll-margin-top:7rem}
+.block>h2,.related>summary>h2{font-size:1.3rem;font-weight:700;margin:0}.block>h2{margin-bottom:.75rem}
+.criterion,.mfds,.related{word-break:keep-all;overflow-wrap:anywhere}
+.criterion>h3,.mfds>h3,.notice>.revision{font-size:1.125rem;font-weight:700;margin:0}
+.criterion>.meta,.mfds>.meta{margin:.25rem 0 0;font-size:.92rem}
+.criterion-revision,.criterion>.older{margin-top:.75rem}
+.revision{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem;font-size:1rem;font-weight:700;margin:0}
+.revision-source,.attachment{margin:.25rem 0 0;font-size:.9375rem;overflow-wrap:anywhere}
+.criterion-revision>.rev{margin-top:.5rem}.criterion-revision summary,.older>summary{color:var(--accent)}
+.older>.criterion-revision,.product .older>.rev{margin-inline-start:.5rem}
+.older>.criterion-revision,.product .older>.rev,.notice>.rev:first-of-type{margin-top:.5rem}
+.criterion+.criterion,#sec-mfds>.product+.product,.older>.criterion-revision+.criterion-revision,
+.product .older>.rev+.rev,.notice>.rev+.rev{border-top:1px solid var(--line);padding-top:1rem;margin-top:1rem}
+#sec-mfds>h3{margin:1.5rem 0 .5rem}
+.group-meta{font-size:.9rem;margin:0}.group-source{display:inline-block;white-space:nowrap}
+.product>summary h4,.notice>details h4,.product h5{font-size:1rem;font-weight:700;margin:0}
+.product-info{display:block;margin:.25rem 0 0;color:var(--muted);font-size:.9rem;font-weight:400}
+.product{--product-indent:1rem}.product>summary{padding-inline-start:var(--product-indent)}.product-content{margin:.5rem 0 0 var(--product-indent)}
+.group-members{margin-bottom:.75rem;font-size:.9375rem}.group-members ul{margin:.25rem 0;padding-inline-start:1.2rem}
+.ee{white-space:pre-line;word-break:keep-all;overflow-wrap:break-word;line-height:1.7;margin:.5rem 0 0;padding:.75rem;background:var(--soft);border-radius:.25rem}
+.product .current,.product-content .older{margin-top:.75rem}
+.product .older>p{margin:.25rem 0 0}.product .older>.rev>summary{font-size:1rem;font-weight:600}
+summary{cursor:pointer;font-weight:600;display:block;position:relative;padding-inline-start:1rem;box-sizing:border-box}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";position:absolute;inset-inline-start:.05rem;top:.42em;width:.38em;height:.38em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+details[open]>summary::before{transform:rotate(45deg)}
+.notice-body{margin:.5rem 0}.notice>.rev{margin-inline-start:.75rem}
+.related>.notice+.notice{margin-top:1.5rem}.related>.notice:first-of-type{margin-top:.75rem}
+.related>summary h2 span{margin-inline-start:.6rem;color:var(--accent);font-size:.875rem;font-weight:600;white-space:nowrap}
+.rev:not([open])>summary .hide-body,.rev[open]>summary .show-body,
+.related:not([open])>summary .hide-body,.related[open]>summary .show-body{display:none}
+.empty{margin:1.5rem 0}.empty h2{font-size:1.15rem;margin:0 0 .4rem}.empty p{color:var(--muted);margin:0 0 .65rem}
+.more{display:block;width:100%;margin:.75rem 0 0;padding:.7rem;font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:.375rem;cursor:pointer}
+.more:hover,.examples button:hover{border-color:var(--muted)}
+.catalog{margin-top:2rem;color:var(--muted);font-size:.9rem}.catalog>summary h2{font-size:1.15rem;font-weight:700;margin:0;color:var(--fg)}
+.catalog h3{font-size:1rem;margin:1rem 0 .25rem;color:var(--fg)}.catalog ul{columns:2;margin:.25rem 0;padding-inline-start:1.2rem}
+@media(prefers-color-scheme:dark){.examples button{border-color:var(--control-line)}}
 @media(max-width:600px){
-  .criterion-revision .revision-source a{display:inline-flex;align-items:center;min-height:44px;padding:.35rem 0;box-sizing:border-box}
-  .criterion-revision>.rev{margin-top:.5rem}
-  .criterion-revision>.rev>summary{min-height:44px;padding:.65rem 0;box-sizing:border-box}
+  #result-counts a{display:inline-flex;align-items:center;min-height:44px}
+  .revision-source a,.group-source a,.search-failure a,.rev>a,.catalog li a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box}
+  summary{min-height:44px;padding-block:.6rem}summary::before{top:1.02em}
+  .retry,.examples button,.more{min-height:44px}
+  .product{--product-indent:.75rem}
+  .catalog ul{columns:1}
 }
-.rev:not([open]) .hide-body,.rev[open] .show-body{display:none}
-.revision{font-weight:700;margin:.8rem 0 .2rem}.empty{margin:1.5rem 0}.empty h2{font-size:1.15rem;margin:0 0 .4rem}.empty p{color:var(--muted);margin:0 0 .65rem}
-.more{display:block;width:100%;margin:.8rem 0;padding:.7rem;font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:6px;cursor:pointer}.more:hover,.examples button:hover{border-color:var(--muted)}
-.related{border:0;padding:0}.related>summary{list-style:none}.related>summary::-webkit-details-marker{display:none}.related>summary>h2::after{content:"펼치기";margin-left:.6rem;padding:.05rem .65rem;font-size:.8rem;font-weight:600;vertical-align:middle;color:var(--accent);border:1px solid var(--line);border-radius:999px}.related[open]>summary>h2::after{content:"접기"}
-.catalog{margin-top:2rem;color:var(--muted);font-size:.9rem}.catalog summary h2{display:inline;font:inherit}.catalog h3{font-size:.95rem;margin:1rem 0 .3rem;color:var(--fg)}.catalog ul{columns:2;margin:.3rem 0;padding-left:1.2rem}@media(max-width:600px){.catalog ul{columns:1}}
-@media(prefers-color-scheme:dark){details.catalog,.examples button{border-color:var(--control-line)}}
 </style></head><body>
 <h1>약제 급여기준 변경 이력 검색</h1><p class="hint">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다.</p>
 <div class="bar"><div class="bar-input" role="search" aria-label="약제 급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"></div><p id="result-counts" class="meta" role="status"></p></div>
@@ -679,7 +701,8 @@ def notice_body_html(body: str, hira: bool) -> tuple[str, bool]:
 
 
 def official_hira_url(url: str) -> str:
-    if not isinstance(url, str) or re.search(r"[\\\x00-\x20\x7f]", url):
+    if (not isinstance(url, str) or re.search(r"[\\\x00-\x20\x7f]", url)
+            or not re.match(r"https://[a-z.]+(?::[0-9]*)?(?:[/?#]|$)", url, re.ASCII | re.IGNORECASE)):
         return ""
     try:
         parsed = urlsplit(url)
@@ -718,10 +741,15 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         *social_meta(heading, description, canonical, "article"),
         f'<link rel="canonical" href="{html_escape(canonical)}">',
         json_ld({"@context": "https://schema.org", "@graph": graph}),
-        f"<style>{BASE_CSS}article{{border:1px solid var(--line);border-radius:6px;margin:1rem 0;padding:.8rem}}"
-        "article h2{font-size:1.05rem;margin:.2rem 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem}.crumbs{font-size:.92rem}"
+        f"<style>{BASE_CSS}main>article{{margin-top:1.5rem}}"
+        "main>article + article{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)}"
+        "article h2,.siblings h2{font-size:1.125rem;font-weight:700;margin:0}"
+        "article h2{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem}.crumbs{font-size:.92rem}"
         "article,.permit-names{word-break:keep-all;overflow-wrap:anywhere}.permit-names{margin-bottom:.25rem}.ingredient-search{margin-top:0}"
-        ".siblings ul{columns:2;padding-left:1.2rem}@media(max-width:600px){.siblings ul{columns:1}}</style></head><body>",
+        "article>.meta{margin:.25rem 0 0}article>.notice-body{margin:.5rem 0}"
+        ".siblings{margin-top:2rem}.siblings ul{columns:2;padding-inline-start:1.2rem}"
+        "@media(max-width:600px){.siblings ul{columns:1}.siblings li + li{margin-top:.75rem}"
+        ".siblings a,article a,.ingredient-search a{display:inline-flex;align-items:center;min-height:44px}}</style></head><body>",
         f'<nav class="crumbs meta"><a href="../">{SITE_NAME}</a> › '
         f'{html_escape(class_label or newest["class_header"] or "[" + newest["class_no"] + "]")}</nav>',
         f"<main><h1>{html_escape(title)}</h1>",
@@ -955,14 +983,14 @@ def intro_html(documents: list[dict]) -> str:
         return f'<section id="intro" class="intro"><p class="examples">예시 {search_chips(chips)}</p></section>'
     entries = [entry for document in documents if str(document["version"]["시행일자"]) == latest_effective
                for entry in document["entries"] if entry["class_no"] and entry["class_no"] != "일반원칙"]
-    ingredients = []
+    ingredients = {}
     for action in ("신설", "변경"):
         for entry in entries:
             ingredient = FORM_SUFFIX.sub("", title_head(entry["title"])) if entry["action"] == action else ""
-            if ingredient and ingredient not in ingredients:
-                ingredients.append(ingredient)
+            if ingredient:
+                ingredients.setdefault(" ".join(ingredient.lower().split()), ingredient)
     date = iso_date(latest_effective)
-    chips = [(name, name) for name in ingredients[:4]] + [(date, f"{date} 시행분")]
+    chips = [(name, name) for name in list(ingredients.values())[:4]] + [(date, f"{date} 시행분")]
     return f'<section id="intro" class="intro"><p class="examples">예시 {search_chips(chips)}</p></section>'
 
 
@@ -1049,9 +1077,13 @@ def build_output(public: Path, include_hira: bool) -> tuple[int, int, int, int]:
 
 
 def recover_output() -> None:
-    if PUBLIC.exists() or PUBLIC.is_symlink():
-        return
     backups = sorted(PUBLIC.parent.glob(f".{PUBLIC.name}-*/previous"))
+    if PUBLIC.is_symlink() or PUBLIC.is_file():
+        return
+    if PUBLIC.is_dir():
+        for backup in backups:
+            shutil.rmtree(backup.parent)
+        return
     if len(backups) > 1:
         raise RuntimeError(f"복구할 게시물 백업이 여러 개입니다: {', '.join(map(str, backups))}")
     if backups:

@@ -2,6 +2,7 @@ import collections
 import json
 import re
 import subprocess
+import sys
 from urllib.parse import quote, unquote
 
 import pytest
@@ -125,7 +126,7 @@ def test_static_index_is_deterministic_and_contains_provenance(tmp_path, monkeyp
     assert "효능·효과가 같은 ${units.length.toLocaleString()}개 묶음으로 표시합니다." in page
     assert "source_sha256.slice" not in page
     assert "const list=el('ul')" not in page
-    assert "shortProductName(representative.item_name,representative.main_item_ingr),'product-name'" in page
+    assert "el('h4',shortProductName(representative.item_name,representative.main_item_ingr))" in page
     # Example searches, with the newest effective date from the data.
     assert 'data-q="2025-01-01"' in page and '2025-01-01 시행분' in page
     # 저장 순서가 현재 개정 우선이므로 클라이언트는 재정렬하지 않는다.
@@ -1182,24 +1183,22 @@ def test_only_search_input_can_be_sticky_on_mobile():
 def test_product_prose_wraps_by_word_without_the_latest_revision_box():
     page = build_site.render_index_page([], "")
     assert re.search(r"\.ee\{[^}]*word-break:keep-all;overflow-wrap:break-word;[^}]*background:var\(--soft\)", page)
-    assert ".product .current{margin:.65rem 0 .45rem}" in page
-    assert "details.product{border-color:var(--control-line)}" in page
+    assert "#sec-mfds>.product+.product" in page
+    assert not re.search(r"(?:details\.product|\.product \.current)\{[^}]*border", page)
 
 
 def test_mobile_revision_source_and_summary_have_separate_touch_targets():
     page = build_site.render_index_page([], "")
-    assert re.search(
-        r"@media\(max-width:600px\)\{\s*"
-        r"\.criterion-revision \.revision-source a\{[^}]*min-height:44px;[^}]*\}\s*"
-        r"\.criterion-revision>\.rev\{margin-top:\.5rem\}\s*"
-        r"\.criterion-revision>\.rev>summary\{[^}]*min-height:44px;",
-        page,
-    )
+    assert re.search(r"@media\(max-width:600px\)\{[^@]*\.revision-source a[^{}]*\{[^}]*min-height:44px", page)
+    assert re.search(r"@media\(max-width:600px\)\{[^@]*summary\{min-height:44px", page)
+    assert ".criterion-revision>.rev{margin-top:.5rem}" in page
 
 
-def test_search_section_heading_uses_the_subtle_divider():
+def test_search_section_heading_uses_spacing_and_sibling_dividers():
     page = build_site.render_index_page([], "")
-    assert re.search(r"\.block>h2,\.related>summary>h2\{[^}]*border-bottom:1px solid var\(--line\)\}", page)
+    assert re.search(r"\.block>h2,\.related>summary>h2\{font-size:1.3rem;font-weight:700;margin:0\}", page)
+    assert "#results>.block{margin:2rem 0 0;" in page
+    assert re.search(r"\.criterion\+\.criterion[^{}]+\{border-top:1px solid var\(--line\)", page)
 
 
 def test_home_examples_come_from_the_latest_revision():
@@ -1232,3 +1231,114 @@ def test_home_examples_come_from_the_latest_revision():
     assert chips(build_site.render_index_page([], "", [])) == [("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")]
 
 
+
+
+def test_consecutive_publish_interruptions_recover_newest_live_output(tmp_path):
+    script = """
+import os
+import sys
+from pathlib import Path
+import build_site
+
+public = Path(sys.argv[1])
+stop = sys.argv[2]
+build_site.PUBLIC = public
+rename = Path.rename
+
+def publish_rename(source, target):
+    result = rename(source, target)
+    if (stop == "installed" and target == public) or (stop == "backed-up" and source == public):
+        os._exit(71)
+    return result
+
+def build(staged, include_hira):
+    if stop == "check":
+        assert (public / "index.html").read_text() == "installed"
+    staged.mkdir()
+    (staged / "index.html").write_text(stop)
+    return 0, 0, 0, 0
+
+Path.rename = publish_rename
+build_site.build_output = build
+build_site.main()
+"""
+    public = tmp_path / "public"
+    public.mkdir()
+    (public / "index.html").write_text("initial")
+    for phase in ("installed", "backed-up"):
+        result = subprocess.run([sys.executable, "-c", script, str(public), phase])
+        assert result.returncode == 71
+    subprocess.run([sys.executable, "-c", script, str(public), "check"], check=True)
+    assert (public / "index.html").read_text() == "check"
+    assert not list(tmp_path.glob(".public-*/previous"))
+
+
+def test_new_unicode_letters_match_in_python_mfds_output(tmp_path):
+    names = ["\U00010940" * 2, "\U00011db0" * 2]
+    rows = [[str(i), name, "제약", "성분", "Ingredient", "", 1, "a", "", "a1"]
+            for i, name in enumerate(names, 1)]
+    build_site.write_mfds_indexes(tmp_path, rows)
+    subprocess.run(["node", "-e", """
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const core = require('./assets/search-core.js');
+const [output, ...names] = process.argv.slice(1);
+const load = async file => JSON.parse(readFileSync(join(output, file), 'utf8'));
+(async () => {
+  const full = core.buildMfdsIndex(await load('search-index.json'));
+  for (const name of names) {
+    const terms = core.productTerms(core.searchTerms(name));
+    assert.deepEqual(terms, [name]);
+    const expected = core.matchMfds(full, terms);
+    assert.equal(expected.length, 1);
+    const result = await core.productResults(terms, load, async () => full);
+    assert.deepEqual(result.matches, expected);
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""", str(tmp_path), *names], check=True)
+
+
+def test_home_example_slots_are_unique_by_search_phrase():
+    document = normalized_document()
+    document["entries"] = [
+        {"class_no": "119", "action": action, "title": title}
+        for action, title in (
+            ("신설", "Drug Name 주사제"), ("변경", "drug  name 경구제"),
+            ("변경", "Second 경구제"), ("변경", "Third 경구제"), ("변경", "Fourth 경구제"),
+        )
+    ]
+    chips = re.findall(r'data-q="([^"]+)"', build_site.intro_html([document]))
+    assert chips[:-1] == ["Drug Name", "Second", "Third", "Fourth"]
+
+
+def test_hira_search_and_static_detail_share_ascii_host_policy():
+    urls = {
+        "https://ｗｗｗ.hira.or.kr:0443/rc/": "",
+        "https://www.hira.or.Kr:000443/rc/": "",
+        "HTTPS://WWW.HIRA.OR.KR:0443/rc/": "https://www.hira.or.kr/rc/",
+    }
+    script = """
+const vm = require('node:vm');
+const { readFileSync } = require('node:fs');
+const ui = readFileSync('assets/search-ui.js', 'utf8');
+const officialHiraUrl = vm.runInNewContext(
+  ui.slice(ui.indexOf('function officialHiraUrl'), ui.indexOf('function revisionNode')) + 'officialHiraUrl',
+  { URL, TypeError }
+);
+process.stdout.write(JSON.stringify(process.argv.slice(1).map(officialHiraUrl)));
+"""
+    result = subprocess.check_output(["node", "-e", script, *urls], text=True)
+    assert json.loads(result) == list(urls.values())
+    assert [build_site.official_hira_url(url) for url in urls] == list(urls.values())
+
+
+def test_mobile_result_count_links_have_touch_height():
+    page = build_site.render_index_page([], "")
+    assert re.search(r"@media\(max-width:600px\)\{[^@]*#result-counts a\{[^}]*min-height:44px", page)
+
+
+def test_mobile_sibling_criteria_separate_multiline_links():
+    record = build_site.criteria_groups([normalized_document()])[0][0]
+    page = build_site.criteria_page(record, [record], "criteria/drug.html", siblings=[("기준", "other.html")])
+    assert re.search(r"@media\(max-width:600px\)\{[^@]*\.siblings li \+ li\{margin-top:\.75rem", page)
