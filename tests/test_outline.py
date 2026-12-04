@@ -211,6 +211,8 @@ def test_circled_form_fields_stop_at_the_heading_indent():
     ("(1)~(2) (생 략)", "(3)", "(2)"),
     ("가. ～ 나. （ 현 행 과 같 음 ）．", "다.", "나."),
     ("가.∼나. 생략.", "다.", "나."),
+    ("가. 〜 나. ( 생 략 )", "다.", "나."),
+    ("가. – 나. ( 현행과 같음 )", "다.", "나."),
 ])
 def test_amendment_range_counts_its_final_marker(line, next_marker, end_marker):
     assert parse(f"{line}\n{next_marker} 변경")["warnings"] == []
@@ -223,6 +225,8 @@ def test_amendment_range_counts_its_final_marker(line, next_marker, end_marker):
 @pytest.mark.parametrize(("body", "next_marker"), [
     ("가.~나. 현행 기준을 폐지\n다. 다음", "다."),
     ("가.~다. 생략할 수 없음\n라. 다음", "라."),
+    ("가.~다. 현행\n기준을 폐지\n라. 다음", "라."),
+    ("가.~다. 생략\n할 수 없음\n라. 다음", "라."),
 ])
 def test_amendment_range_requires_a_complete_unchanged_or_omission_statement(body, next_marker):
     tree = parse(body)
@@ -247,4 +251,14 @@ def test_omission_range_does_not_explain_a_gap_beyond_its_end():
     tree = parse("1).～2). ( 생 략 )\n4). 다음 항목")
     warning, = tree["warnings"]
     assert (warning["previous_marker"], warning["marker"]) == ("2)", "4)")
+    assert not tree.get("infos")
+
+
+@pytest.mark.parametrize("separator", ["\n", "\n\n"])
+def test_omission_range_does_not_explain_a_gap_across_a_table(separator):
+    body = f"1).～2). ( 생 략 ){separator}[표]\n독립된 다른 표\n\n3). 다음"
+    tree = parse(body, attachment_role="comparison")
+    warning, = tree["warnings"]
+    assert (warning["previous_marker"], warning["marker"]) == ("1)", "3)")
+    assert (warning["previous_line"], warning["line"]) == (1, len(body.splitlines()))
     assert not tree.get("infos")

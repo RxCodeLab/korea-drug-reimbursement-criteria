@@ -7,7 +7,7 @@ from tables import llm_view, view_ranges
 KOREAN_MARKERS = "가나다라마바사아자차카타파하"
 SPECIAL_MARKERS = "□○-ㆍ·※"
 FORM_FIELD_RANK = 8
-_RANGE_SEPARATOR = re.compile(r"\s*[.．]?\s*[~～∼–-]\s*")
+_RANGE_SEPARATOR = re.compile(r"\s*[.．]?\s*[~〜～∼–-]\s*")
 
 
 def _is_separator(line):
@@ -233,6 +233,8 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
             if key in last_numbers:
                 previous_number, previous_marker, previous_line, previous_range = last_numbers[key]
                 if number > previous_number + 1:
+                    if previous_line <= after_table:
+                        previous_range = None
                     end_number, end_marker, omitted = previous_range or (previous_number, previous_marker, False)
                     diagnostic = {
                         "type": "marker_skip", "previous_marker": end_marker, "previous_line": previous_line,
@@ -243,7 +245,10 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
                     elif omitted and number == end_number + 1:
                         diagnostic.update(type="marker_omission", previous_marker=previous_marker)
                         tree.setdefault("infos", []).append(diagnostic)
-            last_numbers[key] = number, marker, start + 1, _range_end(line, marker, rank, number)
+            range_end = None
+            if position == len(lines) or not stripped[position] or markers[position] is not None:
+                range_end = _range_end(line, marker, rank, number)
+            last_numbers[key] = number, marker, start + 1, range_end
             stack.append((rank, indent, node))
         elif marker:
             special = node
