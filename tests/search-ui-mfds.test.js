@@ -113,20 +113,23 @@ test('product metadata keeps the official link with its representative product',
   assert.match(source.firstElementChild.href, /^https:\/\/nedrug\.mfds\.go\.kr\//);
 });
 
-test('ingredient rows keep their order and counts and build only the opened product lists', () => {
+test('the first combination exposes representative rows while the other combinations build on open', () => {
   const { run, calls } = page();
   run(`const index=buildMfdsIndex({
     item_seq:[1,2,3],item_name:['가정','나정','다정'],entp_name:[0,0,0],main_item_ingr:[0,1,0],main_item_ingr_eng:[0,0,0],
     permit_date:[0,0,0],revision_count:[1,1,1],content_group:[0,1,2],withdrawn:[0,0,0],detail_version:['1','2','3'],
     dicts:{entp_name:['제조사'],main_item_ingr:['가','가 + 나'],main_item_ingr_eng:['Test'],permit_date:['20200101'],withdrawn:['']}
   });`);
-  const section = run('mfdsNode(index,[[0,0],[0,1],[0,2]])');
+  const { section, productName } = run('mfdsNode(index,[[2,0],[3,1],[3,2]],"가")');
+  assert.equal(productName, '');
   assert.equal(section.firstElementChild.textContent, '식약처 허가 품목 3개');
-  assert.match(section.children[1].textContent, /성분 조합 2개.*공식 고시/);
-  const [single, combination] = section.children[2].children;
+  assert.match(section.children[2].textContent, /성분 조합 2개.*효능·효과가 같은 품목/);
+  const [single, combination] = section.children[3].children;
+  assert.ok(single.open && !combination.open);
+  assert.equal(single.children.length, 2);
+  assert.equal(combination.children.length, 1);
   for (const [group, label, count] of [[single,'가','2개'],[combination,'가 + 나','1개']]) {
     assert.equal(group.tagName, 'DETAILS');
-    assert.equal(group.children.length, 1);
     assert.deepEqual(group.firstElementChild.firstElementChild.children.map(node => node.textContent), [label, count]);
     group.open = true;
     group.fire('toggle');
@@ -137,7 +140,23 @@ test('ingredient rows keep their order and counts and build only the opened prod
   const products = single.children[1].children.filter(node => node.className === 'product');
   assert.deepEqual(products.map(node => node.firstElementChild.textContent), ['가정', '다정']);
   assert.ok(!calls.some(call => call.url.startsWith('mfds/items/')));
-  const direct = run('mfdsNode(index,[[0,1]])').children[2].firstElementChild;
+  const directMatch = run('mfdsNode(index,[[0,1]],"나정")');
+  assert.equal(directMatch.productName, '나정');
+  const direct = directMatch.section.children[2].firstElementChild;
   assert.equal(direct.tagName, 'SECTION');
   assert.equal(direct.children[1].firstElementChild.className, 'product');
+  assert.equal(direct.children[1].firstElementChild.firstElementChild.id, 'mfds-product');
+});
+
+test('MFDS links to the single matching official notice and otherwise to the criteria section', () => {
+  const { run } = page();
+  run(`data.criteria.state='ready';
+    view={products:{notice:el('p')},criteria:[[{sequence:'123'}]]};
+    updateMfdsNotice();`);
+  assert.match(run('view.products.notice.children[1].href'), /admRulSeq=123$/);
+  run('view.criteria.push([{sequence:"456"}]);updateMfdsNotice()');
+  assert.equal(run('view.products.notice.children[1].href'), '#sec-criteria');
+  run('view.criteria=[];updateMfdsNotice()');
+  assert.equal(run('view.products.notice.children[1].href'), '#sec-criteria');
+  assert.match(run("document.getElementById('sec-criteria').textContent"), /일치하는 급여기준이 없습니다/);
 });

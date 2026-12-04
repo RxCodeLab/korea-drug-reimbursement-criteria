@@ -9,9 +9,10 @@ const versionHeader=(record,separator=' · ')=>{
 };
 const noticeLink=(seq,label='국가법령정보센터 원문')=>{const a=el('a',label);a.href=`https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=${encodeURIComponent(seq)}`;a.target='_blank';a.rel='noopener';return a};
 const badge=(text,kind)=>{const n=el('span',text,'badge');if(kind)n.dataset.kind=kind;return n};
-function lazyDetails(summary,build,cls){
+function lazyDetails(summary,build,cls,initiallyOpen=false){
   const details=el('details',undefined,cls);details.append(summary);
-  let built=false;
+  let built=initiallyOpen;
+  if(initiallyOpen){details.open=true;build(details)}
   details.addEventListener('toggle',()=>{if(!details.open||built)return;built=true;build(details)});
   return details;
 }

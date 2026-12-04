@@ -56,8 +56,8 @@ test('the document count link uses a shortcut only for completed document-only r
     const docs = document.getElementById('sec-docs');
     assert.ok(docs);
     const link = nodes.get('#result-counts').children.at(-1);
-    assert.equal(link.textContent, hasCriteria ? '관련 고시문 및 첨부자료 1건' : '고시 목록으로 이동');
-    assert.equal(link.className, hasCriteria ? '' : 'documents-shortcut');
+    assert.equal(link.textContent, hasCriteria ? '관련 고시·첨부 1건' : '고시 목록으로 이동');
+    assert.equal(link.className, hasCriteria ? 'jump-link' : 'jump-link documents-shortcut');
     docs.open = false;
     link.fire('click', { preventDefault() {} });
     assert.equal(docs.open, true);
@@ -76,13 +76,13 @@ test('the document count link becomes a shortcut once the product lookup finds n
   });
   await settled();
   const pending = nodes.get('#result-counts').children.at(-1);
-  assert.equal(pending.textContent, '관련 고시문 및 첨부자료 1건');
-  assert.equal(pending.className, '');
+  assert.equal(pending.textContent, '관련 고시·첨부 1건');
+  assert.equal(pending.className, 'jump-link');
   finishProducts({ build: 'current', grams: {} });
   await settled();
   const link = nodes.get('#result-counts').children.at(-1);
   assert.equal(link.textContent, '고시 목록으로 이동');
-  assert.equal(link.className, 'documents-shortcut');
+  assert.equal(link.className, 'jump-link documents-shortcut');
   const docs = document.getElementById('sec-docs');
   docs.open = false;
   link.fire('click', { preventDefault() {} });

@@ -144,7 +144,7 @@ def test_static_index_is_deterministic_and_contains_provenance(tmp_path, monkeyp
     assert "급여 적용 여부는 공식 고시에서 확인하세요." in page
     assert "source_sha256.slice" not in page
     assert "const list=el('ul')" not in page
-    assert "el('h4',shortProductName(representative.item_name,representative.main_item_ingr))" in page
+    assert "title.append(el('span',shortProductName(representative.item_name,representative.main_item_ingr)))" in page
     # Example searches, with the newest effective date from the data.
     assert 'data-q="2025-01-01"' in page and '2025-01-01 시행분' in page
     # 저장 순서가 현재 개정 우선이므로 클라이언트는 재정렬하지 않는다.
