@@ -1327,7 +1327,7 @@ def test_hira_search_and_static_detail_share_ascii_host_policy():
     script = """
 const vm = require('node:vm');
 const { readFileSync } = require('node:fs');
-const ui = readFileSync('assets/search-ui.js', 'utf8');
+const ui = readFileSync('assets/search-ui/criteria.js', 'utf8');
 const officialHiraUrl = vm.runInNewContext(
   ui.slice(ui.indexOf('function officialHiraUrl'), ui.indexOf('function revisionNode')) + 'officialHiraUrl',
   { URL, TypeError }

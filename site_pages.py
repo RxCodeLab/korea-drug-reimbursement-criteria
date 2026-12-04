@@ -501,9 +501,8 @@ def copy_static_files(site_files: Path, *, public: Path) -> None:
 
 
 def search_script() -> str:
-    """Inlined to avoid extra requests. Core must come first: ui destructures SearchCore."""
-    return "\n".join((ASSETS / name).read_text(encoding="utf-8").strip()
-                     for name in ("search-core.js", "search-ui.js"))
+    files = (ASSETS / "search-ui" / "order.txt").read_text(encoding="utf-8").splitlines()
+    return "".join((ASSETS / name).read_text(encoding="utf-8") for name in files).strip()
 
 
 def search_chips(examples: list[tuple[str, str]]) -> str:
