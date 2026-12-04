@@ -1,3 +1,6 @@
+from collections import Counter
+
+
 KOREAN_MARKERS = "가나다라마바사아자차카타파하"
 SPECIAL_MARKERS = "□○-ㆍ·※"
 
@@ -169,15 +172,16 @@ def render_markdown(tree):
 
 
 def entry_trees(document):
-    counts = {}
-    for entry in document["entries"]:
-        identity = entry["block_identity"]
-        counts[identity] = counts.get(identity, 0) + 1
+    entries = document["entries"]
+    identity_counts = Counter(entry["block_identity"] for entry in entries)
+    attachment_counts = Counter((entry["block_identity"], entry["attachment_ordinal"]) for entry in entries)
     version = document["version"]
-    for entry in document["entries"]:
+    for entry in entries:
         identity = entry["block_identity"]
         ordinal = entry["attachment_ordinal"]
-        entry_id = f"{identity}::attachment-{ordinal}" if counts[identity] > 1 else identity
+        entry_id = f"{identity}::attachment-{ordinal}" if identity_counts[identity] > 1 else identity
+        if attachment_counts[identity, ordinal] > 1:
+            entry_id += f"::action-{entry['action']}::row-{entry.get('row_ordinal', 1)}"
         metadata = {
             "block_identity": identity,
             "class": entry["class_no"],

@@ -1230,5 +1230,3 @@ def test_home_examples_come_from_the_latest_revision():
         ("2026-02-01", "2026-02-01 시행분"),
     ]
     assert chips(build_site.render_index_page([], "", [])) == [("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")]
-
-

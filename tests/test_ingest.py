@@ -1086,11 +1086,13 @@ def test_round_two_matches_independent_rows_and_indexes_them(
     notice_with_supplement, monkeypatch: pytest.MonkeyPatch, second_action: str, positioned: bool,
 ) -> None:
     import verify
+    from outline import render_text, walk_nodes
+    from outline_export import export
 
     raw, meta = notice_with_supplement
     meta["attachments"][0]["role"] = "annex"
     meta["version"].update(시행일자="20260101", 발령일자="20251231", 발령번호="1", 행정규칙명="약제")
-    text = f"[변경]\n[142]\nA 주사제\n(품명: 예시주)\n1. 보기\n[{second_action}]\n[142]\nA 주사제\n(품명: 다른주)\n1. 보기"
+    text = f"[변경]\n[142]\nA 주사제\n(품명: 예시주)\n1. 첫째 보기\n[{second_action}]\n[142]\nA 주사제\n(품명: 다른주)\n1. 둘째 보기"
     extracted = documents.ExtractedText(text, [], text) if positioned else text
     monkeypatch.setattr(ingest, "extract_document",
                         lambda path, *_args, **_kwargs: extracted if path.stem == "notice" else "질의응답")
@@ -1107,6 +1109,15 @@ def test_round_two_matches_independent_rows_and_indexes_them(
     assert [item.get("row_ordinal", 1) for item in rows] == [1, 2 if second_action == "변경" else 1]
     assert ingest._rebuild_database([document]) == (1, 3)
     assert verify.validate_database({"1": document}) == []
+    assert verify.outline_checks(document) == ([], [])
+
+    destination = raw / "outline"
+    assert export(ingest.NORMALIZED, destination) == (1, 3)
+    trees = json.loads((destination / "1.json").read_bytes())["entries"]
+    ids = [node["id"] for tree in trees for node in (tree, *walk_nodes(tree))]
+    assert len(ids) == len(set(ids))
+    assert [render_text(tree) for tree in trees] == [entry["body"] for entry in document["entries"]]
+    assert trees[2]["id"] == document["entries"][2]["block_identity"]
 
 
 def test_round_two_removes_inline_title_repeated_after_table_header() -> None:

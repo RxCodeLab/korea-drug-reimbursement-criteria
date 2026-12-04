@@ -56,6 +56,7 @@ def test_schema_mismatch_preserves_existing_database(source, field, value):
 @pytest.mark.parametrize(("field", "value", "error"), [
     ("observed_at", "20261003", ValueError),
     ("source_url", "https://example.com/?token=", ValueError),
+    ("text", "자세한 내용은 https://example.test/?item=1&amp;%73erviceKey=fixture 참조", ValueError),
     ("item_seq", "3", sqlite3.IntegrityError),
 ])
 def test_invalid_cautions_prevent_database_publication(source, field, value, error):

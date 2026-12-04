@@ -382,6 +382,7 @@ def read_mfds_cautions(path: Path) -> Iterable[dict]:
                     raise ValueError("주의사항 품목기준코드가 잘못되었거나 중복되었습니다")
                 _validate_mfds_timestamp(caution["observed_at"])
                 validate_mfds_source(caution)
+                validate_credential_fields(caution)
                 seen.add(sequence)
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{path}:{number}: {exc}") from None

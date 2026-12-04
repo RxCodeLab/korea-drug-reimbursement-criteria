@@ -343,6 +343,19 @@ def publication(tmp_path, monkeypatch, class_names_table):
     return document, normalized_path, manifest_path, versions_path
 
 
+def test_publication_rejects_credentials_in_caution_text(publication, tmp_path, monkeypatch):
+    path = tmp_path / "cautions.jsonl"
+    monkeypatch.setattr(verify, "CAUTIONS_PATH", path)
+    path.write_text(json.dumps({
+        "item_seq": "1",
+        "text": "자세한 내용은 https://example.test/?item=1&amp;%73erviceKey=fixture 참조",
+        "doc_id": "",
+        "observed_at": "2026-10-03T00:00:00Z",
+    }, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    assert verify.validate() == [f"{path}:1: 저장 자료에 인증정보가 포함된 URL이 있습니다"]
+
+
 def test_publication_rejects_notice_list_entry_missing_from_raw(publication):
     document, _, _, versions_path = publication
     extra = dict(document["version"], 행정규칙일련번호="2")
