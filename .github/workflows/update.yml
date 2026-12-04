@@ -77,7 +77,7 @@ jobs:
         env:
           RHWP_BIN: rhwp
         run: python -m pytest -q
-      # 검색 스크립트(assets/search-core.js)는 파이썬 테스트가 닿지 않으므로 Node 내장
+      # 검색 스크립트(drug_criteria/site/assets/search-core.js)는 파이썬 테스트가 닿지 않으므로 Node 내장
       # 러너로 따로 돌린다. 외부 의존성이 없어 setup-node 없이 러너 기본 node로 충분하다.
       - name: Run search script tests
         run: node --test tests/*.test.js
@@ -110,7 +110,7 @@ jobs:
           test -n "$DATA_GO_KEY" || { echo "DATA_GO_KEY repository secret is required"; exit 1; }
           mfds_changes_since="${MFDS_CHANGES_SINCE}"
           if [ "$MFDS_FULL_SWEEP" = "true" ]; then
-            # --full과 --changes-since는 함께 쓸 수 없다(fetch_mfds.py가 거부).
+            # --full과 --changes-since는 함께 쓸 수 없다(drug_criteria.cli.fetch_mfds가 거부).
             python -m drug_criteria.cli.fetch_mfds --full
           elif [ -n "$mfds_changes_since" ]; then
             python -m drug_criteria.cli.fetch_mfds --changes-since "$mfds_changes_since"
@@ -125,7 +125,7 @@ jobs:
         id: build_mfds_db
         if: github.event.schedule == '23 12 * * 6' && steps.fetch_mfds.outcome == 'success'
         run: python -m drug_criteria.cli.build_mfds_db --output data/mfds.db
-      # 법제처·식약처 둘 다 성공해야 이번 실행을 "수집 성공"으로 치부한다. 하나만 성공해도 다른 쪽은 구식 자료라 verify.py가 이미 걸러내는데,
+      # 법제처·식약처 둘 다 성공해야 이번 실행을 "수집 성공"으로 치부한다. 하나만 성공해도 다른 쪽은 구식 자료라 drug_criteria.cli.verify가 이미 걸러내는데,
       # 그래도 이 날짜를 "안전한 마지막 날짜"로 남기면 사용자가 부분적으로 낡은 자료를 "오늘 수집됨"으로 온전히 신뢰하게 된다.
       # 실패한 실행은 파일을 건드리지 않아 이전 성공 날짜가 그대로 남는다. 감사 단계가 이 파일도 훑도록 Build static search 앞에 둔다.
       - name: Record last successful collection date

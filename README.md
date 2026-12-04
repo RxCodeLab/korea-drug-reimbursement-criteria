@@ -71,11 +71,11 @@ SELECT rowid FROM fts WHERE fts MATCH '다파글리플로진';
 
 ### HIRA 단독 약제 기준 스냅샷 갱신
 
-저장소 루트에 최신 HIRA 감사 인벤토리와 팝업·기준집 캐시(`data/hira_portal/`), L1 약제 원장(`data/items/mohw_drug.jsonl`), 복지부 정규화 자료를 갖춘 뒤 `python -m drug_criteria.cli.hira_drug --refresh --as-of YYYYMMDD`를 실행합니다. 생성된 `data/hira_drug_baselines.json`과 `data/hira_drug_baselines.manifest.json`의 수록·제외 목록, 원문, 분류 및 시행일 근거의 변경을 함께 검토합니다. 변경을 승인한 경우에만 `drug_criteria/sources/hira/drug_site.py`의 `REVIEWED_AS_OF`와 `REVIEWED_MEMBERSHIP`을 갱신합니다. 팝업별 상태와 근거 해시는 `membership_claims(rows, manifest)`로 계산할 수 있습니다. 이후 아래의 정규화·검증·빌드 명령로 확인합니다. 감사 캐시가 없는 기본 빌드도 코드에 고정된 검토 기록을 대조합니다.
+저장소 루트에 최신 HIRA 감사 인벤토리와 팝업·기준집 캐시(`data/hira_portal/`), L1 약제 원장(`data/items/mohw_drug.jsonl`), 복지부 정규화 자료를 갖춘 뒤 `python -m drug_criteria.cli.hira_drug --refresh --as-of YYYYMMDD`를 실행합니다. 생성된 `data/hira_drug_baselines.json`과 `data/hira_drug_baselines.manifest.json`의 수록·제외 목록, 원문, 분류 및 시행일 근거의 변경을 함께 검토합니다. 변경을 승인한 경우에만 `drug_criteria/verify/hira_snapshot.py`의 `REVIEWED_AS_OF`와 `REVIEWED_MEMBERSHIP`을 갱신합니다. 팝업별 상태와 근거 해시는 `membership_claims(rows, manifest)`로 계산할 수 있습니다. 이후 아래의 정규화·검증·빌드 명령으로 확인합니다. 감사 캐시가 없는 기본 빌드도 코드에 고정된 검토 기록을 대조합니다.
 
 ## 로컬 실행
 
-저장소 루트에서 실행합니다. HWP 첨부를 읽으려면 `rhwp` v0.8.4가 필요합니다. `RHWP_BIN`으로 실행 파일을 지정할 수 있습니다.
+아래의 모든 `python -m` 명령은 저장소 루트에서 실행합니다. HWP 첨부를 읽으려면 `rhwp` v0.8.4가 필요합니다. `RHWP_BIN`으로 실행 파일을 지정할 수 있습니다.
 
 ```bash
 python -m pip install -r requirements.txt pytest pyyaml

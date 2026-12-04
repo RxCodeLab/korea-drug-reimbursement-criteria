@@ -301,7 +301,7 @@ def test_workflow_dispatch_has_full_sweep_input():
 
 
 def test_full_and_changes_since_are_mutually_exclusive_in_branch():
-    """--full과 --changes-since를 함께 붙이면 fetch_mfds.py의 argparse가 거부한다. 워크플로도 그 조합을 만들면 안 된다."""
+    """--full과 --changes-since를 함께 붙이면 drug_criteria.cli.fetch_mfds의 argparse가 거부한다. 워크플로도 그 조합을 만들면 안 된다."""
     fetch_mfds = _step("build", "Fetch MFDS permit data")["run"]
     assert 'if [ "$MFDS_FULL_SWEEP" = "true" ]; then' in fetch_mfds
     branch = fetch_mfds.split('if [ "$MFDS_FULL_SWEEP" = "true" ]; then', 1)[1].split("fi\n", 1)[0]

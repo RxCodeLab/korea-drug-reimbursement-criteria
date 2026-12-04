@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const core = require('../drug_criteria/site/assets/search-core.js');
 
-// Same shape as build_site.encode_mfds_index output: one array per field, dictionary ids for repeated values.
+// Same shape as drug_criteria.search.indexes.encode_mfds_index output: one array per field, dictionary ids for repeated values.
 const fieldOf = (row, field) => row[field];
 const columnar = rows => {
   const dictFields = ['entp_name', 'main_item_ingr', 'main_item_ingr_eng', 'permit_date', 'withdrawn'];
@@ -184,7 +184,7 @@ test('indicationGroups puts single ingredients before combinations within a tier
   assert.deepEqual(core.indicationGroups(index, [[0, 0], [3, 1]]).map(g => g.ingredient), ['다파 + 메트', '다파']);
 });
 
-// Mirrors build_site.write_mfds_shards for a handful of rows.
+// Mirrors drug_criteria.search.indexes.write_mfds_shards for a handful of rows.
 const shards = (rows, blockRows) => {
   const files = {};
   const blocks = [];
