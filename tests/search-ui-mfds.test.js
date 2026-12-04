@@ -88,6 +88,15 @@ test('current product text has a single inner text panel and keeps the latest ba
   assert.deepEqual(observedHeading.children[1].children.map(child => child.textContent ?? child), ['확인', '최신']);
 });
 
+test('indication spacing keeps the displayed text and only marks sequential section starts', () => {
+  const { run } = page();
+  const text = '1. 제2형 당뇨병\n11. 참고\n 2. 만성 심부전\n3. 만성 신장병';
+  const panel = run(`eeText(${JSON.stringify(text)})`);
+  assert.equal(panel.textContent, run(`numberedLines(${JSON.stringify(text)})`));
+  assert.deepEqual(panel.children.filter(child => child.className === 'ee-section').map(child => child.textContent),
+    ['1. 제2형 당뇨병\n11. 참고\n', '2. 만성 심부전\n', '3. 만성 신장병']);
+});
+
 test('product metadata keeps the official link with its representative product', () => {
   const { run } = page();
   const product = run(`mfdsGroupNode(buildMfdsIndex({

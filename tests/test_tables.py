@@ -473,12 +473,12 @@ def test_publication_rechecks_criteria_after_switch_to_pdf(annex_publication, ed
 
 
 @pytest.mark.parametrize("number", ["2022-160", "2022-312", "2024-55"])
-def test_annex_labels_the_form_also_printed_in_prose(parsed_notice, number):
+def test_annex_keeps_original_cells_without_repeated_overlap_note(parsed_notice, number):
     notice = parsed_notice(number)
     entry = next(entry for entry in notice["entries"] if entry["title"].startswith("[별지 3]"))
     html, _ = build_site.criterion_body_html(entry, False, "revision-1")
-    repeated = r'<div class="notice-table"[^>]*><p class="table-overlap">본문에도 같은 서식이 있습니다\.</p>'
-    assert re.search(repeated + r'(?:(?!</table>).)*사전심사\s*결과', html, re.DOTALL)
+    assert "본문에도 같은 서식이 있습니다." not in html
+    assert re.search(r"사전심사\s*결과", html)
     assert html.count("비밀보장과 정보교환") >= 2
 
 

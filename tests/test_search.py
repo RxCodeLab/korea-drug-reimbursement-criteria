@@ -141,7 +141,7 @@ def test_static_index_is_deterministic_and_contains_provenance(tmp_path, monkeyp
     assert '"notice":"고시문"' in page and '"comparison":"변경대비표"' in page
     assert 'const roleRanks={"notice":0' in page
     assert "관련 고시문 및 첨부자료" in page
-    assert "효능·효과가 같은 ${units.length.toLocaleString()}개 묶음으로 표시합니다." in page
+    assert "효능·효과가 같은 품목을 ${units.length.toLocaleString()}개 묶음으로 표시합니다." in page
     assert "source_sha256.slice" not in page
     assert "const list=el('ul')" not in page
     assert "el('h4',shortProductName(representative.item_name,representative.main_item_ingr))" in page

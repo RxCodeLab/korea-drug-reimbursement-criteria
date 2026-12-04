@@ -35,7 +35,17 @@ async function loadItem(item){
 }
 const revisionDate=revision=>revision.official_revision_date?`허가사항 변경일 ${revision.official_revision_date}`
   :`${revision.first_observed_at.slice(0,10)} ~ ${revision.last_observed_at.slice(0,10)} 확인`;
-const eeText=text=>el('div',numberedLines(text),'ee');
+function eeText(text){
+  const formatted=numberedLines(text),starts=[];
+  for(const match of formatted.matchAll(/^[ \t]*(\d{1,2})\.[ \t]+/gm)){
+    if(Number(match[1])===starts.length+1)starts.push(match.index);
+  }
+  if(starts.length<2)return el('div',formatted,'ee');
+  const body=el('div',undefined,'ee');
+  body.append(formatted.slice(0,starts[0]));
+  starts.forEach((start,i)=>body.append(el('span',formatted.slice(start,starts[i+1]),'ee-section')));
+  return body;
+}
 function currentNode(revision){
   const box=el('div',undefined,'current'),head=el('h5',undefined,'revision');
   const date=revisionDate(revision),end=date.lastIndexOf(' ');
@@ -111,7 +121,7 @@ function mfdsNode(index,matches){
   section.append(el('h2',`식약처 허가 품목 ${matches.length.toLocaleString()}개`));
   const units=[];
   for(const ingredient of indicationGroups(index,matches,productSuffixes))for(const bucket of ingredient.groups)units.push([ingredient.ingredient,bucket]);
-  section.append(el('p',`검색된 ${matches.length.toLocaleString()}개 품목을 효능·효과가 같은 ${units.length.toLocaleString()}개 묶음으로 표시합니다. 급여 적용 여부는 공식 고시에서 확인하세요.`,'meta'));
+  section.append(el('p',`효능·효과가 같은 품목을 ${units.length.toLocaleString()}개 묶음으로 표시합니다. 급여 적용 여부는 공식 고시에서 확인하세요.`,'meta'));
   let heading=null;
   paged(section,units.length,MFDS_GROUP_LIMIT,(i,frag)=>{
     const[ingredient,bucket]=units[i];
