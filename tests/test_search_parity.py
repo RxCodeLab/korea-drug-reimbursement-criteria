@@ -1,0 +1,101 @@
+import json
+import subprocess
+from pathlib import Path
+
+import build_site
+import ingest
+import search
+
+
+def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypatch, capsys):
+    normalized = tmp_path / "normalized"
+    normalized.mkdir()
+    database = tmp_path / "criteria.db"
+    monkeypatch.setattr(ingest, "DB_PATH", database)
+    monkeypatch.setattr(search, "DB_PATH", database)
+    monkeypatch.setattr(search, "DATA", tmp_path)
+    documents = []
+    cases = [
+        ("alpha", "Dapagliflozin\t경구제", "급여 기준", "20250101"),
+        ("alpha", "이전 고시의 성분명", "Dapagliflozin\n   경구제", "20240101"),
+        ("beta", "Dapagliflozin\t경구제", "급여 기준", "20250101"),
+        ("alias", "Dapagliflozin 경구제 (품명: 포시가정)", "변경 이력", "20250101"),
+        ("recent", "최근 항목", "Dapagliflozin\n경구제  포시가정", "20260101"),
+        ("split", "Dapagliflozin", "경구제", "20260101"),
+    ]
+    for index, (key, title, body, effective) in enumerate(cases, 1):
+        sequence = "501" if index in (1, 3, 4) else str(500 + index)
+        if index in (3, 4):
+            document = documents[0]
+        else:
+            document = {
+                "complete": True,
+                "version": {"시행일자": effective, "발령일자": effective, "발령번호": f"{effective[:4]}-1",
+                            "행정규칙일련번호": sequence, "행정규칙명": "약제"},
+                "attachments": [{"ordinal": 1, "sha256": "a" * 64, "original_name": "별지.hwpx",
+                                 "stored_name": "별지.hwpx", "source_url": "https://www.law.go.kr/",
+                                 "role": "annex", "format": "hwpx", "size": 0,
+                                 "parser_version": "test", "parser_status": "complete"}],
+                "entries": [],
+            }
+            documents.append(document)
+        document["entries"].append({
+            "block_identity": key, "title": title, "body": body, "action": "변경", "class_no": "219",
+            "class_header": "[219] 기타", "attachment_ordinal": 1, "attachment_sha256": "a" * 64,
+        })
+    for document in documents:
+        sequence = document["version"]["행정규칙일련번호"]
+        (normalized / f"{sequence}.json").write_text(json.dumps(document), encoding="utf-8")
+    ingest._rebuild_database(documents)
+
+    product = {
+        "complete": True, "item_seq": "202600001", "item_name": "포시가정10밀리그램",
+        "entp_name": "시험제약", "main_item_ingr": "다파글리플로진", "main_item_ingr_eng": "Dapagliflozin",
+        "permit_date": "20200101", "source_url": "https://nedrug.mfds.go.kr/",
+        "revisions": [{"ee_text": "시험", "content_sha256": "a" * 64}],
+    }
+    items = tmp_path / "mfds" / "items"
+    items.mkdir(parents=True)
+    (items / "202600001.json").write_text(json.dumps(product), encoding="utf-8")
+    monkeypatch.setattr(build_site, "NORMALIZED", normalized)
+    loaded = build_site.load_normalized()
+    groups = build_site.criteria_groups(loaded)
+    names = build_site.criteria_names(groups, [product])
+    build_site.site_indexes.write_search_indexes(tmp_path, build_site.build_index(loaded, names))
+
+    queries = [
+        ["\ufeffDAPAGLIFLOZIN", "\t경구제\u00a0"], ["다파글리플로진"], ["포시가정"], ["2025-01-01"],
+        ["dapagliflozin", "없는말"], ["경구제", "급여"],
+    ]
+    core = Path(__file__).resolve().parents[1] / "assets" / "search-core.js"
+    result = subprocess.run(
+        ["node", "-e", """
+const {readFileSync} = require('node:fs');
+const [corePath, index, queries] = process.argv.slice(1);
+const core = require(corePath);
+const rows = JSON.parse(readFileSync(index, 'utf8')).map(core.searchableCriterion);
+const results = JSON.parse(queries).map(args => {
+  const terms = core.searchTerms(args.join(' '));
+  return core.groupCriteria(rows.filter(row => terms.some(term =>
+    row.searchFields.some(field => field.includes(term)))), terms)
+    .map(group => group.map(row => [row.key, row.sequence]));
+});
+console.log(JSON.stringify(results));
+""", str(core), str(tmp_path / "search-index.json"), json.dumps(queries)],
+        check=True, capture_output=True, text=True,
+    )
+    browser = json.loads(result.stdout)
+    assert browser[0] == [[["alias", "501"]], [["alpha", "501"], ["alpha", "502"]],
+                          [["beta", "501"]], [["recent", "505"]]]
+    assert browser[1] and browser[2]
+    for args, expected in zip(queries, browser, strict=True):
+        groups = search.group_criteria(search.query(args), search.search_phrase(args))
+        assert [[[row["key"], row["sequence"]] for row in group] for group in groups] == expected
+
+    monkeypatch.setattr("sys.argv", ["search.py", *queries[0], "--no-open"])
+    search.main()
+    console = capsys.readouterr().out
+    assert "급여기준 4개 · 개정 이력 5건" in console
+    assert [line[3:] for line in console.splitlines() if line.startswith("== ")] == [
+        "Dapagliflozin 경구제 (품명: 포시가정)", "Dapagliflozin\t경구제", "Dapagliflozin\t경구제", "최근 항목",
+    ]

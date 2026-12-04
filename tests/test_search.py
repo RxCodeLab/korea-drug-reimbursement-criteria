@@ -165,9 +165,7 @@ def test_query_matches_effective_date_and_notice_number(tmp_path, monkeypatch):
         rows = search.query(terms)
         assert [row["title"] for row in rows] == ["Dapagliflozin 경구제"], terms
     assert search.query(["2026-05-01"]) == []
-    # 본문 검색어와 날짜를 섞으면 어느 쪽이든 일치한 항목을 돌려준다(OR)
-    rows = search.query(["없는약제", "2026-04-01"])
-    assert [row["발령번호"] for row in rows] == ["2026-92"]
+    assert search.query(["없는약제", "2026-04-01"]) == []
 
 
 def test_query_reports_missing_database(tmp_path, monkeypatch):
@@ -540,10 +538,6 @@ def test_cli_report_orders_newest_first_with_footer():
 
 
 def test_cli_query_follows_web_substring_contract(tmp_path, monkeypatch):
-    """CLI는 웹과 같은 규칙(대소문자 무시 부분문자열, 같은 필드, 검색어 간 OR)이어야 한다.
-
-    FTS5 단어 검색은 'dapa' 같은 앞부분, '다파글리플로진을' 같은 조사 붙은 한글, 분류 헤더를 놓쳤다.
-    """
     import ingest
 
     document = _search_db_document()
@@ -557,16 +551,17 @@ def test_cli_query_follows_web_substring_contract(tmp_path, monkeypatch):
         assert [row["title"] for row in search.query(terms)] == ["Dapagliflozin 경구제"], terms
     assert search.query(["없는말"]) == []
     assert search.query([""]) == []
-    assert len(search.query(["없는말", "dapa"])) == 1
+    assert search.query(["없는말", "dapa"]) == []
+    assert len(search.query(["  DAPAGLIFLOZIN ", "\t경구제"])) == 1
 
 
 def test_cli_haystack_covers_notice_search_fields():
     record = criterion_record("a", "20260401", "2026-92", title="Dapagliflozin 경구제", class_header="[219] 기타",
                               notice_number="2026-92")
-    assert search.haystack(record) == "\n".join([
-        "Dapagliflozin 경구제", "Dapagliflozin 경구제 본문", "[219] 기타", "2026-04-01", "20260401", "고시 제2026-92호",
-    ])
-    assert search.matches(record, ["없는말", "DAPA"]) and not search.matches(record, ["없는말"])
+    for terms in (["DAPA"], ["[219]", "기타"], ["2026-04-01"], ["20260401"], ["고시", "제2026-92호"]):
+        assert search.matches(record, search.search_phrase(terms))
+    assert not search.matches(record, search.search_phrase(["없는말", "DAPA"]))
+    assert not search.matches(record, search.search_phrase(["경구제", "[219]"]))
 
 
 def test_last_success_label_reads_state_file_and_omits_failure_detail(tmp_path, monkeypatch):

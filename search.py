@@ -1,12 +1,21 @@
 import argparse
 import html
+import json
 import re
 import sqlite3
+import unicodedata
 import urllib.parse
 import webbrowser
 
+from class_names import resolve_class_headings
 from common import DB_PATH, DATA
 from criteria_constants import ACTION_LABELS, ROLE_ORDER
+from criteria_source import load_normalized
+from hira_drug_site import ingest_site_baselines
+from site_data import criteria_groups, criteria_names
+from site_indexes import MAX_BODY_CHARS, build_index, iter_mfds_records, product_summary
+
+_SEARCH_WHITESPACE = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
 
 _ROLE_RANK = {role: rank for rank, role in enumerate(ROLE_ORDER)}
 
@@ -58,13 +67,18 @@ def sort_newest_first(records: list[dict]) -> list[dict]:
     return sorted(records, key=lambda record: (record["effective_date"], record["sequence"]), reverse=True)
 
 
-def group_criteria(records: list[dict]) -> list[list[dict]]:
+def group_criteria(records: list[dict], phrase: str = "") -> list[list[dict]]:
     """기준 레코드를 항목별로 묶어 그룹·행 모두 최신 순으로 정렬한다. items[0]이 그룹 머리글 출처다."""
     groups: dict[str, list[dict]] = {}
     for record in records:
         groups.setdefault(record["key"], []).append(record)
     ordered = [sort_newest_first(items) for items in groups.values()]
-    ordered.sort(key=lambda items: (items[0]["effective_date"], items[0]["sequence"]), reverse=True)
+    ordered.sort(key=lambda items: (
+        bool(phrase) and any(phrase in normalize_search_text(field)
+                             for record in items for field in (record["title"], record.get("aliases", ""))),
+        items[0]["effective_date"],
+        items[0]["sequence"],
+    ), reverse=True)
     return ordered
 
 
@@ -78,30 +92,35 @@ def group_documents(records: list[dict]) -> list[list[dict]]:
     return ordered
 
 
-# 웹 페이지와 같은 검색 계약: 대소문자 무시 부분문자열, 목록의 필드를 줄바꿈으로 이은 본문, 검색어 간 OR.
-# FTS5 단어 토큰 검색은 '다파글리플로진을'처럼 조사가 붙은 한글이나 'dapa' 같은 앞부분 검색에 웹과 다른 결과를 냈다.
-# 항목이 천 개 단위라 SQL로 거르지 않고 전부 읽어 파이썬에서 같은 규칙으로 걸러낸다(SQLite lower()는 ASCII만 접는다).
+def normalize_search_text(text: str) -> str:
+    return _SEARCH_WHITESPACE.sub(" ", text.lower()).strip(" ")
 
 
-def haystack(record: dict) -> str:
-    """레코드 하나의 검색 대상 문자열. 브라우저 쪽 `searchableCriterion`과 같은 순서·구분자다."""
-    return "\n".join([
-        record["title"], record["body"], record["class_header"],
-        date_label(record["effective_date"]), record["effective_date"], f"고시 제{record['notice_number']}호",
-    ])
+def search_phrase(terms: list[str]) -> str:
+    phrase = normalize_search_text(" ".join(terms))
+    return phrase if any(unicodedata.category(char)[0] in "LN" for char in phrase) else ""
 
 
-def matches(record: dict, terms: list[str]) -> bool:
-    hay = haystack(record).casefold()
-    return any(term.casefold() in hay for term in terms if term)
+def matches(record: dict, phrase: str) -> bool:
+    fields = (
+        record["title"], record["body"], record["class_header"], date_label(record["effective_date"]),
+        record["effective_date"], f"고시 제{record['notice_number']}호", record.get("aliases", ""),
+    )
+    return any(phrase in normalize_search_text(field) for field in fields)
 
 
-def query(terms: list[str]) -> list[sqlite3.Row]:
-    if not DB_PATH.is_file():
-        raise RuntimeError(f"검색 DB가 없습니다: {DB_PATH} (`python ingest.py`를 먼저 실행하세요)")
-    terms = [term for term in terms if term]
-    if not terms:
-        return []
+def search_records() -> list[dict]:
+    data = DB_PATH.parent
+    documents = load_normalized(data / "normalized")
+    if documents:
+        class_names = data / "drug_class_names.json"
+        table_names = json.loads(class_names.read_text(encoding="utf-8"))["names"] if class_names.is_file() else {}
+        headings = resolve_class_headings(documents, table_names)
+        documents += ingest_site_baselines(documents, data, report_exclusions=False)
+        products = [product_summary(record) for _, record in iter_mfds_records(data / "mfds" / "items")]
+        aliases = criteria_names(criteria_groups(documents), products)
+        return build_index(documents, aliases, class_headings=headings, for_report=True)
+
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     try:
@@ -113,20 +132,28 @@ def query(terms: list[str]) -> list[sqlite3.Row]:
                 FROM entries e
                 JOIN versions v ON v.ver_id = e.ver_id
                 JOIN attachments a ON a.attachment_id = e.attachment_id
-                ORDER BY e.norm_key, v.효력일, v.일련번호
+                ORDER BY e.block_identity, v.효력일, v.일련번호, a.sha256, e.id
             """).fetchall()
-            return [row for row in rows if matches(record_from_row(row), terms)]
+            return [record_from_row(row) for row in rows]
         except sqlite3.DatabaseError as exc:
             raise RuntimeError("검색 DB 스키마가 오래됐거나 손상됐습니다. `python ingest.py`로 다시 생성하세요") from exc
     finally:
         con.close()
 
 
+def query(terms: list[str]) -> list[dict]:
+    if not DB_PATH.is_file():
+        raise RuntimeError(f"검색 DB가 없습니다: {DB_PATH} (`python ingest.py`를 먼저 실행하세요)")
+    phrase = search_phrase(terms)
+    return [record for record in search_records() if matches(record, phrase)] if phrase else []
+
+
 def record_from_row(row: sqlite3.Row) -> dict:
     return {
-        "key": row["norm_key"],
+        "key": row["block_identity"],
         "title": row["title"],
-        "body": row["body"],
+        "body": row["body"][:MAX_BODY_CHARS],
+        "report_body": row["body"],
         "action": row["action"],
         "class_no": row["class_no"],
         "class_header": row["class_header"],
@@ -166,13 +193,13 @@ def build_html_report(terms: list[str], records: list[dict],
  .live{{background:#f0f4fa;border:1px solid #ccd2dc;border-radius:6px;padding:.6em .8em;margin:1em 0}}
  .live input{{padding:.45em;font-size:1em;border:1px solid #8993a4;border-radius:4px;width:min(24em,60%)}}
 </style>
-<h1>급여기준 이력: {html.escape(' / '.join(terms))}</h1>
+<h1>급여기준 이력: {html.escape(' '.join(terms))}</h1>
 <div class="live"><form action="{SITE_URL}" method="get">
 <input name="q" type="search" value="{html.escape(' '.join(terms))}">
 <button>최신 데이터에서 검색</button></form>
 <p style='margin:.4em 0 0'>이 보고서는 생성 시점의 자료입니다. <a href="{SITE_URL}?q={urllib.parse.quote(' '.join(terms))}">웹 검색 서비스에서 최신 이력 보기</a></p></div>"""]
 
-    for items in group_criteria(criteria):
+    for items in group_criteria(criteria, search_phrase(terms)):
         newest = items[0]
         parts.append(f"<h2>{highlight(newest['title'], terms)}</h2>")
         if newest["class_header"]:
@@ -183,9 +210,9 @@ def build_html_report(terms: list[str], records: list[dict],
                 f"<details><summary><span class='ver'>{date_label(record['effective_date'])}"
                 f" 시행</span> · 고시 제{html.escape(record['notice_number'])}호 · "
                 f"<span class='act'>{html.escape(label)}</span></summary>"
-                f"<p><a href='{notice_url(record['sequence'])}' target='_blank' rel='noopener'>"
-                f"국가법령정보센터 원문 보기</a></p>"
-                f"<pre>{highlight(record['body'], terms)}</pre></details>")
+                f"<p><a href='{html.escape(record.get('hira_url') or notice_url(record['sequence']), quote=True)}' target='_blank' rel='noopener'>"
+                f"{'건강보험심사평가원' if record.get('hira_url') else '국가법령정보센터'} 원문 보기</a></p>"
+                f"<pre>{highlight(record.get('report_body', record['body']), terms)}</pre></details>")
 
     if documents:
         parts.append(f"<h2>관련 고시문 및 첨부자료 {len(documents)}건</h2>")
@@ -201,7 +228,7 @@ def build_html_report(terms: list[str], records: list[dict],
                 parts.append(
                     f"<details><summary><span class='act'>{html.escape(action_label(record['role']))}</span> "
                     f"{html.escape(record['source_name'])}</summary>"
-                    f"<pre>{highlight(record['body'], terms)}</pre></details>")
+                    f"<pre>{highlight(record.get('report_body', record['body']), terms)}</pre></details>")
 
     parts.append(footer_html(latest))
     return "\n".join(parts)
@@ -212,17 +239,16 @@ def main() -> None:
     parser.add_argument("terms", nargs="+", help="검색할 성분명 또는 약제명")
     parser.add_argument("--no-open", action="store_true", help="HTML 보고서를 브라우저에서 열지 않음")
     args = parser.parse_args()
-    terms = [term.strip() for term in args.terms if term.strip()]
-    if not terms:
+    terms = [_SEARCH_WHITESPACE.sub(" ", " ".join(args.terms)).strip(" ")]
+    if not search_phrase(terms):
         parser.error("검색어가 필요합니다")
     try:
-        rows = query(terms)
+        records = query(terms)
     except RuntimeError as exc:
         parser.exit(2, f"오류: {exc}\n")
-    records = [record_from_row(row) for row in rows]
     criteria = [record for record in records if record["class_no"]]
     documents = [record for record in records if not record["class_no"]]
-    criterion_groups = group_criteria(criteria)
+    criterion_groups = group_criteria(criteria, search_phrase(terms))
     document_groups = group_documents(documents)
 
     print(f"검색어: {terms} — 급여기준 {len(criterion_groups)}개 · 개정 이력 {len(criteria)}건 · 관련 문서 {len(documents)}건")

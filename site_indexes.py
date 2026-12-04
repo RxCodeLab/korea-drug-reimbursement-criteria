@@ -54,7 +54,7 @@ def name_aliases(names: dict | None) -> str:
 
 
 def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
-                class_headings: dict[str, str] | None = None) -> list[dict]:
+                class_headings: dict[str, str] | None = None, for_report: bool = False) -> list[dict]:
     names = names or {}
     class_headings = class_headings or {}
     records: list[dict] = []
@@ -65,7 +65,7 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
             source = attachments[entry["attachment_ordinal"]]
             source_body = entry.get("source_body", entry["body"])
             body = source_body[:MAX_BODY_CHARS]
-            table_views = browser_table_views(body, entry.get("tables", ()), entry["title"])
+            table_views = None if for_report else browser_table_views(body, entry.get("tables", ()), entry["title"])
             class_no = entry["class_no"]
             class_header = entry["class_header"]
             if class_header.strip() == f"[{class_no}]":
@@ -74,6 +74,7 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
                 "key": entry["block_identity"],
                 "title": entry["title"],
                 "body": body,
+                **({"report_body": entry["body"]} if for_report else {}),
                 **({"table_views": table_views} if table_views else {}),
                 **({"annex_path": annex_page_path(entry)} if not class_no and entry.get("tables") else {}),
                 "truncated": len(source_body) > len(body),
@@ -209,6 +210,20 @@ MFDS_PUBLIC_REVISION_FIELDS = (
 )
 
 
+def iter_mfds_records(items: Path):
+    for path in sorted(items.glob("*.json")):
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if record.get("complete") is not True:
+            raise RuntimeError(f"incomplete MFDS item: {path}")
+        if has_clean_current_text(record):
+            validate_mfds_source(record)
+            yield path, record
+
+
+def product_summary(record: dict) -> dict:
+    return {key: record.get(key) or "" for key in PRODUCT_FIELDS}
+
+
 def build_mfds_public(public: Path, items: Path, products: list[dict] | None = None, *,
                       layout: MfdsLayout) -> tuple[list[list[object]], str]:
     """Writes the MFDS search index and per-item JSON, regardless of reimbursement status.
@@ -225,13 +240,7 @@ def build_mfds_public(public: Path, items: Path, products: list[dict] | None = N
     if not items.is_dir():
         return rows, write_mfds_indexes(output, rows, layout)
     items_dir.mkdir()
-    for path in sorted(items.glob("*.json")):
-        record = json.loads(path.read_text(encoding="utf-8"))
-        if record.get("complete") is not True:
-            raise RuntimeError(f"incomplete MFDS item: {path}")
-        if not has_clean_current_text(record):
-            continue
-        validate_mfds_source(record)
+    for path, record in iter_mfds_records(items):
         revisions = record.get("revisions") or []
         published = {field: record[field] for field in MFDS_PUBLIC_ITEM_FIELDS if field in record}
         if "revisions" in record:
@@ -254,7 +263,7 @@ def build_mfds_public(public: Path, items: Path, products: list[dict] | None = N
             detail_version,
         ])
         if products is not None:
-            products.append({key: record.get(key) or "" for key in PRODUCT_FIELDS})
+            products.append(product_summary(record))
         (items_dir / path.name).write_text(_compact_json({**published, "detail_version": detail_version}), encoding="utf-8")
     rows.sort(key=lambda r: (r[1], r[0]))
     return rows, write_mfds_indexes(output, rows, layout)

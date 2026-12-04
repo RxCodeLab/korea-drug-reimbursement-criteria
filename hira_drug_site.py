@@ -664,10 +664,11 @@ def select_baselines(documents, data=DATA, as_of=None, *, required=False):
     return selected, excluded
 
 
-def ingest_site_baselines(documents, data=DATA, *, required=False):
+def ingest_site_baselines(documents, data=DATA, *, required=False, report_exclusions=True):
     rows, excluded = select_baselines(documents, data, required=required)
-    for row, reason in excluded:
-        print(f"HIRA 기준 제외 [{row['popup_id']}] {row['title']} · {reason}")
+    if report_exclusions:
+        for row, reason in excluded:
+            print(f"HIRA 기준 제외 [{row['popup_id']}] {row['title']} · {reason}")
     result = []
     for row in rows:
         class_no = row["class_no"]
