@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
-from common import DATA, DATE_YYYYMMDD, DB_PATH, RAW, has_credential_query
+from common import DATA, DATE_YYYYMMDD, DB_PATH, RAW, has_credential_query, validate_credential_fields
 from fetch_mfds import CAUTIONS_PATH, EE, SCHEMA_VERSION, UD, DocSpec
 from documents import normalize_punctuation
 from ingest import RE_PUMMYEONG, norm_title
@@ -177,6 +177,7 @@ def read_mfds_item(path: Path) -> dict:
             _validate_mfds_date(item[field])
     _validate_mfds_revisions(item, EE, "효능·효과")
     _validate_mfds_revisions(item, UD, "용법·용량")
+    validate_credential_fields(item)
     return item
 
 

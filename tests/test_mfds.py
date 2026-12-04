@@ -1218,3 +1218,223 @@ def test_verify_rejects_malformed_usage_metadata(tmp_path, field, value):
     item["usage_revisions"][0][field] = value
     path.write_text(json.dumps(item), encoding="utf-8")
     assert len(verify.validate_mfds_items(tmp_path)) == 1
+
+
+@pytest.mark.parametrize(("page_size", "response"), [
+    pytest.param("1", envelope({"totalCount": "2", "items": [api_item(61)]}), id="repeated-page"),
+    pytest.param("2", envelope({"totalCount": "2", "items": [api_item(61)]}), id="short-page"),
+    pytest.param("2", envelope({"totalCount": "3", "items": [api_item(61), api_item(62)]}), id="repeated-full-page"),
+    pytest.param("2", b'{"response":{"header":{"resultCode":"00"}}}', id="missing-body"),
+])
+def test_incomplete_incremental_pages_keep_sync(monkeypatch, tmp_path, page_size, response):
+    items = tmp_path / "items"
+    fetch_mfds.merge_item(api_item(61), items, "2026-12-03T00:00:00Z")
+    fetch_mfds.save_sync("20261203", None)
+    before = fetch_mfds.SYNC_PATH.read_bytes()
+    monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", items)
+    monkeypatch.setattr(fetch_mfds, "today_kst", lambda: "20261204")
+    monkeypatch.setenv("DATA_GO_KEY", SERVICE_KEY)
+    fake = FakeApi(lambda params: response)
+    monkeypatch.setattr(fetch_mfds, "http_get", fake)
+
+    status = fetch_mfds.main(["--skip-history", "--page-size", page_size])
+    assert (status, fetch_mfds.SYNC_PATH.read_bytes()) == (1, before)
+
+
+def test_incremental_counts_distinct_sequences_across_overlapping_pages(monkeypatch):
+    pages = [[api_item(1), api_item(2)], [api_item(2), api_item(3)], [api_item(4)]]
+    monkeypatch.setattr(fetch_mfds, "http_get", FakeApi(
+        lambda params: envelope({"totalCount": "4", "items": pages[int(params["pageNo"]) - 1]}),
+    ))
+
+    rows = fetch_mfds.collect_changed(SERVICE_KEY, "20261203", "20261204", 2)
+
+    assert [row["ITEM_SEQ"] for row in rows] == ["1", "2", "3", "4"]
+
+
+def test_conflicting_incremental_overlap_keeps_sync_and_items(monkeypatch, tmp_path):
+    items = tmp_path / "items"
+    earlier = "2026-12-03T00:00:00Z"
+    fetch_mfds.merge_item(api_item(1, "A", EE_DOC_ID="A"), items, earlier)
+    fetch_mfds.save_sync("20261203", None)
+    sync_before = fetch_mfds.SYNC_PATH.read_bytes()
+    item_before = (items / "1.json").read_bytes()
+    pages = [[api_item(1, "A", EE_DOC_ID="A"), api_item(2)],
+             [api_item(1, "B", EE_DOC_ID="B"), api_item(3)]]
+    monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", items)
+    monkeypatch.setattr(fetch_mfds, "today_kst", lambda: "20261204")
+    monkeypatch.setenv("DATA_GO_KEY", SERVICE_KEY)
+    monkeypatch.setattr(fetch_mfds, "http_get", FakeApi(
+        lambda params: envelope({"totalCount": "3", "items": pages[int(params["pageNo"]) - 1]}),
+    ))
+
+    assert fetch_mfds.main(["--skip-history", "--page-size", "2"]) == 1
+    assert fetch_mfds.SYNC_PATH.read_bytes() == sync_before
+    assert {path.name: path.read_bytes() for path in items.glob("*.json")} == {"1.json": item_before}
+
+
+@pytest.mark.parametrize("spec", [fetch_mfds.EE, fetch_mfds.UD], ids=["efficacy", "usage"])
+def test_same_content_new_document_id_invalidates_history(tmp_path, spec):
+    earlier, later = "2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z"
+    doc_id_field = f"{spec.doc_type}_DOC_ID"
+    original = api_item(1, **{doc_id_field: "A", f"{spec.doc_type}_DOC_DATA": "same"})
+    fetch_mfds.merge_item_docs(original, tmp_path, earlier)
+    fetch_mfds.merge_history("1", [], tmp_path, earlier, spec)
+    assert not fetch_mfds.history_pending("1", tmp_path, spec)
+
+    updated = {**original, doc_id_field: "B"}
+    assert fetch_mfds.merge_item_docs(updated, tmp_path, later)[spec.doc_type] == "unchanged"
+    path = tmp_path / "1.json"
+    (revision,) = json.loads(path.read_bytes())[spec.revisions]
+    assert revision[spec.doc_id] == "B"
+    assert fetch_mfds.history_pending("1", tmp_path, spec)
+    fetch_mfds.merge_history("1", [], tmp_path, later, spec)
+    before = path.read_bytes()
+    assert fetch_mfds.merge_item_docs(updated, tmp_path, "2026-12-05T00:00:00Z")[spec.doc_type] == "unchanged"
+    assert path.read_bytes() == before
+    assert not fetch_mfds.history_pending("1", tmp_path, spec)
+
+
+@pytest.mark.parametrize("legacy_marker", [True, False], ids=["legacy", "linked"])
+def test_reactivated_revision_retries_history_completed_for_other_revision(tmp_path, legacy_marker):
+    first, second, third = (f"2026-12-0{day}T00:00:00Z" for day in (2, 3, 4))
+    path = tmp_path / "1.json"
+    fetch_mfds.merge_item(api_item(1, "A", EE_DOC_ID="A"), tmp_path, first)
+    fetch_mfds.merge_item(api_item(1, "B", EE_DOC_ID="B"), tmp_path, second)
+    fetch_mfds.merge_history("1", [], tmp_path, second)
+    completed_for_b = json.loads(path.read_bytes())
+    assert not fetch_mfds.history_pending("1", tmp_path)
+    fetch_mfds.merge_item(api_item(1, "A", EE_DOC_ID="A"), tmp_path, third)
+    reactivated = json.loads(path.read_bytes())
+    saved = reactivated if legacy_marker else {**completed_for_b, "revisions": reactivated["revisions"]}
+    saved["history_fetched_at"] = second
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+    assert fetch_mfds.history_pending("1", tmp_path)
+    fetch_mfds.merge_history("1", [], tmp_path, third)
+    assert not fetch_mfds.history_pending("1", tmp_path)
+
+
+def test_changed_document_id_preserves_stale_normalizer_revision(tmp_path):
+    first, second = "2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z"
+    fetch_mfds.merge_item(api_item(61, "A", EE_DOC_ID="old"), tmp_path, first)
+    path = tmp_path / "61.json"
+    item = json.loads(path.read_bytes())
+    del item["revisions"][0]["normalizer_version"]
+    path.write_text(json.dumps(item), encoding="utf-8")
+
+    assert fetch_mfds.merge_item(api_item(61, "B", EE_DOC_ID="new"), tmp_path, second) == "changed"
+    revisions = json.loads(path.read_bytes())["revisions"]
+    assert [revision["ee_doc_id"] for revision in revisions] == ["new", "old"]
+    assert verify.validate_mfds_items(tmp_path) == []
+
+
+def test_history_migration_keeps_current_with_changed_hash(tmp_path):
+    observed = "2026-12-03T00:00:00Z"
+    fetch_mfds.merge_item(api_item(61, "A"), tmp_path, observed)
+    path = tmp_path / "61.json"
+    item = json.loads(path.read_bytes())
+    del item["revisions"][0]["normalizer_version"]
+    path.write_text(json.dumps(item), encoding="utf-8")
+    official = fetch_mfds.parse_history(history_page(
+        history_link("EE-61", "2026-01-01", "B"),
+        history_link("older", "2026-01-02", "C"),
+    ), "61", observed)
+
+    assert fetch_mfds.merge_history("61", official, tmp_path, observed) == 1
+    assert [revision["ee_doc_id"] for revision in json.loads(path.read_bytes())["revisions"]] == ["EE-61", "older"]
+
+
+def test_failed_history_after_change_is_retried_without_change_feed(monkeypatch, tmp_path):
+    items = tmp_path / "items"
+    observed = "2026-12-03T00:00:00Z"
+    fetch_mfds.merge_item(api_item(61, "A"), items, observed)
+    fetch_mfds.merge_history("61", [], items, observed)
+    fetch_mfds.save_sync("20261203", None)
+    monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", items)
+    monkeypatch.setattr(fetch_mfds, "today_kst", lambda: "20261204")
+    monkeypatch.setattr(fetch_mfds, "now_utc", lambda: observed)
+    monkeypatch.setenv("DATA_GO_KEY", SERVICE_KEY)
+    calls = []
+
+    def fetch_history(seq, observed_at, spec):
+        calls.append(seq)
+        if len(calls) == 1:
+            raise RuntimeError("일시적인 허가이력 조회 실패")
+        return []
+
+    monkeypatch.setattr(fetch_mfds, "fetch_history", fetch_history)
+    monkeypatch.setattr(fetch_mfds, "collect_changed", lambda *args: [api_item(61, "B")])
+    assert fetch_mfds.main([]) == 0
+    assert fetch_mfds.history_pending("61", items)
+    monkeypatch.setattr(fetch_mfds, "collect_changed", lambda *args: [])
+
+    assert fetch_mfds.main([]) == 0
+    assert calls == ["61", "61"]
+    assert not fetch_mfds.history_pending("61", items)
+
+
+def test_history_marker_older_than_current_revision_is_pending(tmp_path):
+    first, second = "2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z"
+    fetch_mfds.merge_item(api_item(61, "A"), tmp_path, first)
+    fetch_mfds.merge_item(api_item(61, "B"), tmp_path, second)
+    path = tmp_path / "61.json"
+    item = json.loads(path.read_bytes())
+    item["history_fetched_at"] = first
+    path.write_text(json.dumps(item), encoding="utf-8")
+
+    assert fetch_mfds.history_pending("61", tmp_path)
+
+
+@pytest.mark.parametrize("scope", ["item", "revision", "nested"])
+def test_verify_rejects_credentials_in_additional_url_fields(tmp_path, scope):
+    fetch_mfds.merge_item(api_item(61), tmp_path, "2026-12-04T00:00:00Z")
+    path = tmp_path / "61.json"
+    item = json.loads(path.read_bytes())
+    url = "https://example.test/?item=61&amp;%73erviceKey=fixture"
+    if scope == "nested":
+        item["references"] = [{"link": url}]
+    else:
+        record = item if scope == "item" else item["revisions"][0]
+        record["documentation_url"] = url
+    path.write_text(json.dumps(item), encoding="utf-8")
+
+    errors = verify.validate_mfds_items(tmp_path)
+    assert len(errors) == 1
+    assert "인증정보" in errors[0]
+    assert url not in errors[0]
+
+
+def test_public_item_drops_unlisted_product_and_revision_fields(monkeypatch, tmp_path):
+    items, public = tmp_path / "items", tmp_path / "public"
+    monkeypatch.setattr(build_site, "MFDS_ITEMS", items)
+    monkeypatch.setattr(build_site, "PUBLIC", public)
+    fetch_mfds.merge_item(api_item(61), items, "2026-12-04T00:00:00Z")
+    path = items / "61.json"
+    expected = json.loads(path.read_bytes())
+    item = json.loads(path.read_bytes())
+    item["documentation_url"] = "https://example.test/?token=fixture"
+    item["revisions"][0]["internal_note"] = "fixture"
+    path.write_text(json.dumps(item), encoding="utf-8")
+
+    build_site.build_mfds_public()
+
+    published = json.loads((public / "mfds" / "items" / path.name).read_bytes())
+    assert published.keys() == expected.keys()
+    assert published["revisions"][0].keys() == expected["revisions"][0].keys()
+    assert published == expected
+
+
+def test_full_sweep_logs_elapsed_time_for_each_phase(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("DATA_GO_KEY", SERVICE_KEY)
+    monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", tmp_path / "items")
+    monkeypatch.setattr(fetch_mfds, "collect_universe", lambda service_key: [api_item(61)])
+    ticks = iter([0, 1.5, 4, 10, 11, 14])
+    monkeypatch.setattr(fetch_mfds, "perf_counter", lambda: next(ticks), raising=False)
+
+    assert fetch_mfds.main(["--full", "--skip-history"]) == 0
+
+    output = capsys.readouterr().out
+    assert "전량 열거 소요 시간 1.50초" in output
+    assert "품목 처리 소요 시간 6.00초" in output
+    assert "이력 백필 소요 시간 3.00초" in output
