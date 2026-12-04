@@ -87,7 +87,9 @@ function mfdsGroupNode(index,bucket,productId){
 function appendMfdsGroupBody(group,index,bucket,representative){
   const permit=representative.permit_date?`허가 ${dateLabel(representative.permit_date)}`:'허가일 미상';
   const meta=el('p',[`대표 품목: ${representative.item_name}`,representative.entp_name,permit,representative.withdrawn].filter(Boolean).join(' · '),'meta group-meta');
-  const source=el('a','식약처 원문');
+  const source=el('a',bucket.length>1
+    ?`대표 품목 ${shortProductName(representative.item_name,representative.main_item_ingr)} 식약처 원문`
+    :'식약처 원문');
   source.href=representative.source_url;source.target='_blank';source.rel='noopener';
   const sourceGroup=el('span',undefined,'group-source');
   sourceGroup.append(source);
@@ -134,13 +136,18 @@ function appendIngredientList(section,index,ingredients,productTargets){
   const list=el('div',undefined,'ingredient-list');
   const units=ingredients.flatMap(({ingredient,groups})=>{
     const count=groups.reduce((total,bucket)=>total+bucket.length,0);
-    return groups.map(bucket=>({ingredient,count,bucket}));
+    return groups.map((bucket,i)=>({ingredient,count,bucket,remaining:groups.length-i-1}));
   });
-  section.append(el('p',`성분 조합 ${ingredients.length.toLocaleString()}개 · 조합을 펼치면 효능·효과가 같은 품목끼리 표시됩니다.`,'meta'),list);
-  let current,name;
+  const progress=el('p',undefined,'meta mfds-progress');
+  const footer=units.length>MFDS_GROUP_LIMIT?el('p',undefined,'meta mfds-progress mfds-progress-footer'):null;
+  if(footer)footer.setAttribute('role','status');
+  section.append(el('p',`성분 조합 ${ingredients.length.toLocaleString()}개 · 조합을 펼치면 효능·효과가 같은 품목끼리 표시됩니다.`,'meta'),progress,list);
+  if(footer)section.append(footer);
+  let current,name,partial;
   paged(section,units.length,MFDS_GROUP_LIMIT,(i,frag)=>{
     const {ingredient,count,bucket}=units[i];
-    if(ingredient!==name){
+    const isNew=ingredient!==name;
+    if(isNew){
       name=ingredient;
       current=ingredientNode(ingredient,count);
       frag.append(current.group);
@@ -149,10 +156,21 @@ function appendIngredientList(section,index,ingredients,productTargets){
     const product=mfdsGroupNode(index,bucket,id);
     current.list.append(product);
     if(productTargets)for(const [,row] of bucket)productTargets.set(row,{id,shared:bucket.length>1});
-    return frag.firstElementChild||current.group.firstElementChild;
-  },left=>`남은 품목 묶음 ${left}개 더 보기`,list);
+    return !isNew&&current.group.open?product.firstElementChild:current.group.firstElementChild;
+  },(_,next)=>`효능·효과 묶음 ${next}개 더 보기`,list,(drawn,left)=>{
+    progress.textContent=`효능·효과 묶음 ${drawn.toLocaleString()} / ${units.length.toLocaleString()}개 표시`+
+      (left?` · ${left.toLocaleString()}개 남음`:'');
+    if(footer)footer.textContent=progress.textContent;
+    partial?.remove();
+    const remaining=units[drawn-1].remaining;
+    if(remaining){
+      partial=el('span',`효능·효과 묶음 ${remaining.toLocaleString()}개 추가 가능`,'ingredient-pending');
+      current.group.firstElementChild.append(partial);
+    }
+  });
 }
-const MATCHED_PRODUCT_LIMIT=8;
+const MATCHED_PRODUCT_LIMIT=8,MATCHED_FAMILY_LIMIT=16;
+const productNameOrder=new Intl.Collator('ko',{numeric:true});
 function mfdsNode(index,matches,query){
   const section=el('section',undefined,'block mfds');section.id='sec-mfds';
   section.append(el('h2',`식약처 허가 품목 ${matches.length.toLocaleString()}개`));
@@ -160,7 +178,8 @@ function mfdsNode(index,matches,query){
   const {best:[tier,row]}=groupRepresentative(index,ingredients[0].groups[0]);
   const ingredientId=index.ingr.ids[row],englishId=index.ingrEng.ids[row];
   const ingredientQuery=index.ingrLow[ingredientId].includes(query)||index.ingrEngLow[englishId].includes(query);
-  const nameMatches=matches.length<=MATCHED_PRODUCT_LIMIT&&tier<3&&!ingredientQuery
+  const isFamily=matches.length<=MATCHED_FAMILY_LIMIT&&matches.every(([tier])=>tier<2);
+  const nameMatches=(matches.length<=MATCHED_PRODUCT_LIMIT||isFamily)&&tier<3&&!ingredientQuery
     ?matches.filter(([tier])=>tier<3):[];
   const showSummary=nameMatches.length>0;
   const productName=showSummary?shortProductName(index.names[row],index.ingr.table[ingredientId]):'';
@@ -172,8 +191,12 @@ function mfdsNode(index,matches,query){
     const products=el('section',undefined,'matched-products'),entries=el('ul');
     products.id='mfds-product';
     products.append(el('h3','검색된 품목과 허가 상태'),entries);
-    const rows=document.createDocumentFragment();
-    for(const [tier,row] of nameMatches){
+    const expandedFamily=nameMatches.length>MATCHED_PRODUCT_LIMIT;
+    const primaryBrand=expandedFamily?nameMatches.reduce((shortest,[,row])=>
+      index.brands[row].length<shortest.length?index.brands[row]:shortest,index.brands[nameMatches[0][1]]):null;
+    const otherEntries=el('ul');
+    const ordered=[...nameMatches].sort(([aTier,a],[bTier,b])=>aTier-bTier||productNameOrder.compare(index.names[a],index.names[b]));
+    for(const [tier,row] of ordered){
       const item=materializeMfds(index,row,tier),entry=el('li');
       const name=shortProductName(item.item_name,item.main_item_ingr);
       const {id,shared}=productTargets.get(row);
@@ -182,9 +205,14 @@ function mfdsNode(index,matches,query){
       link.setAttribute('aria-label',`${name} ${label}`);
       entry.append(el('span',name,'matched-product-name'),
         el('span',item.withdrawn||(item.permit_date?`허가 ${dateLabel(item.permit_date)}`:'허가일 미상'),'product-status'),link);
-      rows.append(entry);
+      (expandedFamily&&item.brand!==primaryBrand?otherEntries:entries).append(entry);
     }
-    entries.append(rows);notice.after(products);
+    if(otherEntries.childElementCount){
+      const other=el('details',undefined,'matched-products-other');
+      other.append(el('summary',`다른 일치 품목 ${otherEntries.childElementCount.toLocaleString()}개 보기`),otherEntries);
+      products.append(other);
+    }
+    notice.after(products);
   }
   return {section,notice,productName,productSummaryCount:nameMatches.length};
 }
@@ -193,12 +221,12 @@ function updateMfdsNotice(){
   if(!notice)return;
   const criterion=view.criteria.length===1?view.criteria[0][0]:null;
   if(criterion?.sequence&&!criterion.hira_url){
-    notice.replaceChildren('급여 적용 여부는 ',noticeLink(criterion.sequence,'보건복지부 급여기준 고시 원문'),'에서 확인하세요.');
+    notice.replaceChildren('급여 적용 여부 확인 ',noticeLink(criterion.sequence,'보건복지부 급여기준 고시 원문'));
   }else if(view.criteria.length){
     notice.replaceChildren('급여 적용 여부는 급여기준의 공식 고시에서 확인하세요. ',jump('급여기준으로 이동','sec-criteria'));
   }else{
     if(data.criteria.state==='ready'&&!document.getElementById('sec-criteria'))root.prepend(criteriaNode([]));
-    notice.replaceChildren('급여 적용 여부는 ',officialDrugNoticeLink(),'에서 확인하세요.');
+    notice.replaceChildren('급여 적용 여부 확인 ',officialDrugNoticeLink());
   }
 }
 function showProducts(current,terms){

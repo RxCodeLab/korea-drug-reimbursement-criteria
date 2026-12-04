@@ -126,7 +126,7 @@ test('closed combinations contain searchable product summaries while detail bodi
   assert.equal(productName, '');
   assert.equal(section.firstElementChild.textContent, '식약처 허가 품목 3개');
   assert.match(section.children[2].textContent, /성분 조합 2개.*효능·효과가 같은 품목/);
-  const [single, combination] = section.children[3].children;
+  const [single, combination] = section.children.find(node => node.className === 'ingredient-list').children;
   assert.ok(!single.open && !combination.open);
   for (const [group, label, count] of [[single,'가','2개'],[combination,'가 +\u00a0나','1개']]) {
     assert.equal(group.tagName, 'DETAILS');
@@ -170,7 +170,7 @@ test('MFDS links to the single matching official notice or offers an official ne
 });
 
 test('broad searches add 200 product summaries at a time across ingredient boundaries', () => {
-  const { run, calls } = page();
+  const { run, calls, document } = page();
   const { section, productSummaryCount } = run(`const rows=Array.from({length:401},(_,i)=>i);
     const zeros=rows.map(()=>0);
     const index=buildMfdsIndex({
@@ -186,12 +186,25 @@ test('broad searches add 200 product summaries at a time across ingredient bound
   assert.equal(productSummaryCount, 0);
   assert.match(section.textContent, /401개.*성분 조합 2개/);
   assert.deepEqual(counts(), [200]);
-  assert.match(more.textContent, /201개 더 보기/);
+  const progress = section.children.find(node => node.className === 'meta mfds-progress');
+  assert.match(progress.textContent, /200 \/ 401개 표시 · 201개 남음/);
+  assert.match(more.textContent, /효능·효과 묶음 200개 더 보기/);
+  const first = list.firstElementChild;
+  assert.match(first.firstElementChild.textContent, /묶음 1개 추가 가능/);
+  first.open = true;
   more.fire('click');
   assert.deepEqual(counts(), [201, 199]);
+  assert.equal(document.activeElement, first.children[1].children[200].firstElementChild);
+  assert.equal(document.activeElement.tabIndex, undefined);
+  assert.doesNotMatch(first.firstElementChild.textContent, /추가 가능/);
+  assert.match(list.children[1].firstElementChild.textContent, /묶음 1개 추가 가능/);
+  assert.match(more.textContent, /효능·효과 묶음 1개 더 보기/);
   more.fire('click');
   assert.deepEqual(counts(), [201, 200]);
+  assert.equal(document.activeElement, list.children[1].firstElementChild);
+  assert.equal(document.activeElement.tabIndex, undefined);
   assert.ok(more.hidden);
-  assert.ok(list.children.every(group => !group.open));
+  assert.match(progress.textContent, /401 \/ 401개 표시$/);
+  assert.doesNotMatch(list.children[1].firstElementChild.textContent, /추가 가능/);
   assert.ok(!calls.some(call => call.url.startsWith('mfds/items/')));
 });

@@ -58,6 +58,8 @@ h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
 .criterion+.criterion,.older>.criterion-revision+.criterion-revision,
 .product .older>.rev+.rev,.notice>.rev+.rev{border-top:1px solid var(--line);padding-top:1rem;margin-top:1rem}
 .mfds{border-block-start:1px solid var(--line);padding-block-start:1rem}
+.mfds-progress{font-variant-numeric:tabular-nums}
+.mfds-progress-footer{margin-top:.875rem}
 .ingredient-list{margin-top:.875rem;border-block-start:1px solid var(--line)}
 .ingredient-group{border-block-end:1px solid var(--line)}
 .ingredient-group[open]+.ingredient-group{margin-block-start:.875rem}
@@ -66,6 +68,7 @@ h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
 .ingredient-name>span{display:inline-block;max-inline-size:100%;word-break:keep-all;overflow-wrap:anywhere}
 .ingredient-count{position:relative;margin-inline-start:auto;padding-inline-end:1.375rem;color:var(--muted);font-size:.875rem;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ingredient-summary{padding:.65rem .75rem;min-height:3rem;box-sizing:border-box}
+.ingredient-pending{display:block;margin-top:.125rem;color:var(--muted);font-size:.8125rem;font-weight:400}
 summary.ingredient-summary::after{display:none}
 .ingredient-count::after{content:"";position:absolute;inset-inline-end:.2rem;top:50%;width:.38rem;height:.38rem;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-65%) rotate(45deg)}
 .ingredient-group[open] .ingredient-count::after{transform:translateY(-30%) rotate(225deg)}
@@ -83,6 +86,8 @@ summary.ingredient-summary::after{display:none}
 .matched-product-name{font-size:1.125rem;font-weight:700}
 .matched-products a{margin-inline-start:auto;font-size:.875rem}
 .matched-products .jump-link::after{content:" ↓" / ""}
+.matched-products-other{border-block-start:1px solid var(--line);margin-top:.25rem}
+.matched-products-other>summary{padding-block:.55rem;color:var(--accent);font-size:.875rem}
 .product>summary:hover h4>span:first-child{text-decoration:underline}
 .group-meta{margin:0}.group-source{display:inline-block}
 @media(width > 600px){.group-source::before{content:"· "}}
@@ -131,6 +136,9 @@ details[open]>summary::after{transform:translateY(-30%) rotate(225deg)}
 @media(max-width:600px){
   #result-counts a,#status a[href="#recovery-mfds"]{display:inline-flex;align-items:center;min-height:44px}
   .revision-source a,.group-source a,.search-failure a,.rev>a,.catalog li a,footer a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box}
+  .matched-products a,.mfds-notice a{display:inline-flex;align-items:center;min-height:44px}
+  .matched-products li{align-items:center;padding-block:.125rem}
+  .mfds-notice a{display:flex;width:fit-content}
   .group-source{display:block}
   summary{min-height:44px;padding-block:.6rem}
   .retry,.examples button,.more{min-height:44px}

@@ -22,7 +22,7 @@ function lazyDetails(summary,build,cls){
   return details;
 }
 const bodyText=record=>record.body+(record.truncated?TRUNCATED:'');
-function paged(section,count,limit,drawOne,moreLabel,list=section){
+function paged(section,count,limit,drawOne,moreLabel,list=section,onProgress){
   const more=el('button',undefined,'more');more.type='button';
   let drawn=0;
   const draw=(moveFocus=false)=>{
@@ -33,10 +33,14 @@ function paged(section,count,limit,drawOne,moreLabel,list=section){
       first??=item||frag.firstElementChild;
     }
     list.insertBefore(frag,list===section?more:null);
-    if(moveFocus&&first){first.tabIndex=-1;first.focus()}
     const left=count-drawn;
+    onProgress?.(drawn,left);
+    if(moveFocus&&first){
+      if(first.tagName!=='SUMMARY')first.tabIndex=-1;
+      first.focus();
+    }
     more.hidden=!left;
-    if(left)more.textContent=moreLabel(left.toLocaleString());
+    if(left)more.textContent=moreLabel(left.toLocaleString(),Math.min(left,limit).toLocaleString());
   };
   more.addEventListener('click',()=>draw(true));
   section.append(more);
