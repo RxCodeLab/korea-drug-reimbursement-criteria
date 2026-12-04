@@ -17,7 +17,7 @@ from html import escape as html_escape
 import mfds_match
 from class_names import CLASS_NAMES_PATH, resolve_class_headings
 from common import BASE, DATA
-from fetch_mfds import CLASS_HEADER, FORM_SUFFIX, term_groups_from_titles
+from fetch_mfds import CLASS_HEADER, FORM_SUFFIX, UD, term_groups_from_titles
 from search import ACTION_LABELS, ROLE_ORDER
 
 ASSETS = BASE / "assets"
@@ -243,6 +243,8 @@ def build_mfds_public(products: list[dict] | None = None, *, public: Path | None
         if not has_clean_current_text(record):
             continue
         revisions = record.get("revisions") or []
+        record.pop(UD.revisions, None)
+        record.pop(UD.fetched_at, None)
         detail_version = hashlib.sha256(_compact_json(record).encode("utf-8")).hexdigest()[:16]
         rows.append([
             record["item_seq"],

@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+import build_site
 import fetch_mfds
 import verify
 
@@ -63,6 +64,7 @@ def write_normalized(directory, titles):
 def no_sleep(monkeypatch, tmp_path):
     monkeypatch.setattr(fetch_mfds, "REQUEST_SLEEP", 0)
     monkeypatch.setattr(fetch_mfds, "SYNC_PATH", tmp_path / "sync-state.json")
+    monkeypatch.setattr(fetch_mfds, "CAUTIONS_PATH", tmp_path / "cautions" / "cautions.jsonl")
     monkeypatch.setattr(fetch_mfds, "BACKFILL_PATH", tmp_path / "backfill-state.json")
 
 
@@ -422,7 +424,7 @@ def test_changed_text_appends_revision_newest_first(tmp_path):
     assert [revision["ee_text"] for revision in document["revisions"]] == ["개정", "초판"]
     assert [revision["first_observed_at"] for revision in document["revisions"]] == [t3, t1]
     assert document["revisions"][0]["last_observed_at"] == t3
-    assert document["revisions"][1]["last_observed_at"] == t2
+    assert document["revisions"][1]["last_observed_at"] == t1
     assert len({revision["revision_id"] for revision in document["revisions"]}) == 2
 
 
@@ -940,12 +942,15 @@ def test_unchanged_recapture_keeps_official_revision_date(tmp_path):
         "first_observed_at": observed, "last_observed_at": observed,
     }], tmp_path, observed)
 
+    path = tmp_path / "91.json"
+    before = path.read_bytes()
     assert fetch_mfds.merge_item(item, tmp_path, "2026-08-22T00:00:00Z") == "unchanged"
-    (revision,) = json.loads((tmp_path / "91.json").read_text(encoding="utf-8"))["revisions"]
+    assert path.read_bytes() == before
+    (revision,) = json.loads(before)["revisions"]
     assert revision["official_revision_date"] == "2023-06-16"
     assert revision["ee_doc_id"] == "official-9"
     assert revision["first_observed_at"] == observed
-    assert revision["last_observed_at"] == "2026-08-22T00:00:00Z"
+    assert revision["last_observed_at"] == observed
     assert json.loads((tmp_path / "91.json").read_text(encoding="utf-8"))["history_fetched_at"] == observed
 
 
@@ -1070,10 +1075,15 @@ def test_max_items_truncation_does_not_advance_sync(monkeypatch, tmp_path):
     monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", tmp_path / "items")
     fake = FakeApi(lambda params: envelope({"totalCount": "2", "items": [api_item(31), api_item(32)]}))
     monkeypatch.setattr(fetch_mfds, "http_get", fake)
+    cautions = fetch_mfds.CAUTIONS_PATH
+    cautions.parent.mkdir()
+    cautions.write_bytes(b"previous")
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer):
         assert fetch_mfds.main(["--full", "--max-items", "1", "--skip-history"]) == 0
     assert not fetch_mfds.SYNC_PATH.exists()
+    assert cautions.read_bytes() == b"previous"
+    assert not list(cautions.parent.glob("*.tmp"))
     assert "동기화 상태를 갱신하지 않습니다" in buffer.getvalue()
 
 
@@ -1091,3 +1101,120 @@ def test_whitespace_only_differences_do_not_create_phantom_revisions(tmp_path):
     assert revision["official_revision_date"] == "2017-09-20"
     assert fetch_mfds.merge_item(api_item(93, ee="<DOC><P>1.  수분 보급</P><P>2. 희석제</P></DOC>"), tmp_path, "2026-08-22T00:00:00Z") == "unchanged"
     assert len(json.loads((tmp_path / "93.json").read_text(encoding="utf-8"))["revisions"]) == 1
+
+
+def test_usage_document_is_kept_with_its_own_revisions(tmp_path):
+    items = tmp_path / "items"
+    items.mkdir()
+    statuses = fetch_mfds.merge_item_docs(api_item(7, UD_DOC_ID="UD-7", UD_DOC_DATA="<p>1일 1회</p>"), items,
+                                          "2026-10-01T00:00:00Z")
+    assert statuses == {"EE": "new", "UD": "new"}
+    record = json.loads((items / "7.json").read_text(encoding="utf-8"))
+    (usage,) = record["usage_revisions"]
+    assert usage["text"] == "1일 1회" and usage["doc_id"] == "UD-7"
+    assert usage["revision_id"] == f"7-{usage['content_sha256'][:8]}"
+    assert "ee_text" in record["revisions"][0]
+    statuses = fetch_mfds.merge_item_docs(api_item(7, UD_DOC_DATA="<p>1일 2회</p>"), items, "2026-10-02T00:00:00Z")
+    assert statuses == {"EE": "unchanged", "UD": "changed"}
+    record = json.loads((items / "7.json").read_text(encoding="utf-8"))
+    assert [r["text"] for r in record["usage_revisions"]] == ["1일 2회", "1일 1회"]
+    assert record["revisions"][0]["last_observed_at"] == "2026-10-01T00:00:00Z"
+    observed = "2026-10-03T00:00:00Z"
+    history = fetch_mfds.parse_history(history_page(
+        history_link("2", "2026-10-02", "1일 2회"),
+        history_link("1", "2026-10-01", "1일 1회"),
+    ), "7", observed, fetch_mfds.UD)
+    assert fetch_mfds.merge_history("7", history, items, observed, fetch_mfds.UD) == 0
+    record = json.loads((items / "7.json").read_bytes())
+    assert [r["official_revision_date"] for r in record["usage_revisions"]] == ["20261002", "20261001"]
+    assert not fetch_mfds.history_pending("7", items, fetch_mfds.UD)
+    fetch_mfds.merge_item_docs(api_item(7, UD_DOC_DATA="<p>1일 3회</p>"), items, observed)
+    assert fetch_mfds.history_pending("7", items, fetch_mfds.UD)
+    assert fetch_mfds.merge_item_docs(api_item(8), items, "2026-10-01T00:00:00Z")["UD"] == "absent"
+    assert "usage_revisions" not in json.loads((items / "8.json").read_text(encoding="utf-8"))
+    assert not fetch_mfds.history_pending("8", items, fetch_mfds.UD)
+
+
+def test_usage_history_is_backfilled_not_fetched_on_first_capture(monkeypatch, tmp_path):
+    monkeypatch.setattr(fetch_mfds, "today_kst", lambda: "20261003")
+    monkeypatch.setenv("DATA_GO_KEY", SERVICE_KEY)
+    items = tmp_path / "items"
+    items.mkdir()
+    monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", items)
+    for seq in (1, 2, 3):
+        fetch_mfds.merge_item(api_item(seq), items, "2026-09-01T00:00:00Z")
+        fetch_mfds.merge_history(str(seq), [], items, "2026-09-01T00:00:00Z")
+    universe = [api_item(seq, UD_DOC_DATA=f"<p>용법 {seq}</p>", NB_DOC_ID=f"NB-{seq}", NB_DOC_DATA="<p>주의</p>")
+                for seq in (1, 2, 3)]
+    history_calls: list[tuple[str, str]] = []
+
+    def respond(url, params=None, retries=3):
+        params = params or {}
+        if url == fetch_mfds.HISTORY_URL:
+            history_calls.append((params["itemSeq"], params["docType"]))
+            return HISTORY_PAGE
+        return envelope({"totalCount": "3", "items": universe})
+
+    monkeypatch.setattr(fetch_mfds, "http_get", respond)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert fetch_mfds.main(["--full", "--usage-history-backfill-limit", "2"]) == 0
+    assert history_calls == [("1", "UD"), ("2", "UD")]
+    assert fetch_mfds.history_pending("3", items, fetch_mfds.UD)
+    lines = [json.loads(line) for line in fetch_mfds.CAUTIONS_PATH.read_text(encoding="utf-8").splitlines()]
+    assert [(line["item_seq"], line["text"], line["doc_id"]) for line in lines] == [
+        ("1", "주의", "NB-1"), ("2", "주의", "NB-2"), ("3", "주의", "NB-3")]
+
+
+def test_incremental_run_writes_no_cautions_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(fetch_mfds, "today_kst", lambda: "20261003")
+    monkeypatch.setenv("DATA_GO_KEY", SERVICE_KEY)
+    items = tmp_path / "items"
+    items.mkdir()
+    monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", items)
+    fetch_mfds.merge_item(api_item(1), items, "2026-09-01T00:00:00Z")
+    fetch_mfds.save_sync("20261001", None)
+    monkeypatch.setattr(fetch_mfds, "http_get", FakeApi(lambda params: envelope({"totalCount": "0"})))
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert fetch_mfds.main(["--skip-history"]) == 0
+    assert not fetch_mfds.CAUTIONS_PATH.exists()
+
+
+def test_verify_mfds_items_checks_usage_revisions(tmp_path):
+    items = tmp_path / "items"
+    items.mkdir()
+    fetch_mfds.merge_item(api_item(43, UD_DOC_DATA="<p>1일 1회</p>"), items, "2026-10-01T00:00:00Z")
+    assert verify.validate_mfds_items(items) == []
+    path = items / "43.json"
+    item = json.loads(path.read_text(encoding="utf-8"))
+    item["usage_revisions"][0]["text"] = "1일 3회"
+    path.write_text(json.dumps(item, ensure_ascii=False), encoding="utf-8")
+    assert any("용법·용량 SHA-256" in error for error in verify.validate_mfds_items(items))
+
+
+def test_usage_enrichment_preserves_existing_published_bytes(monkeypatch, tmp_path):
+    items, public = tmp_path / "items", tmp_path / "public"
+    monkeypatch.setattr(build_site, "MFDS_ITEMS", items)
+    monkeypatch.setattr(build_site, "PUBLIC", public)
+    fetch_mfds.merge_item(api_item(7), items, "2026-10-01T00:00:00Z")
+    build_site.build_mfds_public()
+    before = {path.relative_to(public): path.read_bytes() for path in public.rglob("*") if path.is_file()}
+    assert (public / "mfds" / "items" / "7.json").relative_to(public) in before
+
+    fetch_mfds.merge_item_docs(api_item(7, UD_DOC_DATA="<p>1일 1회</p>"), items, "2026-10-02T00:00:00Z")
+    build_site.build_mfds_public()
+    assert before == {path.relative_to(public): path.read_bytes() for path in public.rglob("*") if path.is_file()}
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("official_revision_date", "2026-10-03"),
+    ("official_revision_date", "20260230"),
+    ("source_url", "https://example.com/?serviceKey="),
+    ("first_observed_at", 20261003),
+])
+def test_verify_rejects_malformed_usage_metadata(tmp_path, field, value):
+    fetch_mfds.merge_item_docs(api_item(43, UD_DOC_DATA="용법"), tmp_path, "2026-10-01T00:00:00Z")
+    path = tmp_path / "43.json"
+    item = json.loads(path.read_bytes())
+    item["usage_revisions"][0][field] = value
+    path.write_text(json.dumps(item), encoding="utf-8")
+    assert len(verify.validate_mfds_items(tmp_path)) == 1

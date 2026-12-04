@@ -17,11 +17,13 @@ import html
 import json
 import os
 import re
+import tempfile
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
@@ -57,8 +59,24 @@ LATIN = re.compile(r"[A-Za-z0-9]")
 FORM_SUFFIX = re.compile(
     r"\s+(?:경구제|주사제|외용제|흡입제|점안제|비강분무제|좌제|연고제|액제|패취제|서방형제제)$"
 )
+DEFAULT_USAGE_HISTORY_BACKFILL_LIMIT = 200
+CAUTIONS_PATH = DATA / "cautions" / "cautions.jsonl"
 HISTORY_TABLE_ID = "hist_list"
 HISTORY_ONCLICK = re.compile(r"detailHist\(\s*'([^']+)'\s*,\s*'(\d{4}-\d{2}-\d{2})'")
+
+
+@dataclass(frozen=True)
+class DocSpec:
+    doc_type: str
+    revisions: str
+    text: str
+    doc_id: str
+    fetched_at: str
+
+
+EE = DocSpec("EE", "revisions", "ee_text", "ee_doc_id", "history_fetched_at")
+UD = DocSpec("UD", "usage_revisions", "text", "doc_id", "usage_history_fetched_at")
+DOC_SPECS = (EE, UD)
 
 
 def now_utc() -> str:
@@ -258,7 +276,12 @@ def term_groups_from_titles(titles: Iterable[str]) -> list[tuple[str, list[str]]
 
 def redact_message(service_key: str, text: object) -> str:
     message = redact_text(str(text))
-    forms = {service_key, urllib.parse.quote(service_key), urllib.parse.quote_plus(service_key)}
+    supplied = os.environ.get("DATA_GO_KEY", "")
+    forms = {
+        spelling
+        for value in (service_key, supplied)
+        for spelling in (value, urllib.parse.quote(value, safe=""), urllib.parse.quote_plus(value))
+    }
     for form in forms:
         if form:
             message = message.replace(form, "[REDACTED]")
@@ -273,11 +296,14 @@ def fetch_page(service_key: str, query: dict[str, str], page_no: int, page_size:
         "numOfRows": str(page_size),
         **query,
     }
-    raw = http_get(API_URL, params)
+    try:
+        raw = http_get(API_URL, params)
+    except RuntimeError as exc:
+        raise RuntimeError(redact_message(service_key, exc)) from None
     try:
         payload = json.loads(raw.decode("utf-8-sig"))
     except (UnicodeDecodeError, ValueError) as exc:
-        raise RuntimeError(f"MFDS API 응답 파싱 실패: {redact_message(service_key, exc)}") from exc
+        raise RuntimeError(f"MFDS API 응답 파싱 실패: {redact_message(service_key, exc)}") from None
     envelope = payload if isinstance(payload, dict) else {}
     if isinstance(envelope.get("response"), dict):
         envelope = envelope["response"]
@@ -336,7 +362,7 @@ class _HistoryTableParser(HTMLParser):
             self._depth -= 1
 
 
-def parse_history(raw: bytes, item_seq: str, observed_at: str) -> list[dict]:
+def parse_history(raw: bytes, item_seq: str, observed_at: str, spec: DocSpec = EE) -> list[dict]:
     try:
         source = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -357,20 +383,20 @@ def parse_history(raw: bytes, item_seq: str, observed_at: str) -> list[dict]:
         revisions.append({
             "revision_id": f"{item_seq}-{digest[:8]}",
             "content_sha256": digest,
-            "ee_text": text,
-            "ee_doc_id": official_id,
+            spec.text: text,
+            spec.doc_id: official_id,
             "normalizer_version": NORMALIZER_VERSION,
-            "official_revision_date": official_date,
+            "official_revision_date": official_date if spec is EE else official_date.replace("-", ""),
             "first_observed_at": observed_at,
             "last_observed_at": observed_at,
         })
     return revisions
 
 
-def fetch_history(item_seq: str, observed_at: str) -> list[dict]:
-    raw = http_get(HISTORY_URL, {"itemSeq": item_seq, "docType": "EE", "page": "1"})
+def fetch_history(item_seq: str, observed_at: str, spec: DocSpec = EE) -> list[dict]:
+    raw = http_get(HISTORY_URL, {"itemSeq": item_seq, "docType": spec.doc_type, "page": "1"})
     time.sleep(REQUEST_SLEEP)
-    return parse_history(raw, item_seq, observed_at)
+    return parse_history(raw, item_seq, observed_at, spec)
 
 
 def collect_query(
@@ -505,14 +531,50 @@ def scalar_fields(item: dict, seq: str) -> dict:
     }
 
 
-def merge_item(item: dict, items_dir: Path, observed_at: str) -> str:
-    """항목 1건을 items_dir/<ITEM_SEQ>.json에 병합한다.
+def _merge_current(spec: DocSpec, revisions: list[dict], text: str, doc_id: str, seq: str,
+                   observed_at: str) -> str:
+    digest = content_sha256(text)
+    key = revision_key(text)
+    known = next(
+        (r for r in revisions if r.get("content_sha256") == digest or revision_key(str(r.get(spec.text) or "")) == key),
+        None,
+    )
+    if known is None and revisions and _normalizer_version(revisions[0]) < NORMALIZER_VERSION:
+        # 현행 문서(revisions[0])를 이미 예전 normalize_ee 로직이 만든 텍스트로 가지고 있는데, 이번에도
+        # 매칭이 안 된다면 허가사항이 실제로 바뀜 게 아니라 normalize_ee 로직 변경으로 같은 EE_DOC_DATA의
+        # 추출 결과만 달라진 것이다(실측: 투엑스비듀얼정 202003660). 새 개정을 쌓지 않고 현행 레코드를
+        # 최신 정규화 결과로 제자리 갱신한다. 버전이 이미 최신인 레코드는 이 경로에 들어오지 않으므로
+        # 실제 개정은 여전히 새 레코드로 추가된다.
+        known = revisions[0]
+        known[spec.text] = text
+        known["content_sha256"] = digest
+        known["revision_id"] = f"{seq}-{digest[:8]}"
+    if known is not None:
+        status = "unchanged" if revisions[0] is known else "changed"
+        known["normalizer_version"] = NORMALIZER_VERSION
+        if not known.get(spec.doc_id):
+            known[spec.doc_id] = doc_id
+        if revisions[0] is not known:
+            revisions.remove(known)
+            revisions.insert(0, known)
+        return status
+    revisions.insert(0, {
+        "revision_id": f"{seq}-{digest[:8]}",
+        "content_sha256": digest,
+        spec.text: text,
+        spec.doc_id: doc_id,
+        "normalizer_version": NORMALIZER_VERSION,
+        "first_observed_at": observed_at,
+        "last_observed_at": observed_at,
+    })
+    return "changed" if len(revisions) > 1 else "new"
 
-    최초 수집은 "new", 현행과 동일한 내용 재수집은 last_observed_at만 갱신해
-    "unchanged", 내용이 바뀌면 "changed"를 반환한다. 개정은 해시 하나당 객체 하나다:
-    이미 아는 해시가 다시 현행이 되면(A→B→A) 그 객체를 맨 앞으로 옮기고
-    official_revision_date 같은 공식 메타데이터는 보존한다.
-    """
+
+def merge_item(item: dict, items_dir: Path, observed_at: str) -> str:
+    return merge_item_docs(item, items_dir, observed_at)["EE"]
+
+
+def merge_item_docs(item: dict, items_dir: Path, observed_at: str) -> dict[str, str]:
     seq = str(item.get("ITEM_SEQ") or "").strip()
     if not seq:
         raise RuntimeError("ITEM_SEQ가 없는 항목은 저장할 수 없습니다")
@@ -525,56 +587,35 @@ def merge_item(item: dict, items_dir: Path, observed_at: str) -> str:
             loaded = None
         if isinstance(loaded, dict):
             existing = loaded
-    ee_text = normalize_ee(item.get("EE_DOC_DATA"))
-    digest = content_sha256(ee_text)
-    ee_doc_id = str(item.get("EE_DOC_ID") or "").strip()
-    revisions = [r for r in (existing or {}).get("revisions") or [] if isinstance(r, dict)]
-    key = revision_key(ee_text)
-    known = next(
-        (r for r in revisions if r.get("content_sha256") == digest or revision_key(str(r.get("ee_text") or "")) == key),
-        None,
-    )
-    if known is None and revisions and _normalizer_version(revisions[0]) < NORMALIZER_VERSION:
-        # 현행 문서(revisions[0])를 이미 예전 normalize_ee 로직이 만든 텍스트로 가지고 있는데, 이번에도
-        # 매칭이 안 된다면 허가사항이 실제로 바뀜 게 아니라 normalize_ee 로직 변경으로 같은 EE_DOC_DATA의
-        # 추출 결과만 달라진 것이다(실측: 투엑스비듀얼정 202003660). 새 개정을 쌓지 않고 현행 레코드를
-        # 최신 정규화 결과로 제자리 갱신한다. 버전이 이미 최신인 레코드는 이 경로에 들어오지 않으므로
-        # 실제 개정은 여전히 새 레코드로 추가된다.
-        known = revisions[0]
-        known["ee_text"] = ee_text
-        known["content_sha256"] = digest
-        known["revision_id"] = f"{seq}-{digest[:8]}"
-    if known is not None:
-        status = "unchanged" if revisions[0] is known else "changed"
-        known["normalizer_version"] = NORMALIZER_VERSION
-        known["last_observed_at"] = observed_at
-        if not known.get("ee_doc_id"):
-            known["ee_doc_id"] = ee_doc_id
-        if revisions[0] is not known:
-            revisions.remove(known)
-            revisions.insert(0, known)
-    else:
-        status = "changed" if revisions else "new"
-        revisions.insert(0, {
-            "revision_id": f"{seq}-{digest[:8]}",
-            "content_sha256": digest,
-            "ee_text": ee_text,
-            "ee_doc_id": ee_doc_id,
-            "normalizer_version": NORMALIZER_VERSION,
-            "first_observed_at": observed_at,
-            "last_observed_at": observed_at,
-        })
     record = scalar_fields(item, seq)
-    history_fetched_at = str((existing or {}).get("history_fetched_at") or "").strip()
-    if history_fetched_at:
-        record["history_fetched_at"] = history_fetched_at
-    record["revisions"] = revisions
-    atomic_json(path, record)
-    return status
+    previous = existing or {}
+    metadata_changed = any(previous.get(key) != value for key, value in record.items())
+    statuses: dict[str, str] = {}
+    for spec in DOC_SPECS:
+        old_revisions = previous.get(spec.revisions) or []
+        revisions = [r.copy() for r in old_revisions if isinstance(r, dict)]
+        text = normalize_ee(item.get(f"{spec.doc_type}_DOC_DATA"))
+        if spec is not EE and not text:
+            statuses[spec.doc_type] = "unchanged" if revisions else "absent"
+        else:
+            doc_id = str(item.get(f"{spec.doc_type}_DOC_ID") or "").strip()
+            statuses[spec.doc_type] = _merge_current(spec, revisions, text, doc_id, seq, observed_at)
+            if revisions != old_revisions or (spec is EE and metadata_changed):
+                revisions[0]["last_observed_at"] = observed_at
+        fetched_at = str(previous.get(spec.fetched_at) or "").strip()
+        if spec is UD and statuses[spec.doc_type] == "changed":
+            fetched_at = ""
+        if fetched_at:
+            record[spec.fetched_at] = fetched_at
+        if revisions or spec is EE:
+            record[spec.revisions] = revisions
+    if record != existing:
+        atomic_json(path, record)
+    return statuses
 
 
 def merge_history(
-    item_seq: str, history: list[dict], items_dir: Path, observed_at: str | None = None,
+    item_seq: str, history: list[dict], items_dir: Path, observed_at: str | None = None, spec: DocSpec = EE,
 ) -> int:
     """허가이력을 병합한다.
 
@@ -592,57 +633,60 @@ def merge_history(
     """
     path = items_dir / f"{item_seq}.json"
     item = json.loads(path.read_text(encoding="utf-8"))
-    revisions = item["revisions"]
-    current_hash = revisions[0]["content_sha256"] if revisions else ""
-    by_key = {revision_key(revision["ee_text"]): revision for revision in revisions}
+    revisions = item.setdefault(spec.revisions, [])
+    current = revisions[0] if revisions else None
+    by_key = {revision_key(revision[spec.text]): revision for revision in revisions}
     by_doc_id = {
-        str(revision.get("ee_doc_id") or "").strip(): revision
+        str(revision.get(spec.doc_id) or "").strip(): revision
         for revision in revisions
-        if str(revision.get("ee_doc_id") or "").strip() and _normalizer_version(revision) < NORMALIZER_VERSION
+        if str(revision.get(spec.doc_id) or "").strip() and _normalizer_version(revision) < NORMALIZER_VERSION
     }
     added = 0
     for official in history:
-        official_doc_id = str(official.get("ee_doc_id") or "").strip()
-        existing = by_key.get(revision_key(official["ee_text"]))
+        official_doc_id = str(official.get(spec.doc_id) or "").strip()
+        existing = by_key.get(revision_key(official[spec.text]))
         migrated = False
         if existing is None and official_doc_id:
             existing = by_doc_id.get(official_doc_id)
             migrated = existing is not None
         if existing is not None:
             if migrated:
-                by_key.pop(revision_key(existing["ee_text"]), None)
-                existing["ee_text"] = official["ee_text"]
+                by_key.pop(revision_key(existing[spec.text]), None)
+                existing[spec.text] = official[spec.text]
                 existing["content_sha256"] = official["content_sha256"]
                 existing["revision_id"] = official["revision_id"]
                 existing["normalizer_version"] = official.get("normalizer_version", NORMALIZER_VERSION)
-                by_key[revision_key(official["ee_text"])] = existing
+                by_key[revision_key(official[spec.text])] = existing
                 by_doc_id.pop(official_doc_id, None)
-            existing["ee_doc_id"] = official["ee_doc_id"]
+            existing[spec.doc_id] = official[spec.doc_id]
             existing["official_revision_date"] = official["official_revision_date"]
             continue
         revisions.append(official)
-        by_key[revision_key(official["ee_text"])] = official
+        by_key[revision_key(official[spec.text])] = official
         added += 1
     revisions.sort(
         key=lambda revision: (
-            revision["content_sha256"] == current_hash,
+            revision is current,
             revision.get("official_revision_date", ""),
             revision["first_observed_at"],
         ),
         reverse=True,
     )
-    item["history_fetched_at"] = observed_at or now_utc()
+    if not revisions and spec is not EE:
+        del item[spec.revisions]
+    item[spec.fetched_at] = observed_at or now_utc()
     atomic_json(path, item)
     return added
 
 
-def history_pending(item_seq: str, items_dir: Path) -> bool:
-    """허가이력을 아직 한 번도 수집하지 않은 품목이면 True를 반환한다."""
+def history_pending(item_seq: str, items_dir: Path, spec: DocSpec = EE) -> bool:
     try:
         item = json.loads((items_dir / f"{item_seq}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return True
-    return not str(item.get("history_fetched_at") or "").strip()
+    if spec is not EE and not item.get(spec.revisions):
+        return False
+    return not str(item.get(spec.fetched_at) or "").strip()
 
 
 SYNC_PATH = DATA / "mfds" / "sync.json"
@@ -718,7 +762,8 @@ def _print_summary(stats: dict) -> None:
     print(
         f"[MFDS] 수집 항목={stats['fetched']}건, 신규 개정={stats['new']}건, "
         f"과거 허가이력={stats['history']}건, 변동 없음={stats['unchanged']}건, "
-        f"이력 미수집={stats['history_skipped']}건"
+        f"이력 미수집={stats['history_skipped']}건, 용법·용량 신규·변경={stats['usage_new']}건, "
+        f"용법·용량 과거 이력={stats['usage_history']}건"
     )
 
 
@@ -730,13 +775,16 @@ def main(argv: list[str] | None = None) -> int:
                         help="변경분 품목 병렬 처리 수(기본: 8)")
     parser.add_argument("--changes-since",
                         help="지정일(YYYYMMDD)부터 변경분을 다시 조회해 과거 누락을 복구")
-    parser.add_argument("--skip-history", action="store_true", help="의약품안전나라 효능·효과 변경이력 수집 생략")
+    parser.add_argument("--skip-history", action="store_true", help="의약품안전나라 효능·효과 및 용법·용량 변경이력 수집 생략")
     parser.add_argument("--history-backfill-limit", type=int, default=DEFAULT_HISTORY_BACKFILL_LIMIT,
                         help="변경분 처리 뒤 이력이 없는 기존 품목을 이만큼 추가 백필(기본: 200)")
+    parser.add_argument("--usage-history-backfill-limit", type=int, default=DEFAULT_USAGE_HISTORY_BACKFILL_LIMIT,
+                        help="이력이 없는 품목의 용법·용량 변경이력을 실행당 이만큼 백필(기본: 200)")
     parser.add_argument("--full", action="store_true",
                         help="변경분 대신 전량 열거로 수집(최초 구축·주간 재구축용)")
     args = parser.parse_args(argv)
-    for name in ("max-items", "page-size", "incremental-workers", "history-backfill-limit"):
+    for name in ("max-items", "page-size", "incremental-workers", "history-backfill-limit",
+                 "usage-history-backfill-limit"):
         value = getattr(args, name.replace("-", "_"))
         if value is not None and value < 1:
             parser.error(f"--{name}은(는) 1 이상이어야 합니다")
@@ -757,7 +805,8 @@ def main(argv: list[str] | None = None) -> int:
     service_key = urllib.parse.unquote(service_key)
 
     stats = {"fetched": 0, "new": 0, "history": 0, "unchanged": 0,
-             "history_skipped": 0}
+             "history_skipped": 0, "usage_new": 0, "usage_history": 0}
+    cautions = None
     history_state = {"enabled": not args.skip_history, "failures": 0}
     seen: set[str] = set()
     state_lock = Lock()
@@ -769,7 +818,7 @@ def main(argv: list[str] | None = None) -> int:
         left = budget_left()
         return left is not None and left <= 0
 
-    def collect_history(seq: str, observed_at: str) -> None:
+    def collect_history(seq: str, observed_at: str, spec: DocSpec = EE) -> None:
         """허가이력 1건을 받아 병합한다.
 
         실패는 품목 단위로 넘긴다. history_fetched_at 마커가 남지 않으므로 해당 품목은
@@ -777,9 +826,9 @@ def main(argv: list[str] | None = None) -> int:
         중단해 품목 수집을 지킨다.
         """
         try:
-            history_count = merge_history(seq, fetch_history(seq, observed_at), ITEMS_DIR, observed_at)
+            history_count = merge_history(seq, fetch_history(seq, observed_at, spec), ITEMS_DIR, observed_at, spec)
             with state_lock:
-                stats["history"] += history_count
+                stats["history" if spec is EE else "usage_history"] += history_count
                 history_state["failures"] = 0
         except RuntimeError as exc:
             with state_lock:
@@ -788,7 +837,7 @@ def main(argv: list[str] | None = None) -> int:
                 stop_history = history_state["failures"] >= HISTORY_FAILURE_LIMIT
                 if stop_history:
                     history_state["enabled"] = False
-            print(f"허가이력 수집 실패({seq}): {exc}")
+            print(f"허가이력 수집 실패({seq}, {spec.doc_type}): {exc}")
             if stop_history:
                 print("연속 실패로 이번 실행의 허가이력 수집을 중단합니다. "
                       "미수집 품목은 다음 실행에서 백필합니다.")
@@ -800,26 +849,32 @@ def main(argv: list[str] | None = None) -> int:
                 return
             seen.add(seq)
         observed_at = now_utc()
-        result = merge_item(row, ITEMS_DIR, observed_at)
+        statuses = merge_item_docs(row, ITEMS_DIR, observed_at)
+        result = statuses["EE"]
         with state_lock:
             stats["fetched"] += 1
             stats["unchanged" if result == "unchanged" else "new"] += 1
+            stats["usage_new"] += statuses["UD"] in ("new", "changed")
             history_enabled = history_state["enabled"]
+        if cautions is not None:
+            cautions.write(json.dumps({
+                "item_seq": seq, "text": normalize_ee(row.get("NB_DOC_DATA")),
+                "doc_id": str(row.get("NB_DOC_ID") or "").strip(), "observed_at": observed_at,
+            }, ensure_ascii=False) + "\n")
         if history_enabled and (result != "unchanged" or history_pending(seq, ITEMS_DIR)):
             collect_history(seq, observed_at)
+        if history_state["enabled"] and statuses["UD"] == "changed":
+            collect_history(seq, observed_at, UD)
 
-    def backfill_pending_history(limit: int) -> None:
-        """변경분에 다시 나타나지 않는 이력 미수집 품목을 실행당 limit건까지 따로 백필한다."""
+    def backfill_pending_history(limit: int, spec: DocSpec = EE) -> None:
         for path in sorted(ITEMS_DIR.glob("*.json")):
             if limit <= 0 or not history_state["enabled"]:
                 return
             seq = path.stem
-            if seq in seen or not history_pending(seq, ITEMS_DIR):
+            if (spec is EE and seq in seen) or not history_pending(seq, ITEMS_DIR, spec):
                 continue
             limit -= 1
-            with state_lock:
-                seen.add(seq)
-            collect_history(seq, now_utc())
+            collect_history(seq, now_utc(), spec)
 
     sync = load_sync()
     has_items = ITEMS_DIR.is_dir() and any(ITEMS_DIR.glob("*.json"))
@@ -833,6 +888,8 @@ def main(argv: list[str] | None = None) -> int:
             save_state()
         if history_state["enabled"] and args.history_backfill_limit:
             backfill_pending_history(args.history_backfill_limit)
+        if history_state["enabled"] and args.usage_history_backfill_limit:
+            backfill_pending_history(args.usage_history_backfill_limit, UD)
         _print_summary(stats)
         return 0
 
@@ -842,10 +899,22 @@ def main(argv: list[str] | None = None) -> int:
         except RuntimeError as exc:
             print(f"전량 열거 실패: {exc}")
             return 1
-        for row in universe:
-            if budget_exhausted():
-                break
-            process_row(row)
+        CAUTIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        partial = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", dir=CAUTIONS_PATH.parent, suffix=".tmp", delete=False,
+            ) as cautions:
+                partial = Path(cautions.name)
+                for row in universe:
+                    if budget_exhausted():
+                        break
+                    process_row(row)
+            if stats["fetched"] == len(universe):
+                os.replace(partial, CAUTIONS_PATH)
+        finally:
+            if partial is not None:
+                partial.unlink(missing_ok=True)
         return finish(lambda: save_sync(end_date, now_utc()))
 
     def process_changed_range(start_date: str, range_end: str) -> bool:
