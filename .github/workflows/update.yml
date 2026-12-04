@@ -180,14 +180,19 @@ jobs:
               path for path in tracked
               if not any(part.startswith(".") for part in path.parts) and (path.is_file() or path.is_symlink())
           )
+          pages_root = Path("public")
+          pages = [pages_root] if pages_root.is_symlink() else list(pages_root.rglob("*"))
+          if any(path.is_symlink() for path in (*canonical, *pages)):
+              sys.exit("::error::게시 대상에는 심볼릭 링크를 사용할 수 없습니다.")
+          pages_paths = {path for path in pages if not any(part.startswith(".") for part in path.parts)}
           paths = sorted(set(canonical) | {path for path in audit_roots if path.is_file()}
-                         | {path for path in Path("public").rglob("*") if path.is_file()})
+                         | pages_paths)
           overlap = max(map(len, encoded), default=0)
 
           def contains_secret(path):
               if any(form in os.fsencode(path) for form in encoded):
                   return True
-              if not overlap:
+              if not overlap or not path.is_file():
                   return False
               tail = b""
               with path.open("rb") as source:
@@ -197,11 +202,9 @@ jobs:
                           return True
                       tail = window[-overlap:]
               return False
-          if any(path.is_symlink() for path in canonical):
-              sys.exit("::error::게시 대상에는 심볼릭 링크를 사용할 수 없습니다.")
           leaked = [path for path in paths if contains_secret(path)]
           if leaked:
-              print(f"::error::비밀값이 저장 자료에 남았습니다 ({len(leaked)}개 파일).")
+              print(f"::error::비밀값이 저장 자료에 남았습니다 ({len(leaked)}개 경로).")
               for path in leaked[:10]:
                   if not any(form in os.fsencode(path) for form in encoded):
                       print(repr(str(path)))
@@ -215,7 +218,7 @@ jobs:
               shutil.copyfile(path, target)
           (candidate / "canonical-paths").write_bytes(b"".join(os.fsencode(path) + b"\0" for path in canonical))
           shutil.copyfile("data/criteria.db", candidate / "criteria.db")
-          print(f"비밀값 누출 없음 ({len(paths)}개 파일 검사)")
+          print(f"비밀값 누출 없음 ({len(paths)}개 경로 검사)")
           PY
       - name: Compress MFDS SQLite
         if: steps.build_mfds_db.outcome == 'success'
@@ -232,6 +235,7 @@ jobs:
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
           path: public
+          include-hidden-files: 'false'
 
   publish-data:
     needs: build

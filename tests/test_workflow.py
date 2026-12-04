@@ -84,6 +84,9 @@ def test_secret_audit_is_a_fail_closed_step_before_publication():
             uploads.add(action)
             assert order[-1] < index, f"{action} must follow the audit"
             assert "if" not in step, f"{action} must use the default success condition"
+            if action == "actions/upload-pages-artifact":
+                assert step["with"]["path"] == "public"
+                assert step["with"]["include-hidden-files"] == "false"
     assert {"actions/upload-artifact", "actions/upload-pages-artifact"} <= uploads
     assert "leaked" not in _step("build", "Fetch law notices")["run"]
 
@@ -383,6 +386,60 @@ def test_secret_audit_rejects_leaks_from_publication_paths(tmp_path, relative_pa
     )
     assert result.returncode == 1
     assert relative_path in result.stdout
+    assert marker not in result.stdout + result.stderr
+    assert not (tmp_path / "candidate").exists()
+
+
+@pytest.mark.parametrize("leaked", [True, False])
+def test_secret_audit_matches_pages_archive_paths(tmp_path, leaked):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    marker = "fixture-pages-marker"
+    pages = tmp_path / "public"
+    if leaked:
+        (pages / "nested" / marker).mkdir(parents=True)
+    else:
+        hidden = pages / "nested" / ".hidden"
+        hidden.mkdir(parents=True)
+        (hidden / "page.html").write_text(marker, encoding="utf-8")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/criteria.db").touch()
+
+    result = subprocess.run(
+        ["bash", "-e", "-c", _step("build", AUDIT)["run"]],
+        cwd=tmp_path, env={**os.environ, "LAW_OC": marker, "DATA_GO_KEY": ""},
+        capture_output=True, text=True,
+    )
+    assert result.returncode == int(leaked)
+    assert marker not in result.stdout + result.stderr
+    assert (tmp_path / "candidate").exists() == (not leaked)
+
+
+@pytest.mark.parametrize("link_type", ["directory", "file", "dangling", "root"])
+def test_secret_audit_rejects_pages_symlinks(tmp_path, link_type):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/criteria.db").touch()
+    marker = "fixture-pages-marker"
+    target = tmp_path / "outside"
+    target.mkdir()
+    page = target / "page.html"
+    page.write_text(marker, encoding="utf-8")
+    pages = tmp_path / "public"
+    if link_type == "root":
+        pages.symlink_to(target, target_is_directory=True)
+    else:
+        nested = pages / "nested"
+        nested.mkdir(parents=True)
+        link_target = {"directory": target, "file": page, "dangling": target / "absent"}[link_type]
+        (nested / "linked").symlink_to(link_target, target_is_directory=link_type == "directory")
+
+    result = subprocess.run(
+        ["bash", "-e", "-c", _step("build", AUDIT)["run"]],
+        cwd=tmp_path, env={**os.environ, "LAW_OC": marker, "DATA_GO_KEY": ""},
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 1
+    assert "심볼릭 링크" in result.stderr
     assert marker not in result.stdout + result.stderr
     assert not (tmp_path / "candidate").exists()
 
