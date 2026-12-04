@@ -110,3 +110,54 @@ function stateNotes(empty,localFailures){
 }
 const syncUrl=()=>{history.replaceState(null,'',queryTerms().length?`?q=${encodeURIComponent(committedQuery.trim())}`:location.pathname)};
 let renderTimer=null;const scheduleRender=()=>{clearTimeout(renderTimer);renderTimer=setTimeout(render,150)};
+function render(){
+  const terms=queryTerms();
+  if(view&&view.query===terms.join(' ')){
+    if(view.products.state==='failed')showProducts(view,productTerms(terms));
+    return;
+  }
+  root.replaceChildren();intro.hidden=terms.length>0;view=null;
+  const layout=terms.length?'has-results':'';
+  if(document.body.className!==layout){
+    if(terms.length)sectionRecovery.parentElement.after(searchGuidance);
+    else intro.before(searchGuidance);
+    document.body.className=layout;
+  }
+  document.title=terms.length?`${committedQuery.trim()} - ${pageTitle}`:pageTitle;
+  if(!terms.length){
+    setStatus();
+    return;
+  }
+  const products=productTerms(terms);
+  const productState=products.length?'loading':terms.some(term=>Array.from(term).length<2)?'short':'none';
+  view={query:terms.join(' '),criteria:groupCriteria(matching(data.criteria.rows,terms),terms),
+        products:{state:productState},documents:matching(data.documents.rows,terms)};
+  if(view.criteria.length)root.append(criteriaNode(view.criteria));
+  view.documentsSection=documentsNode(view.documents);
+  if(view.documentsSection)root.append(view.documentsSection);
+  if(products.length)showProducts(view,products);
+  else renderStatus();
+  ensureDocuments();
+}
+function renderStatus(){
+  const productCount=view.products.state==='ready'?view.products.matches.length:0;
+  const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&['ready','short','none'].includes(view.products.state);
+  const documentsOnly=complete&&view.documents.length>0&&!view.criteria.length&&!productCount;
+  const count=(n,label,unit,id)=>{
+    if(!n)return null;
+    const shortcut=documentsOnly&&id==='sec-docs';
+    const text=shortcut?'고시 목록으로 이동':`${label} ${n.toLocaleString()}${unit} 보기`;
+    const link=countRows.get(id)||jump(text,id);
+    if(link.textContent!==text)link.textContent=text;
+    link.className=shortcut?'documents-shortcut':'';
+    return [id,()=>link];
+  };
+  const links=[
+    count(view.criteria.length,'급여기준','개','sec-criteria'),
+    count(productCount,'식약처 허가 품목','개','sec-mfds'),
+    data.documents.rows&&count(view.documents.length,'관련 고시문 및 첨부자료','건','sec-docs'),
+  ].filter(Boolean);
+  const empty=complete&&!links.length;
+  setStatus(links,empty);
+  updateDocumentScope(documentsOnly);
+}

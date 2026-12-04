@@ -261,7 +261,7 @@ def build_mfds_public(public: Path, items: Path, products: list[dict] | None = N
 
 
 def write_search_indexes(public: Path, index: list[dict]) -> None:
-    # Criteria load first; notices and attachments are fetched after them (assets/search-ui.js).
+    # Criteria load first; notices and attachments are fetched after them (assets/search-ui/documents.js).
     criteria_rows = [browser_record(row, CRITERIA_INDEX_FIELDS) for row in index if row["class_no"]]
     document_rows = [browser_record(row, DOCUMENT_INDEX_FIELDS) for row in index if not row["class_no"]]
     (public / "search-index.json").write_text(_compact_json(criteria_rows), encoding="utf-8")

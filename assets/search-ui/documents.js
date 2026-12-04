@@ -52,26 +52,7 @@ function retryDocuments(){
   data.documents.state='idle';
   ensureDocuments();
 }
-function renderStatus(){
-  const productCount=view.products.state==='ready'?view.products.matches.length:0;
-  const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&['ready','short','none'].includes(view.products.state);
-  const documentsOnly=complete&&view.documents.length>0&&!view.criteria.length&&!productCount;
-  const count=(n,label,unit,id)=>{
-    if(!n)return null;
-    const shortcut=documentsOnly&&id==='sec-docs';
-    const text=shortcut?'고시 목록으로 이동':`${label} ${n.toLocaleString()}${unit} 보기`;
-    const link=countRows.get(id)||jump(text,id);
-    if(link.textContent!==text)link.textContent=text;
-    link.className=shortcut?'documents-shortcut':'';
-    return [id,()=>link];
-  };
-  const links=[
-    count(view.criteria.length,'급여기준','개','sec-criteria'),
-    count(productCount,'식약처 허가 품목','개','sec-mfds'),
-    data.documents.rows&&count(view.documents.length,'관련 고시문 및 첨부자료','건','sec-docs'),
-  ].filter(Boolean);
-  const empty=complete&&!links.length;
-  setStatus(links,empty);
+function updateDocumentScope(documentsOnly){
   const documents=view.documentsSection;
   if(documents){
     documents.className=documentsOnly?'block related documents-only':'block related';

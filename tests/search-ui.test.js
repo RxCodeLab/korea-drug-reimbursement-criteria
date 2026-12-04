@@ -13,6 +13,59 @@ test('a URL search starts criteria and product requests before documents', async
   await settled();
 });
 
+test('an empty page leaves document loading idle until a search', async () => {
+  const { calls, run } = page();
+  await settled();
+  assert.deepEqual(calls.map(call => call.url), ['search-index.json']);
+  run("q.value='20260101';q.fire('keydown',{key:'Enter'})");
+  await settled();
+  assert.deepEqual(calls.map(call => call.url), ['search-index.json', 'documents-index.json']);
+});
+
+test('a full-index search from an empty page downloads documents once', async () => {
+  const fields = ['entp_name', 'main_item_ingr', 'main_item_ingr_eng', 'permit_date', 'withdrawn'];
+  const dictionaries = Object.fromEntries(fields.map(field => [field, []]));
+  const full = {
+    build: 'current', dicts: dictionaries, ...dictionaries, item_seq: [], item_name: [],
+    revision_count: [], content_group: [], detail_version: [],
+  };
+  let finishFull;
+  const fullResponse = new Promise(resolve => { finishFull = resolve; });
+  const { calls, run } = page('', url => {
+    if (url.startsWith('mfds/search-index')) return fullResponse;
+    if (url === 'documents-index.json') return new Promise(() => {});
+    return [];
+  });
+  await settled();
+  run("q.value='a-';q.fire('keydown',{key:'Enter'})");
+  await settled();
+  finishFull(full);
+  await settled();
+  assert.deepEqual(calls.map(call => [call.url, Boolean(call.options?.signal?.aborted)]), [
+    ['search-index.json', false],
+    ['mfds/search-index.json?v=current', false],
+    ['documents-index.json', false],
+  ]);
+});
+
+test('the document count link uses a shortcut only for completed document-only results', async () => {
+  for (const hasCriteria of [true, false]) {
+    const { document, nodes } = page('?q=20260101', url =>
+      url === 'documents-index.json' || (hasCriteria && url === 'search-index.json') ? [criterion] : []);
+    await settled();
+    const docs = document.getElementById('sec-docs');
+    assert.ok(docs);
+    assert.equal(Boolean(docs.open), !hasCriteria);
+    const link = nodes.get('#result-counts').children.at(-1);
+    assert.equal(link.textContent, hasCriteria ? '관련 고시문 및 첨부자료 1건 보기' : '고시 목록으로 이동');
+    assert.equal(link.className, hasCriteria ? '' : 'documents-shortcut');
+    docs.open = false;
+    link.fire('click', { preventDefault() {} });
+    assert.equal(docs.open, true);
+    assert.equal(document.activeElement, docs.firstElementChild);
+  }
+});
+
 test('only a completed empty search shows one zero-result heading and an edit action', async () => {
   let finishDocuments;
   const documents = new Promise(resolve => { finishDocuments = resolve; });
