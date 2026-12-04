@@ -428,6 +428,7 @@ __BASE_CSS__
 input{width:100%;box-sizing:border-box;padding:.8rem;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--muted);border-radius:6px}input:focus{border-color:var(--accent)}
 #q::placeholder{color:var(--muted);opacity:1}
 #result-counts{display:flex;flex-wrap:wrap;gap:.2rem 1rem;margin:.45rem 0;font-size:.9375rem}#result-counts:empty{display:none}
+@media(max-width:600px){.bar{display:contents}.bar-input{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem;border-bottom:1px solid var(--line)}}
 #result-counts a{white-space:nowrap}#status{font-size:.9375rem}#status>p{margin:.35rem 0}.item-status{margin:.4rem 0;font-size:.9375rem}
 .search-failure{margin:.65rem 0;padding:.65rem .8rem;color:var(--fg);background:var(--del-bg);border-inline-start:4px solid var(--del);border-radius:4px}.search-failure strong{color:var(--del);font-size:1rem}.search-failure p{margin:.25rem 0 .55rem}.search-failure a{display:inline-block;margin:.3rem 0 .15rem .65rem}
 .intro{margin:1.15rem 0;color:var(--muted)}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
@@ -438,9 +439,10 @@ input{width:100%;box-sizing:border-box;padding:.8rem;font:inherit;color:inherit;
 .mfds h3{font-size:1rem;margin:1.5rem 0 .3rem;padding-left:.55rem;border-left:3px solid var(--accent)}.mfds>.meta{font-size:.92rem}.group-meta{font-size:.9rem;margin:.4rem 0}
 details.product{border-color:var(--control-line)}.product-info{display:block;margin:.2rem 0 0 1.125rem;color:var(--muted);font-size:.9rem;font-weight:400}
 .group-members{margin:.65rem 0;font-size:.9375rem}.group-members h4{margin:0}.group-members ul{margin:.25rem 0;padding-inline-start:1.25rem;overflow-wrap:anywhere}
-.ee{white-space:pre-line;overflow-wrap:anywhere;line-height:1.7;margin:.4rem 0;padding:.7rem .8rem;background:var(--soft);border-radius:4px}.rev>.ee{margin-bottom:.2rem}
-.current{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}.current>.revision{margin-top:0}
-details{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}summary{cursor:pointer;font-weight:600}.rev.latest{border-left:3px solid var(--accent)}
+.criterion,.mfds,.ee{word-break:keep-all;overflow-wrap:anywhere}
+.ee{white-space:pre-line;line-height:1.7;margin:.4rem 0;padding:.7rem .8rem;background:var(--soft);border-radius:4px}.rev>.ee{margin-bottom:.2rem}
+.product .current.rev.latest{margin:.65rem 0 .45rem}.current>.revision{margin-top:0}
+details{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}summary{cursor:pointer;font-weight:600}
 .older{border:0;padding:0}.older>summary{color:var(--accent);font-weight:500;padding:.2rem 0}.older>.rev{margin-left:1rem}
 .criterion-revision{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}.criterion-revision.latest{border-left:3px solid var(--accent)}
 .criterion-revision>.revision{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem;margin:0}.criterion-revision>.rev{border:0;padding:0;margin:.35rem 0 0}.criterion-revision summary{color:var(--accent);font-size:.9375rem}
@@ -453,7 +455,7 @@ details{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.
 @media(prefers-color-scheme:dark){details.catalog,.examples button{border-color:var(--control-line)}}
 </style></head><body>
 <h1>약제 급여기준 변경 이력 검색</h1><p class="hint">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다.</p>
-<div class="bar"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"><p id="result-counts" class="meta" role="status"></p></div>
+<div class="bar"><div class="bar-input"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"></div><p id="result-counts" class="meta" role="status"></p></div>
 <div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
 <p id="query-help" class="hint">입력한 문구가 포함된 결과를 바로 표시합니다. 시행일은 YYYY-MM-DD로 입력하세요.</p>
 __INTRO__<main id="results"></main>
@@ -657,6 +659,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         json_ld({"@context": "https://schema.org", "@graph": graph}),
         f"<style>{BASE_CSS}article{{border:1px solid var(--line);border-radius:6px;margin:1rem 0;padding:.8rem}}"
         "article h2{font-size:1.05rem;margin:.2rem 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem}.crumbs{font-size:.92rem}"
+        "article,.permit-names{word-break:keep-all;overflow-wrap:anywhere}.permit-names{margin-bottom:.25rem}.ingredient-search{margin-top:0}"
         ".siblings ul{columns:2;padding-left:1.2rem}@media(max-width:600px){.siblings ul{columns:1}}</style></head><body>",
         f'<nav class="crumbs meta"><a href="../">{SITE_NAME}</a> › '
         f'{html_escape(class_label or newest["class_header"] or "[" + newest["class_no"] + "]")}</nav>',
@@ -672,9 +675,9 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         query = (re.findall(r"[A-Za-z0-9]+", title_head(title))[0] if " + " in names["ingredient"]
                  else names["ingredient"].split(" · ")[0])
         parts.append(
-            f'<p class="meta">식약처 허가 성분명: {html_escape(names["ingredient"])}'
+            f'<p class="meta permit-names">식약처 허가 성분명: {html_escape(names["ingredient"])}'
             + (f" · 허가 품목: {brands} 등" if brands else "")
-            + f' · <a href="../?q={quote(query)}">품목 전체 보기</a></p>'
+            + f'</p><p class="ingredient-search"><a href="../?q={quote(query)}">이 성분으로 검색</a></p>'
         )
     if related:
         links = ", ".join(f'<a href="{path}">{html_escape(label)}</a>' for label, path in related)

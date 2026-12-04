@@ -235,7 +235,8 @@ function jump(label,id,focus=false){
   a.addEventListener('click',event=>{
     event.preventDefault();const target=document.getElementById(id);if(!target)return;
     if(target.tagName==='DETAILS')target.open=true;
-    target.style.scrollMarginTop=`${bar.offsetHeight+12}px`;
+    const stickyHeight=bar.offsetHeight||q.parentElement.offsetHeight;
+    target.style.scrollMarginTop=`${stickyHeight+12}px`;
     if(focus)target.focus({preventScroll:true});
     target.scrollIntoView({block:'start'});
   });

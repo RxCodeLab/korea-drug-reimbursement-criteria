@@ -845,7 +845,10 @@ def test_product_link_searches_names_without_punctuation():
     names = {"ingredient": "티오트로퓸 · 브롬화티오트로피움", "brands": []}
     page = build_site.criteria_page(newest, [newest], "criteria/x.html", names)
     assert 'href="../?q=%ED%8B%B0%EC%98%A4%ED%8A%B8%EB%A1%9C%ED%93%B8"' in page  # '티오트로퓸' only: one phrase
-    assert "식약처 허가 성분명: 티오트로퓸 · 브롬화티오트로피움" in page
+    assert (
+        '<p class="meta permit-names">식약처 허가 성분명: 티오트로퓸 · 브롬화티오트로피움</p>'
+        f'<p class="ingredient-search"><a href="../?q={quote("티오트로퓸")}">이 성분으로 검색</a></p>'
+    ) in page
     combo = {**newest, "title": "Nirmatrelvir+ Ritonavir 경구제 (품명: 팍스로비드정)"}
     page = build_site.criteria_page(combo, [combo], "criteria/y.html", {"ingredient": "니르마트렐비르 + 리토나비르", "brands": []})
     assert 'href="../?q=Nirmatrelvir"' in page
