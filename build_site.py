@@ -12,7 +12,7 @@ import criteria_source
 import site_indexes
 import site_pages
 from class_names import CLASS_NAMES_PATH, resolve_class_headings
-from common import BASE, DATA, DB_PATH, atomic_json, file_sha256
+from common import BASE, DATA, DB_PATH, atomic_json, file_sha256, matches_ingest_run
 from criteria_source import NORMALIZED
 from site_data import (
     PRODUCT_STRIPPED, base_ingredient, brand_name, criteria_groups,
@@ -35,6 +35,10 @@ SITE_FILES = BASE / "site"
 MFDS_ITEMS = DATA / "mfds" / "items"
 COLLECTION_STATUS_PATH = DATA / "collection.json"
 PUBLIC = BASE / "public"
+
+
+class FingerprintWriteError(RuntimeError):
+    pass
 
 
 def load_normalized() -> list[dict]:
@@ -153,30 +157,28 @@ def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
         published = False
         try:
             snapshot = database_snapshot() if replace_output else None
+            paired = snapshot is not None and matches_ingest_run(DB_PATH, NORMALIZED, snapshot)
             documents = load_normalized()
             records, items, pages, named_pages = build_output(staged, include_hira, documents)
             build = None
-            if snapshot is not None:
-                from verify_db import validate_database
-
-                normalized = {document["version"]["행정규칙일련번호"]: document for document in documents}
-                if (len(normalized) == len(documents)
-                        and not validate_database(normalized, DB_PATH)
-                        and snapshot == database_snapshot()):
-                    build = {
-                        "db_sha256": snapshot,
-                        "index_sha256": {name: file_sha256(staged / name)
-                                         for name in ("search-index.json", "documents-index.json")},
-                    }
+            if paired and snapshot == database_snapshot() and matches_ingest_run(DB_PATH, NORMALIZED, snapshot):
+                build = {
+                    "db_sha256": snapshot,
+                    "index_sha256": {name: file_sha256(staged / name)
+                                     for name in ("search-index.json", "documents-index.json")},
+                }
             fingerprint = DB_PATH.with_name("site-build.json")
             try:
                 if PUBLIC.exists():
                     PUBLIC.rename(previous)
                 staged.rename(PUBLIC)
-                if build is not None:
-                    atomic_json(fingerprint, build)
-                elif replace_output:
-                    fingerprint.unlink(missing_ok=True)
+                try:
+                    if build is not None:
+                        atomic_json(fingerprint, build)
+                    elif replace_output:
+                        fingerprint.unlink(missing_ok=True)
+                except OSError as error:
+                    raise FingerprintWriteError(f"게시 색인 지문을 갱신하지 못했습니다. 경로는 {fingerprint}입니다.") from error
                 published = True
             except BaseException as error:
                 try:
@@ -188,7 +190,8 @@ def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
                     raise RuntimeError(f"게시 실패: {error}. 백업 복원 실패: {restore_error}. 백업: {previous}") from error
                 raise
             if snapshot is not None and build is None:
-                print("경고: 정규화 문서와 검색 DB의 일치를 확인할 수 없어 게시 색인 지문을 기록하지 않았습니다.",
+                print("경고: 정규화 문서와 검색 DB를 같은 수집 실행에서 생성했는지 확인할 수 없어 "
+                      "게시 색인 지문을 기록하지 않았습니다. `python ingest.py` 실행 후 `python build_site.py`를 실행하세요.",
                       file=sys.stderr)
         finally:
             if published or not previous.exists():
@@ -210,4 +213,7 @@ if __name__ == "__main__":
         if args.output.exists() or args.output.is_symlink():
             parser.error("--output은 새 디렉터리여야 합니다")
         PUBLIC = args.output
-    main(include_hira=args.include_hira, replace_output=args.output is None)
+    try:
+        main(include_hira=args.include_hira, replace_output=args.output is None)
+    except FingerprintWriteError as error:
+        raise SystemExit(str(error)) from None

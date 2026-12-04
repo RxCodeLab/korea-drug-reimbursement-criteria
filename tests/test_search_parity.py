@@ -12,7 +12,9 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
     normalized.mkdir()
     database = tmp_path / "criteria.db"
     public = tmp_path / "public"
+    monkeypatch.setattr(ingest, "DATA", tmp_path)
     monkeypatch.setattr(ingest, "DB_PATH", database)
+    monkeypatch.setattr(ingest, "NORMALIZED", normalized)
     monkeypatch.setattr(search, "DB_PATH", database)
     monkeypatch.setattr(search, "DATA", tmp_path)
     monkeypatch.setattr(search, "PUBLIC", public)
@@ -57,7 +59,8 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
     for document in documents:
         sequence = document["version"]["행정규칙일련번호"]
         (normalized / f"{sequence}.json").write_text(json.dumps(document), encoding="utf-8")
-    ingest._rebuild_database(documents)
+    monkeypatch.setattr(ingest, "parse_notices", lambda: documents)
+    ingest.main()
 
     product = {
         "complete": True, "item_seq": "202600001", "item_name": "포시가정10밀리그램",

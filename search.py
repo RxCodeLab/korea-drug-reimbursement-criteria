@@ -10,7 +10,7 @@ import urllib.parse
 import webbrowser
 from contextlib import closing
 
-from common import BASE, DATA, DB_PATH, file_sha256
+from common import BASE, DATA, DB_PATH, file_sha256, matches_ingest_run
 from criteria_constants import ACTION_LABELS, ROLE_ORDER
 
 _SEARCH_WHITESPACE = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
@@ -190,9 +190,14 @@ def search_records() -> tuple[str, list[dict]]:
     except (OSError, sqlite3.DatabaseError, RuntimeError):
         print("경고: 검색 DB를 읽을 수 없어 게시 색인을 사용합니다.", file=sys.stderr)
         return "게시 색인", records
+    remedy = (
+        "`python build_site.py`를 실행하세요."
+        if matches_ingest_run(DB_PATH, DB_PATH.parent / "normalized", database_hash)
+        else "`python ingest.py` 실행 후 `python build_site.py`를 실행하세요."
+    )
     print(
         "경고: 게시 색인과 검색 DB의 일치를 확인할 수 없어 제품명 별칭과 HIRA 이력을 검색에 포함하지 않습니다. "
-        "`python build_site.py`를 실행하면 복원됩니다.",
+        + remedy,
         file=sys.stderr,
     )
     return "SQLite 검색 DB", database_records

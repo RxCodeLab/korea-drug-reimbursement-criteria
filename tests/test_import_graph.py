@@ -31,8 +31,7 @@ UNSAFE_NAMES = {
 
 ALLOWED_IMPORTS = {
     "build_mfds_db": {"criteria_constants", "mfds_storage", "verify_mfds"},
-    "build_site": {"class_names", "common", "criteria_source", "hira_drug_site", "site_data", "site_indexes", "site_pages",
-                   "verify_db"},
+    "build_site": {"class_names", "common", "criteria_source", "hira_drug_site", "site_data", "site_indexes", "site_pages"},
     "class_names": {"common"},
     "common": set(),
     "criteria_annex": {"criteria_constants", "documents", "outline", "tables", "text_normalization"},

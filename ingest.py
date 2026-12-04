@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import sqlite3
@@ -9,7 +10,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from common import DATA, DB_PATH, RAW, has_credential_query, supported_attachment_type, validate_notice_dates
+from common import (
+    DATA, DB_PATH, RAW, atomic_json, file_sha256, has_credential_query, normalized_set_sha256,
+    supported_attachment_type, validate_notice_dates,
+)
 from criteria_annex import _existing_annex_text, parse_annex_entries, split_annex, split_blocks
 from criteria_constants import CRITERIA_SCHEMA_VERSION as _SCHEMA_VERSION
 from criteria_constants import FTS_TABLE_SQL, RE_ANNEX_START, RE_PUMMYEONG, norm_title
@@ -246,12 +250,26 @@ def parse_notices(workers: int = 4) -> list[dict[str, Any]]:
 
 
 def main() -> None:
-    from hira_drug_site import select_baselines
+    parent_fd = os.open(DATA.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(parent_fd, fcntl.LOCK_EX)
+        run = DB_PATH.with_name("ingest-run.json")
+        run.unlink(missing_ok=True)
 
-    documents = parse_notices()
-    select_baselines(documents, DATA)
-    versions, entries = _rebuild_database(documents)
-    print(f"버전={versions}개 항목={entries}개 → {DB_PATH}")
+        from hira_drug_site import select_baselines
+
+        documents = parse_notices()
+        select_baselines(documents, DATA)
+        versions, entries = _rebuild_database(documents)
+        files = (NORMALIZED / f"{document['version']['행정규칙일련번호']}.json" for document in documents)
+        snapshot = {
+            "db_sha256": file_sha256(DB_PATH),
+            "normalized_sha256": normalized_set_sha256(NORMALIZED, files),
+        }
+        print(f"버전={versions}개 항목={entries}개 → {DB_PATH}")
+        atomic_json(run, snapshot)
+    finally:
+        os.close(parent_fd)
 
 
 if __name__ == "__main__":
