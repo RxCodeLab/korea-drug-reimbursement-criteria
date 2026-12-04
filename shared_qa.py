@@ -99,7 +99,7 @@ def _unique_line(lines, span, heading):
 
 
 def _plan_block(entries, record, lines, page, ranges, page_ranges, placements):
-    owners = [entry for entry in entries if entry["title"] == record["owner_title"]]
+    owners = [entry for entry in entries if entry.get("class_no") and entry["title"] == record["owner_title"]]
     if len(owners) != 1:
         raise ValueError("원본 기준을 하나로 특정할 수 없습니다")
     owner = owners[0]
@@ -115,7 +115,7 @@ def _plan_block(entries, record, lines, page, ranges, page_ranges, placements):
     start = sum(len(part) + 1 for part in body_lines[:body_line])
     if hashlib.sha256(body[start:].encode()).hexdigest() != record["block_sha256"]:
         raise ValueError("블록의 SHA-256이 일치하지 않습니다")
-    recipients = [entry for entry in entries if entry["title"] in record["recipient_titles"]]
+    recipients = [entry for entry in entries if entry.get("class_no") and entry["title"] in record["recipient_titles"]]
     for title in record["recipient_titles"]:
         if sum(entry["title"] == title for entry in recipients) != 1:
             raise ValueError(f"수신 기준을 하나로 특정할 수 없습니다 ({title})")

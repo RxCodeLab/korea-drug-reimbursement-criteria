@@ -32,6 +32,9 @@ RECORD = {"notice_number": "2026-1", "attachment_ordinal": 2, "attachment_sha256
      "미확정 질의응답", True),
     (ANNEX.replace(RECIPIENT, "다른 주사제"), ATTACHMENT, [RECORD], "수신 기준", False),
     (ANNEX, ATTACHMENT, [], "미확정 질의응답", False),
+    (f"{ANNEX}\n[별지 1]\n참고자료\n" + "참고 문서에 포함된 별도의 설명입니다. " * 20, ATTACHMENT, [RECORD], "", True),
+    (f"{ANNEX}\n[별지 1]\n참고자료\n" + "참고 문서에 포함된 별도의 설명입니다.\n" * 20, ATTACHMENT,
+     [{**RECORD, "recipient_titles": ["[별지 1] 참고자료"]}], "수신 기준", False),
 ])
 def test_shared_qa_confirmation(tmp_path, text, attachment, records, warning, copied):
     matches = attachment_records(records, "2026-1", attachment)

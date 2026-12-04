@@ -387,8 +387,8 @@ def split_annex(
         result.append(entry)
         owners.append((block["start"], entry))
     other_sections = []
-    for start, lines in sections:
-        section = _annex_section(lines)
+    for start, section_lines in sections:
+        section = _annex_section(section_lines)
         owners.append((start, section))
         if section:
             other_sections.append(section)
