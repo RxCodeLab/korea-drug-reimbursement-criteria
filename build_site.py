@@ -448,43 +448,8 @@ def name_aliases(names: dict | None) -> str:
     return "\n".join([names["ingredient"], ", ".join(brand for brand, _ in names["brands"])]).strip()
 
 
-# Shared by the search page and the static criteria pages.
-BASE_CSS = (
-    ":root{--fg:#1d2433;--muted:#5b6575;--line:#d3d9e2;--control-line:#7b8595;--soft:#f3f5f8;--bg:#fff;--accent:#1b5fc1;"
-    "--new:#16703a;--new-bg:#e2f3e7;--chg:#34507a;--chg-bg:#e6ecf5;--del:#a3261f;--del-bg:#fbe5e3;color-scheme:light}"
-    "@media(prefers-color-scheme:dark){:root{--fg:#e4e8ef;--muted:#9ba5b5;--line:#343d4b;--control-line:#626e80;--soft:#1a2029;--bg:#11151b;"
-    "--accent:#7eb0ff;--new:#8fdca7;--new-bg:#16321f;--chg:#b5c8e8;--chg-bg:#1f2a3b;--del:#ffaaa3;--del-bg:#3d1c1a;"
-    "color-scheme:dark}}"
-    'body{font-family:system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;max-width:1000px;margin:0 auto;padding:2rem 1rem;'
-    "font-size:1rem;line-height:1.55;color:var(--fg);background:var(--bg)}"
-    "h1,h2,h3,summary{word-break:keep-all;overflow-wrap:anywhere;line-height:1.35}h1{font-size:clamp(1.4rem,5vw,1.9rem);margin:0 0 .4rem}"
-    "a{color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}"
-    ".meta,.hint{color:var(--muted)}.notice-body{font-family:inherit;font-size:1rem;line-height:1.65;word-break:keep-all;"
-    "white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:.75rem;border-radius:.25rem}"
-    ".notice-paragraph-gap{display:block;white-space:normal;height:1lh}"
-    ".notice-heading{font-weight:600}.revision-date,.revision-badges{display:inline-block;white-space:nowrap}"
-    ".revision-badges .badge+.badge{margin-inline-start:.25rem}"
-    ".badge{display:inline-block;padding:0 .5rem;border-radius:999px;font-size:.875rem;font-weight:600;line-height:1.5;color:var(--muted);background:var(--soft)}"
-    '.badge[data-kind="신설"]{color:var(--new);background:var(--new-bg)}.badge[data-kind="변경"]{color:var(--chg);background:var(--chg-bg)}'
-    '.badge[data-kind="삭제"]{color:var(--del);background:var(--del-bg)}.badge[data-kind="latest"]{color:var(--muted);background:var(--soft);margin-inline-start:.25rem}'
-    ".notice-content{background:var(--soft);padding:.8rem;border-radius:4px;min-width:0;max-width:100%;box-sizing:border-box}"
-    ".notice-content>.notice-body{padding:0;margin:0}"
-    ".notice-table{margin:.65rem 0;scroll-margin-top:1rem;min-width:0}"
-    ".table-scroll{overflow:auto;max-height:28rem;isolation:isolate;background:var(--bg);border:1px solid var(--line)}"
-    ".table-scroll table{width:100%;border-collapse:separate;border-spacing:0;font-size:.875rem;line-height:1.5}"
-    ".table-scroll caption{text-align:start;padding:.5rem .65rem;font-weight:600;background:var(--soft)}"
-    ".table-scroll td,.table-scroll th{min-width:5rem;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;"
-    "vertical-align:top;padding:.4rem .6rem;border-inline-end:1px solid var(--line);border-bottom:1px solid var(--line);"
-    "background:var(--bg)}"
-    ".table-scroll thead{position:sticky;top:0;z-index:2}"
-    ".table-scroll th,.table-scroll [data-first]{background:var(--soft)}"
-    ".table-scroll [data-first]{position:sticky;inset-inline-start:0;z-index:1}"
-    ".table-scroll thead [data-first]{z-index:3}"
-    ".table-check{color:var(--new);font-weight:700}"
-    ".table-toggle>summary,.table-source>summary{cursor:pointer;padding:.3rem .2rem}"
-    ".table-toggle[open] .table-to-list,.table-toggle:not([open]) .table-to-grid,.table-toggle[open]+.table-scroll{display:none}"
-    "footer{margin-top:2rem;padding-top:.8rem;border-top:1px solid var(--line);color:var(--muted);font-size:.875rem;line-height:1.5}"
-)
+def compact_css(name: str) -> str:
+    return "".join((ASSETS / name).read_text(encoding="utf-8").splitlines())
 
 
 HTML = r'''<!doctype html>
@@ -493,97 +458,7 @@ HTML = r'''<!doctype html>
 __HEAD_META__
 <style>
 __BASE_CSS__
-h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
-#q{width:100%;min-height:52px;box-sizing:border-box;padding:.5rem .8rem;font:inherit;font-size:1.25rem;font-weight:600;line-height:1.35;color:var(--fg);background:var(--bg);border:1px solid var(--muted);border-radius:.375rem}
-#q:focus{border-color:var(--accent)}#q::placeholder{color:var(--muted);opacity:1}
-.has-results h1,.has-results .scope,.has-results #query-help{font-size:.875rem;font-weight:400;line-height:1.5;color:var(--muted)}
-.has-results #q{font-size:1.125rem;line-height:1.4}
-#result-counts{display:flex;flex-wrap:wrap;gap:0 .5rem;margin:.5rem 0 0;font-size:1rem;line-height:1.5}#result-counts:empty{display:none}
-@media(width > 600px){.bar{position:sticky;top:0;z-index:1;background:var(--bg);padding:0 0 .1rem}}
-@media(max-width:600px){.bar{display:contents}.bar-input{position:sticky;top:0;z-index:1;background:var(--bg);padding:0 0 .1rem}}
-#result-counts a{text-decoration:underline}
-#result-counts .documents-shortcut{color:var(--muted);font-size:.875rem;font-weight:400}
-#status,.item-status{font-size:.875rem;line-height:1.5}#status>p,.item-status{margin:.25rem 0 0}
-#status a[href="#recovery-mfds"]{color:inherit}
-.search-failure{display:grid;justify-items:start;gap:.5rem;margin:1rem 0 0;font-size:1rem;line-height:1.5;color:var(--fg)}
-.search-failure h2{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0}
-#search-recovery .search-failure{padding:.75rem;background:var(--soft);border-radius:.25rem}
-#search-recovery .search-failure h2{font-size:1.25rem;font-weight:700;line-height:1.35}
-.failure-source{display:grid;justify-items:start;gap:.5rem}.failure-source p{margin:0}
-#section-recovery .search-failure{margin-top:2rem}
-.scope,#query-help{margin:.5rem 0 0;font-size:1rem;line-height:1.5;color:var(--fg)}
-.has-results #search-guidance{margin-top:2rem}
-.has-results .scope{margin-top:0}
-#query-help span{white-space:nowrap}
-.intro{margin:.5rem 0 0}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:0}
-.retry{font:inherit;font-weight:600;color:var(--accent);background:var(--bg);border:1px solid var(--control-line);border-radius:.375rem;padding:.2rem .55rem;cursor:pointer}
-.examples button{font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:.3rem .9rem;cursor:pointer}
-#results>.block{margin:2rem 0 0}
-#results :is(.block,.criterion,.product,h2,h3,h4,summary,[tabindex]),#section-recovery .search-failure{scroll-margin-top:var(--search-scroll-margin)}
-.block>h2,.related>summary>h2{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0}.block>h2{margin-bottom:.5rem}
-.criterion,.mfds,.related{word-break:keep-all;overflow-wrap:anywhere}
-.criterion>h3,.product>summary h4{font-size:1.25rem;font-weight:700;line-height:1.35;margin:0}
-.criterion>.meta,.mfds>.meta,.group-meta,.attachment,.document-scope{margin:.25rem 0 0;font-size:.875rem;line-height:1.5}
-.criterion-revision,.criterion>.older{margin-top:1rem}
-.revision{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem;font-size:1.125rem;font-weight:600;line-height:1.4;margin:0}
-.revision-badges:empty{display:none}
-.recent-revision{font-size:inherit}
-.revision-source,.group-source{margin:.25rem 0 0;font-size:1.125rem;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
-.criterion .revision-source .source-label{color:var(--muted);font-size:.875rem;font-weight:400}
-.criterion-revision>.rev{margin-top:.5rem}
-.criterion-revision.is-primary>.rev:not([open])>summary{font-size:1.25rem;font-weight:700;line-height:1.35;color:var(--accent)}
-.criterion-revision.is-primary>.rev[open]>summary{color:var(--muted)}
-.older>.criterion-revision,.product .older>.rev{margin-inline-start:.5rem}
-.older>.criterion-revision,.product .older>.rev,.notice>.rev{margin-top:.5rem}
-.criterion+.criterion,#sec-mfds>.product+.product,.older>.criterion-revision+.criterion-revision,
-.product .older>.rev+.rev,.notice>.rev+.rev{border-top:1px solid var(--line);padding-top:1rem;margin-top:1rem}
-#sec-mfds>h3{font-size:1.125rem;font-weight:600;line-height:1.4;margin:1.5rem 0 .5rem}
-.group-meta{margin:0}.group-source{display:inline-block}
-@media(width > 600px){.group-source::before{content:"· "}}
-.notice>details h4,.product .older h5{font-size:1rem;font-weight:600;line-height:1.5;margin:0}
-.product-info,.history-source{display:block;margin:.25rem 0 0;color:var(--muted);font-size:.875rem;font-weight:400;line-height:1.5}
-.product-status,.badge[data-kind="삭제"]{font-size:1rem;font-weight:600;line-height:1.5}
-.product-status{display:block;margin:.25rem 0 0}
-.product{--product-indent:1rem}.product>summary{padding-inline-start:var(--product-indent)}.product-content{margin:.5rem 0 0 var(--product-indent)}
-.group-members,.product .current,.product-content .older{margin-top:1rem}
-.product .current>.revision{display:block}
-.revision-date-end{white-space:nowrap}
-.group-members ul{margin:.25rem 0;padding-inline-start:1.2rem;color:var(--muted);font-size:.875rem;line-height:1.5}
-.ee{font-size:1rem;white-space:pre-line;word-break:keep-all;overflow-wrap:break-word;line-height:1.65;margin:.5rem 0 0;padding:.75rem;background:var(--soft);border-radius:.25rem}
-.product .older>p{margin:.25rem 0 0;font-size:.875rem;line-height:1.5}
-summary{cursor:pointer;font-size:1rem;font-weight:600;line-height:1.5;display:block;position:relative;padding-inline-start:1rem;box-sizing:border-box}
-summary::-webkit-details-marker{display:none}
-summary::before{content:"";position:absolute;inset-inline-start:.05rem;top:calc(var(--summary-padding,0px) + .42em);width:.38em;height:.38em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
-details[open]>summary::before{transform:rotate(45deg)}
-.notice-body{margin:.5rem 0}.notice>.rev{margin-inline-start:.75rem}
-.document-scope{margin-top:.5rem}
-.related>.notice{margin-top:1rem}.related>.notice+.notice{margin-top:1.5rem}
-.related>summary h2 span{white-space:nowrap}
-.related.documents-only>summary h2{font-size:1.25rem;font-weight:700;line-height:1.35}
-.related.documents-only>summary{color:var(--accent)}
-.related.documents-only[open]>summary,.related.documents-only[open]>summary .hide-body{color:var(--muted)}
-.related.documents-only[open]>summary h2{color:var(--fg)}
-.related.documents-only[open]>summary .hide-body{font-size:1rem;font-weight:600}
-.rev:not([open])>summary .hide-body,.rev[open]>summary .show-body,
-.related:not([open])>summary .hide-body,.related[open]>summary .show-body{display:none}
-.empty{margin:2rem 0;color:var(--fg)}.empty h2{font-size:1.25rem;font-weight:700;margin:0 0 .5rem}.empty p{font-size:1rem;margin:0 0 .5rem}
-.empty .retry{min-height:44px;font-size:1.25rem;font-weight:700;line-height:1.35}
-.more{display:block;width:auto;max-width:100%;margin:.75rem 0 0;padding:.6rem .75rem;font:inherit;font-weight:600;color:var(--fg);background:var(--bg);border:1px solid var(--control-line);border-radius:.375rem;cursor:pointer}
-.more:hover,.examples button:hover{border-color:var(--muted)}
-.catalog{margin-top:2rem}.catalog>summary h2{font-size:1rem;font-weight:600;line-height:1.5;margin:0}
-.has-results #search-guidance+.catalog{margin-top:.5rem}
-.catalog h3{font-size:1rem;font-weight:600;margin:1rem 0 .25rem}.catalog ul{columns:2;margin:.25rem 0;padding-inline-start:1.2rem}
-#catalog-stats{font-size:.875rem;line-height:1.5;margin:.25rem 0 0}#catalog-stats:empty{display:none}
-@media(prefers-color-scheme:dark){.examples button{border-color:var(--control-line)}}
-@media(max-width:600px){
-  #result-counts a,#status a[href="#recovery-mfds"]{display:inline-flex;align-items:center;min-height:44px}
-  .revision-source a,.group-source a,.search-failure a,.rev>a,.catalog li a,footer a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box}
-  .group-source{display:block}
-  summary{min-height:44px;--summary-padding:.6rem;padding-block:var(--summary-padding)}
-  .retry,.examples button,.more{min-height:44px}
-  .product{--product-indent:16px}.product>summary::before{inset-inline-start:2px}
-  .catalog ul{columns:1}
-}
+__SEARCH_CSS__
 </style></head><body>
 <h1>약제 급여기준 변경 이력 검색</h1>
 <div class="bar"><div class="bar-input" role="search" aria-label="약제 급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"></div><p id="result-counts" class="meta" role="status"></p></div>
@@ -876,23 +751,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         *social_meta(heading, description, canonical, "article"),
         f'<link rel="canonical" href="{html_escape(canonical)}">',
         json_ld({"@context": "https://schema.org", "@graph": graph}),
-        f"<style>{BASE_CSS}main>h1{{font-size:1.25rem;font-weight:700;margin:0 0 .5rem}}"
-        "main>article{margin-top:1rem}"
-        "main>article + article{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)}"
-        "article>h2,article>.meta a{font-size:1.125rem;font-weight:600;line-height:1.4}"
-        "article>h2{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem;margin:0}"
-        ".crumbs,.criterion-context,.general-principles:not(a){font-size:.875rem;line-height:1.5}"
-        "article,.criterion-context{word-break:keep-all;overflow-wrap:anywhere}"
-        ".criterion-context,.general-principles{margin:1rem 0 0}"
-        ".criterion-context p{margin:.25rem 0 0}"
-        ".criterion-context a,.general-principles a,article>a,.siblings a{font-size:1rem;line-height:1.5}"
-        "article>.meta{margin:.25rem 0 0;font-size:.875rem;line-height:1.5}article>.notice-body{margin:.5rem 0}"
-        ".badge[data-kind='삭제']{font-size:1rem}"
-        ".siblings{margin-top:2rem}.siblings h2{font-size:1rem;font-weight:600;line-height:1.5;margin:0 0 .5rem}"
-        ".siblings ul{columns:2;padding-inline-start:1.2rem}"
-        "@media(max-width:600px){.siblings ul{columns:1}.siblings li + li{margin-top:.75rem}"
-        ".siblings a,article a,.ingredient-search a,.general-principles a,.crumbs a,footer a"
-        "{display:inline-flex;align-items:center;min-height:44px}}</style></head><body>",
+        f"<style>{compact_css('site.css')}{compact_css('criterion.css')}</style></head><body>",
         f'<nav class="crumbs meta"><a href="../">{SITE_NAME}</a> › '
         f'{html_escape(class_label or newest["class_header"] or "[" + newest["class_no"] + "]")}</nav>',
         f"<main><h1>{html_escape(title)}</h1>",
@@ -1176,7 +1035,8 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
     role_ranks = {role: rank for rank, role in enumerate(ROLE_ORDER)}
     return (
         HTML.replace("__HEAD_META__", index_head(latest_notice))
-        .replace("__BASE_CSS__", BASE_CSS)
+        .replace("__BASE_CSS__", compact_css("site.css"))
+        .replace("__SEARCH_CSS__", (ASSETS / "search.css").read_text(encoding="utf-8").rstrip("\n"))
         .replace("__INTRO__", intro_html(documents or []))
         .replace("__SEARCH_JS__", search_script())
         .replace("__ACTION_LABELS__", json.dumps(ACTION_LABELS, ensure_ascii=False, separators=(",", ":")))

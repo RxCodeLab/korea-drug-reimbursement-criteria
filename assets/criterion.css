@@ -1,0 +1,19 @@
+main>h1{font-size:1.25rem;font-weight:700;margin:0 0 .5rem}
+main>article{margin-top:1rem}
+main>article + article{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)}
+article>h2,article>.meta a{font-size:1.125rem;font-weight:600;line-height:1.4}
+article>h2{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem;margin:0}
+.crumbs,.criterion-context,.general-principles:not(a){font-size:.875rem;line-height:1.5}
+article,.criterion-context{word-break:keep-all;overflow-wrap:anywhere}
+.criterion-context,.general-principles{margin:1rem 0 0}
+.criterion-context p{margin:.25rem 0 0}
+.criterion-context a,.general-principles a,article>a,.siblings a{font-size:1rem;line-height:1.5}
+article>.meta{margin:.25rem 0 0;font-size:.875rem;line-height:1.5}
+article>.notice-body{margin:.5rem 0}
+.badge[data-kind='삭제']{font-size:1rem}
+.siblings{margin-top:2rem}
+.siblings h2{font-size:1rem;font-weight:600;line-height:1.5;margin:0 0 .5rem}
+.siblings ul{columns:2;padding-inline-start:1.2rem}
+@media(max-width:600px){.siblings ul{columns:1}
+.siblings li + li{margin-top:.75rem}
+.siblings a,article a,.ingredient-search a,.general-principles a,.crumbs a,footer a{display:inline-flex;align-items:center;min-height:44px}}
