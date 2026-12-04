@@ -143,6 +143,41 @@ def test_unplaced_table_does_not_discard_positioned_sibling():
     assert "조건" in entry["body"]
 
 
+def test_layout_table_rows_keep_their_criterion_and_nested_table(parsed_notice):
+    notice = parsed_notice("2022-131")
+    hbv = next(entry for entry in notice["entries"] if entry["title"] == "경구용 만성 B형간염치료제")
+    antifungal = next(entry for entry in notice["entries"] if entry["title"] == "항진균제")
+    [hbv_layout], [antifungal_layout] = hbv["tables"], antifungal["tables"]
+    assert hbv_layout["index"] == antifungal_layout["index"] == 2
+    assert hbv_layout["source_rows"] == [1]
+    assert antifungal_layout["source_rows"] == [2]
+    assert antifungal_layout["cells"][2]["text"].strip().endswith("항진균제")
+    assert len(list(tables_with_paths(antifungal["tables"]))) == 1
+    [(grid, path)] = list(tables_with_paths(hbv["tables"]))[1:]
+    assert path == ({"table_index": 2}, {"table_index": 0, "row": 1, "column": 1})
+    assert any("tenofovir" in cell["text"] for cell in grid["cells"])
+    assert "[표]" in hbv["source_body"]
+    assert not verify.table_errors(notice)
+    assert not verify.table_support_errors(notice)
+    html, _ = build_site.criterion_body_html(antifungal, False, "revision-1")
+    assert "tenofovir" not in html
+
+    wrong_owner = {**antifungal, "tables": [hbv_layout]}
+    [error] = verify.table_support_errors({**notice, "entries": [wrong_owner]})
+    assert "2022-131호 첨부 2 항진균제 표 2 → 셀 (1, 1)의 표 0" in error
+
+
+def test_table_support_accepts_words_across_wrapping_and_uses_source_body():
+    table = {"index": 3, "cells": [{"row": 0, "col": 0, "text": "MÉDICAMENT 자료"}]}
+    notice = {"version": {"발령번호": "2026-1"}, "entries": [
+        {"title": "시험약", "attachment_ordinal": 1, "body": "다른 본문", "tables": [table],
+         "source_body": "me\u0301di-\ncament"},
+    ]}
+    assert not verify.table_support_errors(notice)
+    notice["entries"][0]["source_body"] = "자료와 무관한 조건"
+    assert verify.table_support_errors(notice)
+
+
 def test_table_gate_reports_grid_missing_labels_and_directed_marks(parsed_notice):
     notice = deepcopy(parsed_notice("2026-242"))
     criterion = next(entry for entry in notice["entries"] if entry["title"] == "당뇨병용제")
@@ -444,8 +479,9 @@ def test_outline_accounts_for_every_source_table(tmp_path):
                              for node in walk_nodes(tree) if node["kind"] == "table" and node["text"].startswith("[표] "))
             for table, table_path in tables_with_paths(entry.get("tables", ())):
                 source_path = entry["attachment_ordinal"], entry["attachment_sha256"], json.dumps(table_path, sort_keys=True)
-                assert source_path not in source_paths
-                source_paths.add(source_path)
+                for row in table.get("source_rows", [None]):
+                    assert (*source_path, row) not in source_paths
+                    source_paths.add((*source_path, row))
                 identity = key(entry["attachment_ordinal"], entry["attachment_sha256"], entry["block_identity"],
                                entry.get("row_ordinal", 1), table_path)
                 view = table["view"]

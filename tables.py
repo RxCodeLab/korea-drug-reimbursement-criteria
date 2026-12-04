@@ -245,6 +245,7 @@ def _nested_cell_lines(text: str, nested: list[dict], *, legacy_labels: bool = F
 
 def _table_lines(
     table: object, *, legacy_labels: bool = False, criterion_rows: list[tuple[int, int, int]] | None = None,
+    row_ranges: list[tuple[int, int, int]] | None = None,
 ) -> list[str]:
     if not isinstance(table, dict):
         raise TableStructureError("rhwp JSON 표 항목이 잘못되었습니다")
@@ -280,7 +281,7 @@ def _table_lines(
 
     lines: list[str] = []
     position = 0
-    for _, row_cells in sorted(grouped.items()):
+    for row, row_cells in sorted(grouped.items()):
         if all(is_header for _, is_header, _, _, _ in row_cells):
             continue
         start = position
@@ -296,6 +297,8 @@ def _table_lines(
                 position += sum(segment.count("\n") + 1 for segment in segments)
         if criterion_rows is not None and body_start is not None and start < body_start < position:
             criterion_rows.append((start, body_start, position))
+        if row_ranges is not None and start < position:
+            row_ranges.append((row, start, position))
     return lines
 
 
@@ -463,7 +466,7 @@ def tables_with_paths(tables, parent_path=(), parent_cell=None):
     for table in tables:
         position = {"table_index": table["index"]}
         if parent_cell is not None:
-            position.update(row=parent_cell["row"], column=parent_cell["col"])
+            position.update(row=parent_cell.get("source_row", parent_cell["row"]), column=parent_cell["col"])
         path = (*parent_path, position)
         yield table, path
         if not table.get("fallback"):

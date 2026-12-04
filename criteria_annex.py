@@ -8,7 +8,7 @@ from typing import Iterator
 from criteria_constants import RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from documents import ExtractedText, ExtractionError
 from outline import heading_path
-from tables import entry_views, matrix_tables, replace_flat_matrix
+from tables import _table_is_criterion, _table_lines, entry_views, matrix_tables, replace_flat_matrix, structure_table
 from text_normalization import normalize_punctuation
 
 
@@ -386,12 +386,64 @@ def split_annex(
         if section:
             other_sections.append(section)
     owners.sort(key=lambda item: item[0])
+    _attach_tables(text, owners)
+    return result, other_sections
+
+
+def _attach_tables(text: str, owners: list[tuple[int, dict | None]]) -> None:
     starts = [start for start, _ in owners]
     for item in getattr(text, "tables", ()):
-        index = bisect_right(starts, item.end - 1) - 1
-        if index >= 0 and owners[index][1] is not None:
-            owners[index][1].setdefault("tables", []).append(item.table)
-    return result, other_sections
+        owner = bisect_right(starts, item.end - 1) - 1
+        table = item.table
+        if owner < 0 or owners[owner][1] is None:
+            continue
+        projections = {}
+        if table.get("layout") and _table_is_criterion(table):
+            projections = _criterion_table_projections(
+                table, item.end, starts, legacy_labels=not getattr(text, "page_text", ""),
+            )
+            if any(owners[index][1] is None for index in projections):
+                projections = {}
+        for index, projection in (projections or {owner: table}).items():
+            owners[index][1].setdefault("tables", []).append(projection)
+
+
+def _criterion_table_projections(
+    table: dict, end: int, starts: list[int], *, legacy_labels: bool,
+) -> dict[int, dict]:
+    ranges: list[tuple[int, int, int]] = []
+    _table_lines(table, legacy_labels=legacy_labels, row_ranges=ranges)
+    if not ranges:
+        return {}
+    start = end - ranges[-1][2]
+    ranges = [item for item in ranges if item[0] not in table["header_rows"]]
+    by_owner: dict[int, list[int]] = defaultdict(list)
+    for row, first, last in ranges:
+        owner = bisect_right(starts, start + last - 1) - 1
+        if owner < 0 or (owner and starts[owner - 1] >= start + first):
+            return {}
+        by_owner[owner].append(row)
+    if len(by_owner) <= 1:
+        return {}
+    shared_rows = sorted(set(range(table["rows"])) - {row for row, _, _ in ranges})
+    projections = {}
+    for owner, rows in by_owner.items():
+        source_rows = sorted([*shared_rows, *rows])
+        row_indices = {row: index for index, row in enumerate(source_rows)}
+        cells = []
+        for cell in table["cells"]:
+            row = cell["row"]
+            covered = range(row, row + cell["rowSpan"])
+            if not any(position in row_indices for position in covered):
+                continue
+            if not all(position in row_indices for position in covered):
+                return {}
+            cells.append({**cell, "row": row_indices[row], "source_row": row})
+        projection = structure_table({**table, "rows": len(source_rows), "cellCount": len(cells), "cells": cells})
+        if projection.get("grid_errors"):
+            return {}
+        projections[owner] = {**projection, "source_rows": rows}
+    return projections
 
 
 def _product_ranges(text: str) -> Iterator[tuple[int, int]]:

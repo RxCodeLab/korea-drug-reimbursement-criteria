@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Iterable
@@ -8,7 +9,46 @@ from typing import Iterable
 from criteria_annex import parse_annex_entries
 from criteria_constants import RE_PUMMYEONG
 from documents import ExtractionError, RhwpVersionError, extract_document
-from tables import llm_view, round_trip_error, table_grid, view_ranges, walk_tables as _walk_tables
+from tables import llm_view, round_trip_error, table_grid, tables_with_paths, view_ranges, walk_tables as _walk_tables
+
+
+_GENERIC_TABLE_TOKENS = {"구분", "세부인정기준", "세부인정기준및방법", "인정", "불인정", "치료약제"}
+
+
+def _support_words(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold())
+
+
+def table_support_tokens(table: dict) -> set[str]:
+    tokens = set()
+    for cell in table["cells"]:
+        words = _support_words(cell["text"])
+        compact = "".join(words)
+        if len(compact) >= 2 and not compact.isdecimal():
+            tokens.add(compact)
+            tokens.update(word for word in words if len(word) >= 4 and not word.isdecimal())
+    return tokens - _GENERIC_TABLE_TOKENS
+
+
+def table_support_errors(document: dict) -> list[str]:
+    errors = []
+    notice = document["version"]["발령번호"]
+    for entry in document["entries"]:
+        if not entry.get("tables"):
+            continue
+        bodies = ["".join(_support_words(entry[key])) for key in ("body", "source_body") if key in entry]
+        for table, path in tables_with_paths(entry["tables"]):
+            if table.get("fallback") or table.get("grid_errors"):
+                continue
+            tokens = table_support_tokens(table)
+            if tokens and not any(token in body for token in tokens for body in bodies):
+                location = " → ".join(
+                    f"셀 ({part['row']}, {part['column']})의 표 {part['table_index']}"
+                    if "row" in part else f"표 {part['table_index']}" for part in path
+                )
+                errors.append(f"{notice}호 첨부 {entry['attachment_ordinal']} {entry['title']} "
+                              f"{location}: 표의 셀 텍스트가 항목 본문과 원문 본문에 없습니다")
+    return errors
 
 
 def table_errors(document: dict) -> list[str]:
@@ -74,8 +114,12 @@ def table_errors(document: dict) -> list[str]:
         for table in unattached:
             errors.append(f"{notice}호 첨부 {ordinal}: 표 {table['index']}의 소속 항목을 찾지 못했습니다")
         tables.extend(unattached)
-        ids = {table["index"] for table in tables}
-        if len(tables) != len(ids) or len(tables) != attachment.get("table_count", 0):
+        by_index = defaultdict(list)
+        for table in tables:
+            by_index[table["index"]].append(table)
+        if len(by_index) != attachment.get("table_count", 0) or any(
+            not _distinct_source_rows(group) for group in by_index.values() if len(group) > 1
+        ):
             errors.append(f"{notice}호 첨부 {ordinal}: 원본 표 수와 정규화 표 수가 다릅니다")
         for table in _walk_tables(tables):
             where = f"{notice}호 첨부 {ordinal} 구역 {table['section']} 문단 {table['paragraph']} 표 {table['index']}"
@@ -99,6 +143,16 @@ def table_errors(document: dict) -> list[str]:
                 if left != right:
                     errors.append(f"{where}: 비대칭 2제 셀 {row} + {column} ({left or '공란'} / {right or '공란'})")
     return errors
+
+
+def _distinct_source_rows(tables: list[dict]) -> bool:
+    rows = set()
+    for table in tables:
+        source_rows = table.get("source_rows")
+        if not table.get("layout") or not source_rows or rows.intersection(source_rows):
+            return False
+        rows.update(source_rows)
+    return True
 
 
 def _matrix_signature(entry: dict) -> tuple:
