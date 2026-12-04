@@ -1,7 +1,7 @@
 const {MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,indicationGroups,productTerms,productResults,searchTerms,groupRepresentative,shortProductName,numberedLines,ingredientLabel}=SearchCore;
 const q=document.querySelector('#q'),bar=document.querySelector('.bar'),counts=document.querySelector('#result-counts'),status=document.querySelector('#status'),root=document.querySelector('#results'),intro=document.querySelector('#intro');
 const recovery=document.querySelector('#search-recovery'),sectionRecovery=document.querySelector('#section-recovery'),catalogStats=document.querySelector('#catalog-stats');
-const barInput=q.parentElement,scope=document.querySelector('.scope'),queryHelp=document.querySelector('#query-help');
+const barInput=q.parentElement,searchGuidance=document.querySelector('#search-guidance');
 function updateScrollMargin(){
   const height=bar.getBoundingClientRect().height||barInput.getBoundingClientRect().height;
   document.body.style.setProperty('--search-scroll-margin',`${height+12}px`);
@@ -436,9 +436,12 @@ function render(){
     return;
   }
   root.replaceChildren();intro.hidden=terms.length>0;view=null;
-  if(terms.length)sectionRecovery.after(scope);
-  else queryHelp.before(scope);
-  document.body.className=terms.length?'has-results':'';
+  const layout=terms.length?'has-results':'';
+  if(document.body.className!==layout){
+    if(terms.length)sectionRecovery.parentElement.after(searchGuidance);
+    else intro.before(searchGuidance);
+    document.body.className=layout;
+  }
   document.title=terms.length?`${committedQuery.trim()} - ${pageTitle}`:pageTitle;
   if(!terms.length){
     setStatus();

@@ -72,13 +72,15 @@ function page(search = '', respond = () => []) {
   document.createElement = element;
   document.createTextNode = text => text;
   document.createDocumentFragment = () => element('#fragment');
-  for (const key of ['#q', '.bar', '.bar-input', '.scope', '#query-help', '#result-counts', '#status', '#results', '#intro',
+  for (const key of ['#q', '.bar', '.bar-input', '#search-guidance', '.scope', '#query-help', '#result-counts', '#status', '#results', '#intro',
     '#search-recovery', '#section-recovery', '#catalog-stats']) nodes.set(key, element('div'));
   nodes.get('.bar').height = 85.5;
   nodes.get('.bar-input').height = 53.5;
   nodes.get('.bar-input').append(nodes.get('#q'));
-  element('body').append(nodes.get('.scope'), nodes.get('#query-help'), nodes.get('#intro'));
-  element('main').append(nodes.get('#results'), nodes.get('#section-recovery'));
+  const guidance = nodes.get('#search-guidance'), main = element('main');
+  guidance.append(nodes.get('.scope'), nodes.get('#query-help'));
+  main.append(nodes.get('#results'), nodes.get('#section-recovery'));
+  element('body').append(guidance, nodes.get('#intro'), main);
   let resize;
   const observed = [];
   const context = vm.createContext({
@@ -437,7 +439,9 @@ test('home chips search by their ingredient or effective date', () => {
   const { nodes, run, urls } = page('', url => url.startsWith('mfds/grams/') ? { build: 'current', grams: {} } : []);
   const intro = nodes.get('#intro');
   const scope = nodes.get('.scope'), queryHelp = nodes.get('#query-help'), recovery = nodes.get('#section-recovery');
-  assert.deepEqual(intro.parentElement.children, [scope, queryHelp, intro]);
+  const guidance = nodes.get('#search-guidance'), main = recovery.parentElement;
+  assert.deepEqual(guidance.children, [scope, queryHelp]);
+  assert.deepEqual(intro.parentElement.children, [guidance, intro, main]);
   const clickChip = query => intro.fire('click', { target: { closest: () => ({ dataset: { q: query } }) } });
   clickChip('Marstacimab');
   assert.equal(run('view.query'), 'marstacimab');
@@ -445,9 +449,10 @@ test('home chips search by their ingredient or effective date', () => {
   assert.equal(run('view.query'), '2026-12-01');
   assert.deepEqual(urls, ['?q=Marstacimab', '?q=2026-12-01']);
   assert.equal(intro.hidden, true);
-  assert.equal(recovery.parentElement.children.at(-1), scope);
+  assert.deepEqual(intro.parentElement.children, [intro, main, guidance]);
+  assert.deepEqual(guidance.children, [scope, queryHelp]);
   run("q.value='';q.fire('keydown',{key:'Enter'})");
-  assert.deepEqual(intro.parentElement.children, [scope, queryHelp, intro]);
+  assert.deepEqual(intro.parentElement.children, [guidance, intro, main]);
 });
 
 test('keyboard example activation transfers focus without focusing on touch clicks', () => {
