@@ -19,7 +19,7 @@ from tables import (
 )
 from text_normalization import normalize_punctuation
 
-PARSER_VERSION = "documents-25-table-views-rhwp-0.8.4"
+PARSER_VERSION = "documents-26-inline-table-views-rhwp-0.8.4"
 _MAX_RHWP_OUTPUT = 128 * 1024 * 1024
 _MAX_STDERR = 8 * 1024
 _HEADER = re.compile(r"^\[(?:\d{3}|일반원칙)\](?:\s+\S.*)?$")

@@ -32,33 +32,32 @@ const noticeHeading=/(?:^|(?<=[\r\n]))([ \t]{0,2}(?:[가나다라마바사아자
 const noticeLineBreak=/(?:\r\n|\r(?!\n)|\n)/;
 const hiraBodyParts=new RegExp(`${noticeHeading.source}|${noticeLineBreak.source}(?:[ \t]*${noticeLineBreak.source})+`,'g');
 const sentenceEnd=/(?:[.!?。！？]|함|됨|임|있음|없음|한다|된다|있다|없다)[ \t]*$/;
-function renderTable(view,text){
+function renderTable(caption,headers,rows){
   const section=el('div',undefined,'notice-table');
-  const toggle=el('details',undefined,'table-toggle'),summary=el('summary');
-  summary.append(el('span','조합 목록으로 보기','table-to-list'),el('span','표로 보기','table-to-grid'));
-  toggle.append(summary,el('pre',text,'notice-body'));
   const scroll=el('div',undefined,'table-scroll'),table=el('table');
   scroll.tabIndex=0;
   scroll.setAttribute('role','region');
   scroll.setAttribute('aria-label','표');
-  table.append(el('caption',view.caption));
-  for(const [tag,rows] of [['thead',view.rows.slice(0,view.headers)],['tbody',view.rows.slice(view.headers)]]){
-    if(!rows.length)continue;
+  table.append(el('caption',caption));
+  const scopes=['','col','row','colgroup','rowgroup'];
+  for(const [tag,groupRows] of [['thead',rows.slice(0,headers)],['tbody',rows.slice(headers)]]){
+    if(!groupRows.length)continue;
     const group=el(tag);
-    for(const cells of rows){
+    for(const cells of groupRows){
       const row=el('tr');
-      for(const cell of cells){
-        const node=el(cell.scope?'th':'td');
-        node.rowSpan=cell.rowSpan;
-        node.colSpan=cell.colSpan;
-        if(cell.scope)node.scope=cell.scope;
-        if(cell.first)node.dataset.first='';
-        if(cell.check){
+      for(const [text,rowSpan,colSpan,flags] of cells){
+        const scope=scopes[flags&7];
+        const node=el(scope?'th':'td');
+        node.rowSpan=rowSpan;
+        node.colSpan=colSpan;
+        if(scope)node.scope=scope;
+        if(flags&8)node.dataset.first='';
+        if(flags&16){
           const mark=el('span','✓ ','table-check');
           mark.setAttribute('aria-hidden','true');
           node.append(mark);
         }
-        node.append(cell.text);
+        node.append(text);
         row.append(node);
       }
       group.append(row);
@@ -66,11 +65,8 @@ function renderTable(view,text){
     table.append(group);
   }
   scroll.append(table);
-  section.append(toggle,scroll);
-  if(!view.layout)return section;
-  const source=el('details',undefined,'table-source');
-  source.append(el('summary','고시 원문 표'),section);
-  return source;
+  section.append(scroll);
+  return section;
 }
 function styledProse(text,hira,hasSections,style){
   const body=el('pre',undefined,'notice-body');
@@ -90,15 +86,16 @@ function noticeBody(record,style=true){
   const parts=[];
   let offset=0;
   for(const view of record.table_views??[]){
-    parts.push(record.body.slice(offset,view.start),view);
-    offset=view.end;
+    const [start,end]=view;
+    parts.push(record.body.slice(offset,start),view);
+    offset=end;
   }
   parts.push(bodyText(record).slice(offset));
   const hasSections=style&&parts.reduce((count,part)=>count+(typeof part==='string'?[...part.matchAll(noticeHeading)].length:0),0)>=2;
   if(!record.table_views?.length)return {body:styledProse(parts[0],hira,hasSections,style),hasSections};
   const body=el('div',undefined,'notice-content');
   for(const part of parts){
-    if(typeof part!=='string')body.append(renderTable(part,record.body.slice(part.start,part.end)));
+    if(typeof part!=='string')body.append(renderTable(...part.slice(2)));
     else if(part)body.append(styledProse(part,hira,hasSections,style));
   }
   return {body,hasSections};
@@ -200,7 +197,12 @@ function appendDocuments(groups,container){
     section.append(head);
     for(const record of items){
       const summary=el('summary');summary.append(badge(actionLabel(record.role),'role'),` ${record.title}`);
-      section.append(lazyDetails(summary,details=>details.append(noticeBody(record,false).body),'rev'));
+      section.append(lazyDetails(summary,details=>{
+        details.append(noticeBody(record,false).body);
+        if(record.annex_path){
+          const link=el('a','고시 원문 표 보기');link.href=record.annex_path;details.append(link);
+        }
+      },'rev'));
     }
     container.append(section);
   }

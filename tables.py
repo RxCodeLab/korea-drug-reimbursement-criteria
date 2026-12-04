@@ -542,14 +542,13 @@ def _placements(tables, headings, parent_heading=""):
 def entry_views(body: str, title: str, tables: list[dict], headings) -> tuple[str, list[dict]]:
     tables = deepcopy(tables)
     placed = []
-    pending = []
     for table, heading in _placements(tables, headings):
         table.pop("view", None)
         if table.get("grid_errors"):
             continue
         span = _table_span(body, table)
         if span is None or any(span[0] < end and start < span[1] for start, end, *_ in placed):
-            pending.append((table, heading))
+            table["view"] = {"heading": heading, "inline": False}
             continue
         start, end = span
         path = headings(body[:start]) or heading
@@ -563,24 +562,17 @@ def entry_views(body: str, title: str, tables: list[dict], headings) -> tuple[st
         pieces.append(before)
         length += len(before)
         text = llm_view(table, title, heading)
-        table["view"] = {"start": length, "end": length + len(text), "heading": heading, "inline": True}
+        table["view"] = {"start": length, "end": length + len(text), "heading": heading, "inline": True,
+                         "source_start": start, "source_end": end}
         pieces.append(text)
         length += len(text)
         offset = end
     pieces.append(body[offset:])
-    length += len(pieces[-1])
-    for table, heading in pending:
-        gap = "\n\n" if length else ""
-        text = llm_view(table, title, heading)
-        length += len(gap)
-        table["view"] = {"start": length, "end": length + len(text), "heading": heading, "inline": False}
-        pieces.extend((gap, text))
-        length += len(text)
     return "".join(pieces), tables
 
 
 def view_ranges(tables):
-    return sorted((table for table in walk_tables(tables) if "view" in table),
+    return sorted((table for table in walk_tables(tables) if table.get("view", {}).get("inline")),
                   key=lambda table: table["view"]["start"])
 
 
@@ -603,7 +595,7 @@ def human_view(table: dict, title: str) -> dict:
             and _dehyphenate_cell_text(cell["text"]) in {"인정", "○", "◯", "O", "✓", "●"},
         })
     view = table["view"]
-    return {"caption": view["heading"] or title, "layout": bool(table.get("layout")), "headers": headers, "rows": rows}
+    return {"caption": view["heading"] or title, "headers": headers, "rows": rows}
 
 
 def body_views(body: str, tables, title: str):
@@ -612,7 +604,7 @@ def body_views(body: str, tables, title: str):
     for table in view_ranges(tables):
         start, end = table["view"]["start"], table["view"]["end"]
         view = human_view(table, title)
-        view["text"] = llm_view(table, title, table["view"]["heading"])
+        view["text"] = body[start:end]
         parts.extend((body[offset:start], view))
         offset = end
     parts.append(body[offset:])
@@ -620,13 +612,26 @@ def body_views(body: str, tables, title: str):
 
 
 def browser_table_views(body: str, tables, title: str):
+    pieces = []
     views = []
     offset = units = 0
+    scopes = ("", "col", "row", "colgroup", "rowgroup")
     for table in view_ranges(tables):
-        start, end = table["view"]["start"], table["view"]["end"]
-        units += len(body[offset:start].encode("utf-16-le")) // 2
+        start, end = table["view"]["source_start"], table["view"]["source_end"]
+        before = body[offset:start]
+        pieces.append(before)
+        units += len(before.encode("utf-16-le")) // 2
         browser_start = units
-        units += len(body[start:end].encode("utf-16-le")) // 2
-        views.append({**human_view(table, title), "start": browser_start, "end": units})
+        view = human_view(table, title)
+        reading = _flat_source(table) if table["shape"] == "matrix" else body[start:end]
+        pieces.append(reading)
+        units += len(reading.encode("utf-16-le")) // 2
+        rows = [
+            [[cell["text"], cell["rowSpan"], cell["colSpan"],
+              scopes.index(cell["scope"]) | (8 if cell["first"] else 0) | (16 if cell["check"] else 0)]
+             for cell in row] for row in view["rows"]
+        ]
+        views.append([browser_start, units, view["caption"], view["headers"], rows])
         offset = end
-    return views
+    pieces.append(body[offset:])
+    return "".join(pieces), views

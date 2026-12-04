@@ -7,7 +7,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable
@@ -18,7 +18,7 @@ from common import (
     validate_mfds_source, validate_notice_dates,
 )
 from documents import PARSER_VERSION, normalize_punctuation
-from tables import round_trip_error, table_grid, view_ranges, walk_tables as _walk_tables
+from tables import llm_view, round_trip_error, table_grid, view_ranges, walk_tables as _walk_tables
 from fetch_mfds import CAUTIONS_PATH, EE, SCHEMA_VERSION, UD, DocSpec
 from ingest import FTS_TABLE_SQL, RE_PUMMYEONG, _SCHEMA_VERSION, _fingerprint, norm_title, select_renditions
 from outline import entry_trees, render_text, walk_nodes
@@ -132,11 +132,37 @@ def table_errors(document: dict) -> list[str]:
     notice = document["version"]["발령번호"]
     for entry in document["entries"]:
         body = entry["body"]
-        last = 0
+        source = entry.get("source_body", body)
+        last = last_source = 0
+        facts = {}
+        expected_facts = Counter()
         roots = entry.get("tables", ())
         for table in _walk_tables(roots):
-            if not table.get("fallback") and not table.get("grid_errors") and "view" not in table:
-                errors.append(f"{notice}호 {entry['title']} 표 {table['index']}: LLM 표 범위가 없습니다")
+            if table.get("fallback") or table.get("grid_errors"):
+                continue
+            where = f"{notice}호 {entry['title']} 표 {table['index']}"
+            view = table.get("view")
+            if view is None:
+                errors.append(f"{where}: 표 보기 정보가 없습니다")
+                continue
+            try:
+                text = llm_view(table, entry["title"], view["heading"])
+            except ValueError as exc:
+                errors.append(f"{where}: 셀에서 사실 줄을 만들 수 없습니다 ({exc})")
+                continue
+            facts[text] = where
+            if view["inline"]:
+                expected_facts[text] += 1
+            else:
+                error = round_trip_error(table, text, entry["title"], view["heading"])
+                if error:
+                    errors.append(f"{where}: {error}")
+        for text, where in facts.items():
+            if text not in body:
+                continue
+            copies = sum(1 for _ in re.finditer(rf"^{re.escape(text)}$", body, re.MULTILINE))
+            if copies > expected_facts[text]:
+                errors.append(f"{where}: 같은 셀 내용의 사실 줄이 본문에 중복되었습니다")
         for table in view_ranges(roots):
             view = table["view"]
             start, end = view["start"], view["end"]
@@ -146,10 +172,16 @@ def table_errors(document: dict) -> list[str]:
             ):
                 errors.append(f"{where}: LLM 표 범위가 잘못되었습니다")
                 continue
-            last = end
+            source_start, source_end = view.get("source_start", -1), view.get("source_end", -1)
+            if (not last_source <= source_start < source_end <= len(source)
+                    or source[last_source:source_start] != body[last:start]):
+                errors.append(f"{where}: 표를 치환한 위치 밖의 본문이 원문과 다릅니다")
+            last, last_source = end, source_end
             error = round_trip_error(table, body[start:end], entry["title"], view["heading"])
             if error:
                 errors.append(f"{where}: {error}")
+        if source[last_source:] != body[last:]:
+            errors.append(f"{notice}호 {entry['title']}: 마지막 표 이후의 본문이 원문과 다릅니다")
     for attachment in document["attachments"]:
         ordinal = attachment["ordinal"]
         tables = [table for entry in document["entries"] if entry["attachment_ordinal"] == ordinal

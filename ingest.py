@@ -793,8 +793,10 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
                     raise ExtractionError("별지에서 유효한 기준 블록을 찾지 못했습니다")
                 for entry in [*parsed, *sections]:
                     if tables := entry.get("tables"):
-                        entry["source_body"] = entry["body"]
-                        entry["body"], entry["tables"] = entry_views(entry["body"], entry["title"], tables, heading_path)
+                        source_body = entry["body"]
+                        entry["body"], entry["tables"] = entry_views(source_body, entry["title"], tables, heading_path)
+                        if entry["body"] != source_body:
+                            entry["source_body"] = source_body
                 row_counts: Counter[tuple[str, str]] = Counter()
                 for block in parsed:
                     key = norm_title(block["class_no"], block["title"])

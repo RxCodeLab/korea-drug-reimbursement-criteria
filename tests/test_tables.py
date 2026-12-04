@@ -197,6 +197,21 @@ def test_table_gate_uses_facts_in_the_published_body(parsed_notice):
     assert any("LLM 표 왕복 검증 셀 불일치 (2, 2)" in error for error in verify.table_errors(notice))
 
 
+def test_original_table_stays_out_of_body_and_browser_index(parsed_notice):
+    notice = deepcopy(parsed_notice("2024-55"))
+    entry = next(entry for entry in notice["entries"] if entry["title"].startswith("[별지 3]"))
+    table = next(table for table in verify._walk_tables(entry["tables"]) if not table["view"]["inline"])
+    facts = llm_view(table, entry["title"], table["view"]["heading"])
+    assert facts not in entry["body"]
+    html, _ = build_site.criterion_body_html(entry, False, "revision-1")
+    assert '<details class="table-source"><summary>고시 원문 표</summary>' in html
+    row = next(row for row in build_site.build_index([notice]) if row["key"] == entry["block_identity"])
+    assert len(row["table_views"]) == len(view_ranges(entry["tables"]))
+    assert "[표] " + entry["title"] not in row["body"]
+    entry["body"] += "\n\n" + facts
+    assert any("같은 셀 내용" in error for error in verify.table_errors(notice))
+
+
 def test_multilevel_headers_and_literal_field_separators():
     from tables import structure_table
 

@@ -19,7 +19,7 @@ from class_names import CLASS_NAMES_PATH, resolve_class_headings
 from common import BASE, DATA, validate_mfds_source
 from fetch_mfds import CLASS_HEADER, FORM_SUFFIX, term_groups_from_titles
 from search import ACTION_LABELS, ROLE_ORDER
-from tables import body_views, browser_table_views
+from tables import body_views, browser_table_views, human_view, walk_tables
 
 ASSETS = BASE / "assets"
 # Static files deployed as-is (e.g. search-engine verification files).
@@ -68,6 +68,11 @@ def load_normalized() -> list[dict]:
 
 
 
+def annex_page_path(entry: dict) -> str:
+    identifier = hashlib.sha256(entry["block_identity"].encode()).hexdigest()[:16]
+    return f"criteria/annex-{identifier}.html"
+
+
 def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
                 class_headings: dict[str, str] | None = None) -> list[dict]:
     names = names or {}
@@ -78,7 +83,8 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
         attachments = {a["ordinal"]: a for a in document["attachments"]}
         for entry in document["entries"]:
             source = attachments[entry["attachment_ordinal"]]
-            body = entry["body"]
+            body, table_views = browser_table_views(entry.get("source_body", entry["body"]),
+                                                    entry.get("tables", ()), entry["title"])
             class_no = entry["class_no"]
             class_header = entry["class_header"]
             if class_header.strip() == f"[{class_no}]":
@@ -86,9 +92,10 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
             records.append({
                 "key": entry["block_identity"],
                 "title": entry["title"],
-                "body": body if entry.get("tables") else body[:MAX_BODY_CHARS],
-                **({"table_views": browser_table_views(body, entry["tables"], entry["title"])} if entry.get("tables") else {}),
-                "truncated": not entry.get("tables") and len(body) > MAX_BODY_CHARS,
+                "body": body if table_views else body[:MAX_BODY_CHARS],
+                **({"table_views": table_views} if table_views else {}),
+                **({"annex_path": annex_page_path(entry)} if not class_no and entry.get("tables") else {}),
+                "truncated": not table_views and len(body) > MAX_BODY_CHARS,
                 "action": entry["action"],
                 "class_no": class_no,
                 "class_header": class_header,
@@ -110,7 +117,8 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
 # Fields the search page reads. Hashes and the other bookkeeping fields stay in the SQLite snapshot.
 CRITERIA_INDEX_FIELDS = ("key", "title", "body", "action", "class_header", "effective_date", "notice_number",
                          "sequence", "source_name", "aliases", "hira_url", "table_views")
-DOCUMENT_INDEX_FIELDS = ("title", "body", "role", "ordinal", "effective_date", "notice_number", "sequence", "table_views")
+DOCUMENT_INDEX_FIELDS = ("title", "body", "role", "ordinal", "effective_date", "notice_number", "sequence",
+                         "table_views", "annex_path")
 
 
 def browser_record(record: dict, fields: tuple[str, ...]) -> dict:
@@ -699,14 +707,17 @@ def notice_body_html(body: str, hira: bool, has_sections: bool | None = None) ->
 
 
 def table_html(view: dict, anchor: str) -> str:
-    parts = [
-        f'<div class="notice-table" id="{anchor}">',
-        '<details class="table-toggle"><summary><span class="table-to-list">조합 목록으로 보기</span>'
-        '<span class="table-to-grid">표로 보기</span></summary>',
-        f'<pre class="notice-body">{html_escape(view["text"])}</pre></details>',
+    parts = [f'<div class="notice-table" id="{anchor}">']
+    if "text" in view:
+        parts.extend([
+            '<details class="table-toggle"><summary><span class="table-to-list">조합 목록으로 보기</span>'
+            '<span class="table-to-grid">표로 보기</span></summary>',
+            f'<pre class="notice-body">{html_escape(view["text"])}</pre></details>',
+        ])
+    parts.extend([
         '<div class="table-scroll" tabindex="0" role="region" aria-label="표">',
         f'<table><caption>{html_escape(view["caption"])}</caption>',
-    ]
+    ])
     for tag, rows in (("thead", view["rows"][:view["headers"]]), ("tbody", view["rows"][view["headers"]:])):
         if not rows:
             continue
@@ -723,10 +734,7 @@ def table_html(view: dict, anchor: str) -> str:
             parts.append("</tr>")
         parts.append(f"</{tag}>")
     parts.append("</table></div></div>")
-    html = "".join(parts)
-    if view["layout"]:
-        return f'<details class="table-source"><summary>고시 원문 표</summary>{html}</details>'
-    return html
+    return "".join(parts)
 
 
 def criterion_body_html(record: dict, hira: bool, revision_id: str) -> tuple[str, bool]:
@@ -745,6 +753,15 @@ def criterion_body_html(record: dict, hira: bool, revision_id: str) -> tuple[str
         else:
             number += 1
             html.append(table_html(part, f"{revision_id}-table-{number}"))
+    original_tables = [
+        human_view(table, record["title"]) for table in walk_tables(record["tables"])
+        if "view" in table and not table["view"]["inline"]
+    ]
+    if original_tables:
+        html.append('<details class="table-source"><summary>고시 원문 표</summary>')
+        html.extend(table_html(view, f"{revision_id}-table-{index}")
+                    for index, view in enumerate(original_tables, number + 1))
+        html.append("</details>")
     return f'<div class="notice-content">{"".join(html)}</div>', has_sections
 
 
@@ -1107,6 +1124,17 @@ def build_output(public: Path, include_hira: bool) -> tuple[int, int, int, int]:
     (public / "documents-index.json").write_text(_compact_json(document_rows), encoding="utf-8")
     footer_label = latest_notice_label(documents) + last_success_label()
     catalog = build_criteria_pages(groups, footer_label, names, class_headings=class_headings, public=public)
+    for document in criteria_documents:
+        version = document["version"]
+        for entry in document["entries"]:
+            if entry["class_no"] or not entry.get("tables"):
+                continue
+            path = annex_page_path(entry)
+            record = {**entry, "action": "별지", "effective_date": version["시행일자"],
+                      "notice_date": version["발령일자"], "notice_number": version["발령번호"],
+                      "sequence": version["행정규칙일련번호"]}
+            page = criteria_page(record, [record], path, class_label="별지")
+            (public / path).write_text(page.replace(FOOTER_LABEL_PLACEHOLDER, footer_label), encoding="utf-8")
     write_page_redirects(catalog, public=public)
     latest_notice = latest_notice_date(documents)
     write_crawler_files(
