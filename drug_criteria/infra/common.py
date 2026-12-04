@@ -11,16 +11,12 @@ from datetime import datetime, timedelta, timezone
 from html import unescape
 from pathlib import Path
 
-BASE = Path(__file__).resolve().parents[2]
-DATA = BASE / "data"
-RAW = DATA / "raw"
-DB_PATH = DATA / "criteria.db"
+from drug_criteria.contracts.paths import BASE, DATA, DB_PATH, RAW
+
 
 OC = os.environ.get("LAW_OC")
-
 RULE_NAME = "요양급여의 적용기준 및 방법에 관한 세부사항(약제)"
 LAW_ATTACHMENT_FORMAT_RANK = {"hwpx": 0, "hwp": 1, "pdf": 2}
-
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) drug-criteria-tracker/1.0"
 DATE_YYYYMMDD = re.compile(r"^\d{8}$")
 # URL 쿼리에 나타나면 인증정보로 간주하는 키. 저장·게시되는 모든 URL 검사가 이 집합 하나를 쓴다.

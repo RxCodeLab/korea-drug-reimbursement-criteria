@@ -23,11 +23,10 @@ IMPLEMENTATION_ENTRIES = {
     "ingest.drug", "search.local", "site.build", "sources.law.drug", "storage.outline_export",
     "verify.runner",
     "storage.mfds_db",
-    "sources.mfds.collector",
 }
 PURE_MODULES = {
     "contracts.criteria_constants", "contracts.text_normalization", "parsing.outline",
-    "contracts.table_records", "parsing.annex_titles", "parsing.hira_drug",
+    "contracts.table_records", "parsing.annex_titles", "parsing.hira_drug", "parsing.mfds_text",
     "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement", "parsing.tables",
     "search.mfds_match", "site.data", "site.presentation.tables", "storage.table_text",
 }
@@ -55,7 +54,7 @@ ALLOWED_IMPORTS = {
     "cli.build_mfds_db": {"storage.mfds_db"},
     "cli.build_site": {"site.build"},
     "cli.fetch_law": {"sources.law.drug"},
-    "cli.fetch_mfds": {"sources.mfds.collector"},
+    "cli.fetch_mfds": {"infra.common", "sources.mfds.collector", "storage.mfds_state"},
     "cli.hira_drug": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "l1.drug_evidence",
         "parsing.hira_drug", "sources.hira.cache", "storage.criteria_source", "storage.hira_snapshot",
@@ -66,9 +65,12 @@ ALLOWED_IMPORTS = {
     "cli.search": {"search.local"},
     "cli.verify": {"verify.runner"},
     "contracts.criteria_constants": set(),
+    "contracts.mfds_paths": {"contracts.paths"},
+    "contracts.paths": set(),
     "contracts.table_records": set(),
     "contracts.text_normalization": set(),
-    "infra.common": set(),
+    "infra.clock": set(),
+    "infra.common": {"contracts.paths"},
     "ingest.drug": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.criteria_annex",
         "parsing.documents", "parsing.shared_qa", "sources.hira.drug_site", "storage.criteria_source",
@@ -85,6 +87,7 @@ ALLOWED_IMPORTS = {
     },
     "parsing.documents": {"contracts.text_normalization", "parsing.tables"},
     "parsing.hira_drug": {"contracts.text_normalization"},
+    "parsing.mfds_text": {"contracts.criteria_constants"},
     "parsing.outline": {"parsing.tables"},
     "parsing.shared_qa": {"contracts.text_normalization", "infra.common", "parsing.outline", "parsing.tables"},
     "parsing.table_grid": {"contracts.table_records"},
@@ -109,12 +112,25 @@ ALLOWED_IMPORTS = {
     "sources.hira.cache": {"contracts.criteria_constants", "contracts.text_normalization", "parsing.hira_drug"},
     "sources.hira.drug_site": {"verify.hira_snapshot"},
     "sources.law.drug": {"infra.common"},
-    "sources.mfds.collector": {"contracts.criteria_constants", "infra.common", "storage.mfds"},
+    "sources.mfds.client": {
+        "contracts.criteria_constants", "infra.common", "parsing.mfds_text", "sources.mfds.history_html",
+        "sources.mfds.merge",
+    },
+    "sources.mfds.collector": {
+        "contracts.criteria_constants", "contracts.mfds_paths", "infra.clock", "infra.common",
+        "parsing.mfds_text", "sources.mfds.client", "sources.mfds.history_html", "sources.mfds.merge",
+    },
+    "sources.mfds.history_html": {"contracts.criteria_constants", "parsing.mfds_text"},
+    "sources.mfds.merge": {
+        "contracts.criteria_constants", "infra.clock", "infra.common", "parsing.mfds_text",
+        "sources.mfds.history_html",
+    },
     "storage.class_names": {"infra.common"},
     "storage.criteria_source": {"infra.common"},
     "storage.hira_snapshot": {"infra.common"},
     "storage.mfds": {"infra.common"},
     "storage.mfds_db": {"contracts.criteria_constants", "storage.mfds", "verify.mfds"},
+    "storage.mfds_state": {"infra.common"},
     "storage.outline_export": {"infra.common", "parsing.outline", "parsing.tables"},
     "storage.table_text": {"contracts.table_records"},
     "verify.db": {"contracts.criteria_constants"},
@@ -154,7 +170,6 @@ LAYER_IMPORTS = {
 }
 DEFERRED_CROSS_LAYER_IMPORTS = {
     ("storage.mfds_db", "verify.mfds"),
-    ("sources.mfds.collector", "storage.mfds"),
     ("parsing.shared_qa", "infra.common"),
     ("search.indexes", "infra.common"),
     ("search.indexes", "parsing.tables"),
