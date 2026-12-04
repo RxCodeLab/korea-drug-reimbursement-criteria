@@ -8,18 +8,18 @@ from pathlib import Path
 
 import pytest
 
-import build_site
-import criteria_annex
-import documents
-import ingest
-import verify
-from outline import entry_trees, render_text, walk_nodes
-from outline_export import _form_cell_fact, export
-from tables import (
+from drug_criteria.site import build as build_site
+from drug_criteria.parsing import criteria_annex
+from drug_criteria.parsing import documents
+from drug_criteria.ingest import drug as ingest
+from drug_criteria.verify import runner as verify
+from drug_criteria.parsing.outline import entry_trees, render_text, walk_nodes
+from drug_criteria.storage.outline_export import _form_cell_fact, export
+from drug_criteria.parsing.tables import (
     _comparison_columns, _table_is_criterion, fact_text, llm_view, parse_llm_view, table_grid,
     tables_with_paths, view_ranges,
 )
-from verify_tables import _verify_table_attachment
+from drug_criteria.verify.tables import _verify_table_attachment
 
 
 DRUGS = (
@@ -625,7 +625,7 @@ def test_outline_accounts_for_every_source_table(tmp_path):
 
 
 def test_multilevel_headers_and_literal_field_separators():
-    from tables import structure_table
+    from drug_criteria.parsing.tables import structure_table
 
     cells = [
         (0, 0, 1, 2, "평가", True),

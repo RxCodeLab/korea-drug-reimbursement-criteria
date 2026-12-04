@@ -3,9 +3,9 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
-from common import DATA, atomic_json
-from outline import entry_trees, render_markdown
-from tables import fact_text, llm_view, tables_with_paths
+from drug_criteria.infra.common import DATA, atomic_json
+from drug_criteria.parsing.outline import entry_trees, render_markdown
+from drug_criteria.parsing.tables import fact_text, llm_view, tables_with_paths
 
 
 def _entry_markdown(tree):

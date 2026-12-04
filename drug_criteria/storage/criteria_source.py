@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile, ZipFile
 
-from common import DATA, LAW_ATTACHMENT_FORMAT_RANK
+from drug_criteria.infra.common import DATA, LAW_ATTACHMENT_FORMAT_RANK
 
 
 NORMALIZED = DATA / "normalized"

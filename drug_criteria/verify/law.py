@@ -7,15 +7,15 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Iterable
 
-from class_names import resolve_class_headings
-from common import has_credential_query, is_official_https_url, validate_notice_dates
-from criteria_constants import CRITERIA_SCHEMA_VERSION, RE_ANNEX_START, RE_PUMMYEONG, norm_title
-from criteria_source import _fingerprint, select_renditions
-from documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
-from shared_qa import attachment_records, load_records, plan_blocks
-from text_normalization import normalize_punctuation
-from verify_outline import outline_checks
-from verify_tables import _verify_table_attachment, table_errors, verify_attachment_cells, verify_line_cells
+from drug_criteria.storage.class_names import resolve_class_headings
+from drug_criteria.infra.common import has_credential_query, is_official_https_url, validate_notice_dates
+from drug_criteria.contracts.criteria_constants import CRITERIA_SCHEMA_VERSION, RE_ANNEX_START, RE_PUMMYEONG, norm_title
+from drug_criteria.storage.criteria_source import _fingerprint, select_renditions
+from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
+from drug_criteria.parsing.shared_qa import attachment_records, load_records, plan_blocks
+from drug_criteria.contracts.text_normalization import normalize_punctuation
+from drug_criteria.verify.outline import outline_checks
+from drug_criteria.verify.tables import _verify_table_attachment, table_errors, verify_attachment_cells, verify_line_cells
 
 
 MAX_TITLE_CHARS = 200
@@ -284,7 +284,7 @@ def validate_law(
 
 def _published_hira_rows(documents, data: Path, *, required: bool = False) -> tuple[list[dict], list[str]]:
     try:
-        from hira_drug_site import select_baselines
+        from drug_criteria.sources.hira.drug_site import select_baselines
 
         rows, _ = select_baselines(documents, data, required=required)
     except (ImportError, OSError, KeyError, TypeError, ValueError) as exc:

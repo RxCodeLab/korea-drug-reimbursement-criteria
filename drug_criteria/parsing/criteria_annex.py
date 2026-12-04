@@ -5,15 +5,15 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from typing import Iterator
 
-from criteria_constants import FORM_SUFFIX, RE_ANNEX_START, RE_PUMMYEONG, norm_title
-from documents import ExtractedText, ExtractionError, PositionedTable, align_line_cells
-from outline import heading_path
-from shared_qa import copy_blocks, plan_blocks
-from tables import (
+from drug_criteria.contracts.criteria_constants import FORM_SUFFIX, RE_ANNEX_START, RE_PUMMYEONG, norm_title
+from drug_criteria.parsing.documents import ExtractedText, ExtractionError, PositionedTable, align_line_cells
+from drug_criteria.parsing.outline import heading_path
+from drug_criteria.parsing.shared_qa import copy_blocks, plan_blocks
+from drug_criteria.parsing.tables import (
     criterion_footer_rows, criterion_row_owners, entry_views, matrix_tables,
     replace_flat_matrix, structure_table, view_ranges,
 )
-from text_normalization import normalize_punctuation
+from drug_criteria.contracts.text_normalization import normalize_punctuation
 
 
 # These patterns expect text already passed through documents.normalize_punctuation (ASCII punctuation).

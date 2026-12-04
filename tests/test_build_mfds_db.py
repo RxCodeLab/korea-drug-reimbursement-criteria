@@ -3,8 +3,8 @@ import sqlite3
 
 import pytest
 
-from build_mfds_db import build
-from fetch_mfds import merge_item_docs
+from drug_criteria.storage.mfds_db import build
+from drug_criteria.sources.mfds.collector import merge_item_docs
 
 OBSERVED = "2026-10-03T00:00:00Z"
 

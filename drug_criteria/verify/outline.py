@@ -1,4 +1,4 @@
-from outline import entry_trees, render_text, walk_nodes
+from drug_criteria.parsing.outline import entry_trees, render_text, walk_nodes
 
 
 def outline_checks(

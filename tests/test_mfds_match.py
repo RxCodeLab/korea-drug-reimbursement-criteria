@@ -1,4 +1,4 @@
-import mfds_match as mm
+from drug_criteria.search import mfds_match as mm
 
 
 def row(seq, name, ingr_eng, cancel_date=None, edi_code="640000001"):

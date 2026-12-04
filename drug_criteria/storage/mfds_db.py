@@ -6,9 +6,9 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from criteria_constants import EE, UD
-from mfds_storage import CAUTIONS_PATH, ITEMS_DIR, now_utc
-from verify_mfds import MFDS_PRODUCT_COLUMNS, read_mfds_cautions, read_mfds_item
+from drug_criteria.contracts.criteria_constants import EE, UD
+from drug_criteria.storage.mfds import CAUTIONS_PATH, ITEMS_DIR, now_utc
+from drug_criteria.verify.mfds import MFDS_PRODUCT_COLUMNS, read_mfds_cautions, read_mfds_item
 
 SCHEMA = """
 CREATE TABLE products(

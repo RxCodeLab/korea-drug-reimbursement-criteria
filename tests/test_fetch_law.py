@@ -4,10 +4,10 @@ import urllib.parse
 
 import pytest
 
-import fetch_law
-import ingest
-from common import credential_free_url, has_credential_query, parse_changes_since, redact_url
-from fetch_law import attachment_pairs, attachment_role, completed_meta_valid, filter_versions
+from drug_criteria.sources.law import drug as fetch_law
+from drug_criteria.ingest import drug as ingest
+from drug_criteria.infra.common import credential_free_url, has_credential_query, parse_changes_since, redact_url
+from drug_criteria.sources.law.drug import attachment_pairs, attachment_role, completed_meta_valid, filter_versions
 
 
 def test_list_versions_filters_by_lineage_and_effective_date(monkeypatch):
@@ -207,7 +207,7 @@ def test_fetch_version_rejects_response_without_service_envelope(tmp_path, monke
 
 @pytest.mark.parametrize("url", ["https://www.law.go.kr:443/file", "https://files.law.go.kr/file"])
 def test_round_two_collected_source_links_pass_normalized_validation(url):
-    from verify import _validate_normalized_links
+    from drug_criteria.verify.runner import _validate_normalized_links
 
     [(ordinal, source, name)] = attachment_pairs(url, "notice.pdf")
     assert (ordinal, source, name) == (1, url, "notice.pdf")
@@ -219,7 +219,7 @@ def test_round_two_collected_source_links_pass_normalized_validation(url):
     "https://law.go.kr.example.test/file",
 ])
 def test_collector_and_normalized_validation_reject_the_same_source_urls(url):
-    from verify import _validate_normalized_links
+    from drug_criteria.verify.runner import _validate_normalized_links
 
     with pytest.raises(ValueError, match="신뢰할 수 없는 첨부파일 URL"):
         attachment_pairs(url, "notice.pdf")
@@ -377,7 +377,7 @@ def test_stored_url_is_checked_after_sanitization():
 
 
 def test_collector_sanitizes_userinfo_but_normalized_validation_rejects_it():
-    from verify import _validate_normalized_links
+    from drug_criteria.verify.runner import _validate_normalized_links
 
     url = "https://user@www.law.go.kr/file"
     assert attachment_pairs(url, "notice.pdf") == [(1, "https://www.law.go.kr/file", "notice.pdf")]

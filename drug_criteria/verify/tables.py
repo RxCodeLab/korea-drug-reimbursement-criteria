@@ -7,11 +7,11 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import Iterable
 
-from criteria_annex import parse_annex_entries
-from criteria_constants import RE_PUMMYEONG
-from documents import ExtractionError, PositionedTable, RhwpVersionError, extract_document
-from tables import llm_view, round_trip_error, table_grid, view_ranges
-from tables import walk_tables as _walk_tables
+from drug_criteria.parsing.criteria_annex import parse_annex_entries
+from drug_criteria.contracts.criteria_constants import RE_PUMMYEONG
+from drug_criteria.parsing.documents import ExtractionError, PositionedTable, RhwpVersionError, extract_document
+from drug_criteria.parsing.tables import llm_view, round_trip_error, table_grid, view_ranges
+from drug_criteria.parsing.tables import walk_tables as _walk_tables
 
 
 def table_errors(document: dict) -> list[str]:

@@ -10,13 +10,13 @@ from html import escape as html_escape
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
-from common import BASE
-from criteria_constants import ACTION_LABELS, FORM_SUFFIX, ROLE_ORDER
-from site_data import HANGUL, TITLE_NAME_MAX, annex_page_path, iso_date, title_head
-from tables import body_views, human_view, walk_tables
+from drug_criteria.infra.common import BASE
+from drug_criteria.contracts.criteria_constants import ACTION_LABELS, FORM_SUFFIX, ROLE_ORDER
+from drug_criteria.site.data import HANGUL, TITLE_NAME_MAX, annex_page_path, iso_date, title_head
+from drug_criteria.parsing.tables import body_views, human_view, walk_tables
 
 
-ASSETS = BASE / "assets"
+ASSETS = BASE / "drug_criteria" / "site" / "assets"
 SITE_URL = "https://rxcodelab.github.io/korea-drug-reimbursement-criteria/"
 SITE_NAME = "약제 급여기준 변경 이력 검색"
 REPO_URL = "https://github.com/RxCodeLab/korea-drug-reimbursement-criteria"

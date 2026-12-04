@@ -4,8 +4,8 @@ import collections
 import hashlib
 import re
 
-import mfds_match
-from criteria_constants import CLASS_HEADER, term_groups_from_titles
+from drug_criteria.search import mfds_match
+from drug_criteria.contracts.criteria_constants import CLASS_HEADER, term_groups_from_titles
 
 
 

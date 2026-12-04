@@ -6,11 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-import build_site
-import hira_drug_site
-import verify
-from common import atomic_json
-from hira_drug_site import (
+from drug_criteria.site import build as build_site
+from drug_criteria.sources.hira import drug_site as hira_drug_site
+from drug_criteria.verify import runner as verify
+from drug_criteria.infra.common import atomic_json
+from drug_criteria.sources.hira.drug_site import (
     CLASS_REFERENCE_2017,
     MANIFEST,
     PORTAL,

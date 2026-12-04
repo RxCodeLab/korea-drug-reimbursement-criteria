@@ -10,7 +10,7 @@ import urllib.parse
 import zipfile
 from pathlib import Path
 
-from common import (
+from drug_criteria.infra.common import (
     LAW_ATTACHMENT_FORMAT_RANK, RAW, RULE_NAME, api_json, atomic_json, attachment_role,
     credential_free_url, http_get, is_official_https_url, parse_changes_since, parse_url_query,
     redact_text, require_oc, supported_attachment_type,

@@ -5,7 +5,7 @@ import unicodedata
 from collections import defaultdict
 from copy import deepcopy
 
-from text_normalization import normalize_punctuation
+from drug_criteria.contracts.text_normalization import normalize_punctuation
 
 
 class TableStructureError(ValueError):

@@ -3,20 +3,20 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import verify_db
-import verify_law
-import verify_outline
-from common import DATA, DB_PATH, RAW
-from criteria_source import NORMALIZED
-from documents import RhwpVersionError, extract_document
-from mfds_storage import CAUTIONS_PATH
-from outline import entry_trees
-from verify_law import (
+from drug_criteria.verify import db as verify_db
+from drug_criteria.verify import law as verify_law
+from drug_criteria.verify import outline as verify_outline
+from drug_criteria.infra.common import DATA, DB_PATH, RAW
+from drug_criteria.storage.criteria_source import NORMALIZED
+from drug_criteria.parsing.documents import RhwpVersionError, extract_document
+from drug_criteria.storage.mfds import CAUTIONS_PATH
+from drug_criteria.parsing.outline import entry_trees
+from drug_criteria.verify.law import (
     _published_hira_rows, _validate_normalized_links, digest, entry_boundary_errors, revision_title_errors,
     validate_class_names,
 )
-from verify_mfds import MFDS_PRODUCT_COLUMNS, read_mfds_cautions, read_mfds_item, validate_mfds_items
-from verify_tables import _walk_tables, revision_matrix_errors, table_errors
+from drug_criteria.verify.mfds import MFDS_PRODUCT_COLUMNS, read_mfds_cautions, read_mfds_item, validate_mfds_items
+from drug_criteria.verify.tables import _walk_tables, revision_matrix_errors, table_errors
 
 
 def _normalized_provenance(document: dict, meta: dict, version_dir: Path) -> None:

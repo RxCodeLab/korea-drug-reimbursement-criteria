@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
 
-const page = readFileSync(join(__dirname, '../site/404.html'), 'utf8');
+const page = readFileSync(join(__dirname, '../drug_criteria/site/static/404.html'), 'utf8');
 const script = page.match(/<script>([\s\S]*?)<\/script>/)[1];
 const homePath = page.match(/id="home" href="([^"]+)"/)[1];
 const origin = 'https://example.test';

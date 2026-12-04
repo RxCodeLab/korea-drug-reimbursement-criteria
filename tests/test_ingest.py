@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-import documents
-import ingest
+from drug_criteria.parsing import documents
+from drug_criteria.ingest import drug as ingest
 
 
 def _rhwp_payload(pages: list[dict[str, object]], **overrides: object) -> bytes:
@@ -1153,9 +1153,9 @@ def test_round_two_splits_korean_inline_title() -> None:
 def test_round_two_matches_independent_rows_and_indexes_them(
     notice_with_supplement, monkeypatch: pytest.MonkeyPatch, second_action: str, positioned: bool,
 ) -> None:
-    import verify
-    from outline import render_text, walk_nodes
-    from outline_export import export
+    from drug_criteria.verify import runner as verify
+    from drug_criteria.parsing.outline import render_text, walk_nodes
+    from drug_criteria.storage.outline_export import export
 
     raw, meta = notice_with_supplement
     meta["attachments"][0]["role"] = "annex"

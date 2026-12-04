@@ -18,11 +18,11 @@ from zipfile import BadZipFile, ZipFile
 # 환경 문제(pypdf 미설치)는 문서 오류로 위장되지 않고 import 시점에 그대로 터져야 한다.
 from pypdf import PdfReader
 
-from tables import (
+from drug_criteria.parsing.tables import (
     _comparison_columns, _dehyphenate_cell_text, _render_table_grid, _table_is_criterion,
     _table_lines, criterion_body_column, structure_table, table_grid,
 )
-from text_normalization import normalize_punctuation
+from drug_criteria.contracts.text_normalization import normalize_punctuation
 
 PARSER_VERSION = "documents-38-confirmed-shared-qa-rhwp-0.8.4"
 RHWP_VERSION = "0.8.4"

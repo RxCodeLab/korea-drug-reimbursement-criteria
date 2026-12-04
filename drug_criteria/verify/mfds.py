@@ -7,9 +7,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
-from common import validate_credential_fields, validate_mfds_source
-from criteria_constants import EE, MFDS_SCHEMA_VERSION, UD, DocSpec
-from mfds_storage import ITEMS_DIR
+from drug_criteria.infra.common import validate_credential_fields, validate_mfds_source
+from drug_criteria.contracts.criteria_constants import EE, MFDS_SCHEMA_VERSION, UD, DocSpec
+from drug_criteria.storage.mfds import ITEMS_DIR
 
 
 MFDS_PRODUCT_COLUMNS = (

@@ -8,30 +8,30 @@ import sys
 import tempfile
 from pathlib import Path
 
-import criteria_source
-import site_indexes
-import site_pages
-from class_names import CLASS_NAMES_PATH, resolve_class_headings
-from common import BASE, DATA, DB_PATH, atomic_json, file_sha256, matches_ingest_run
-from criteria_source import NORMALIZED
-from site_data import (
+from drug_criteria.storage import criteria_source
+from drug_criteria.search import indexes as site_indexes
+from drug_criteria.site import pages as site_pages
+from drug_criteria.storage.class_names import CLASS_NAMES_PATH, resolve_class_headings
+from drug_criteria.infra.common import BASE, DATA, DB_PATH, atomic_json, file_sha256, matches_ingest_run
+from drug_criteria.storage.criteria_source import NORMALIZED
+from drug_criteria.site.data import (
     PRODUCT_STRIPPED, base_ingredient, brand_name, criteria_groups,
     criteria_names, ingredient_parts, korean_ingredient,
 )
-from site_indexes import (
+from drug_criteria.search.indexes import (
     name_aliases,
     CRITERIA_INDEX_FIELDS, DOCUMENT_INDEX_FIELDS, MFDS_BLOCK_ROWS, MFDS_GRAM,
     MFDS_GRAM_BUCKETS, MFDS_INDEX_DICT_FIELDS, MFDS_INDEX_FIELDS, MFDS_SHARD_FORMAT_VERSION,
     browser_record, build_index, encode_mfds_index, has_clean_current_text, withdrawal_label,
 )
-from site_pages import (
+from drug_criteria.site.pages import (
     ASSETS, SITE_URL, criteria_page, criterion_body_html, identity_slug, intro_html, official_hira_url,
     page_heading, page_slugs, search_script, slugify, static_drug_list, unique_titles,
 )
 
 
 # Static files deployed as-is (e.g. search-engine verification files).
-SITE_FILES = BASE / "site"
+SITE_FILES = Path(__file__).resolve().parent / "static"
 MFDS_ITEMS = DATA / "mfds" / "items"
 COLLECTION_STATUS_PATH = DATA / "collection.json"
 PUBLIC = BASE / "public"
@@ -93,7 +93,7 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
 
 
 def build_output(public: Path, include_hira: bool, documents: list[dict]) -> tuple[int, int, int, int]:
-    from hira_drug_site import ingest_site_baselines
+    from drug_criteria.sources.hira.drug_site import ingest_site_baselines
 
     table_names = json.loads(CLASS_NAMES_PATH.read_text(encoding="utf-8"))["names"]
     class_headings = resolve_class_headings(documents, table_names)

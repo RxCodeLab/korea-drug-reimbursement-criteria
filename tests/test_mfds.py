@@ -6,9 +6,9 @@ import json
 
 import pytest
 
-import build_site
-import fetch_mfds
-import verify
+from drug_criteria.site import build as build_site
+from drug_criteria.sources.mfds import collector as fetch_mfds
+from drug_criteria.verify import runner as verify
 
 SERVICE_KEY = "TEST-SERVICE-KEY/abc=="
 

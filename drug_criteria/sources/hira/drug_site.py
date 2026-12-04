@@ -11,9 +11,9 @@ from html.parser import HTMLParser
 from unicodedata import normalize
 from urllib.parse import urlencode
 
-from common import DATA, atomic_json, today_kst, validate_credential_urls
-from criteria_constants import norm_title
-from text_normalization import normalize_punctuation
+from drug_criteria.infra.common import DATA, atomic_json, today_kst, validate_credential_urls
+from drug_criteria.contracts.criteria_constants import norm_title
+from drug_criteria.contracts.text_normalization import normalize_punctuation
 
 SNAPSHOT = "hira_drug_baselines.json"
 MANIFEST = "hira_drug_baselines.manifest.json"
@@ -1185,8 +1185,8 @@ REVIEWED_MEMBERSHIP = {
 
 
 if __name__ == "__main__":
-    from criteria_source import load_normalized
-    from common import parse_changes_since
+    from drug_criteria.storage.criteria_source import load_normalized
+    from drug_criteria.infra.common import parse_changes_since
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--refresh", action="store_true", required=True, help="로컬 감사 자료에서 스냅샷 갱신")

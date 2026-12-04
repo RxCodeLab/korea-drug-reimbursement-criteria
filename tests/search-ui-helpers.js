@@ -1,10 +1,10 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
-const core = require('../assets/search-core.js');
+const core = require('../drug_criteria/site/assets/search-core.js');
 
-const script = fs.readFileSync(require.resolve('../assets/search-ui/order.txt'), 'utf8')
+const script = fs.readFileSync(require.resolve('../drug_criteria/site/assets/search-ui/order.txt'), 'utf8')
   .trim().split('\n').slice(1)
-  .map(name => fs.readFileSync(require.resolve('../assets/' + name), 'utf8')).join('')
+  .map(name => fs.readFileSync(require.resolve('../drug_criteria/site/assets/' + name), 'utf8')).join('')
   .replace('__ACTION_LABELS__', '{}').replace('__ROLE_RANKS__', '{}')
   .replace('__PRODUCT_SUFFIXES__', '[]').replace('__MFDS_BUILD__', '"current"');
 

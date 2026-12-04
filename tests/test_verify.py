@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-import build_site
-import documents
-import ingest
-import verify
-from fetch_mfds import merge_item
+from drug_criteria.site import build as build_site
+from drug_criteria.parsing import documents
+from drug_criteria.ingest import drug as ingest
+from drug_criteria.verify import runner as verify
+from drug_criteria.sources.mfds.collector import merge_item
 
 DIGEST = "b" * 64
 PUBLICATION_TEXT = "[신설]\n[142] 분류\n[142] A 주사제 (품명: 예시주)\n1. 기준"
@@ -592,7 +592,7 @@ def test_mfds_rejects_invalid_or_reversed_observation_times(tmp_path, last_obser
     ([2], [[0, 0], [0, 0]], [0, None]),
 ])
 def test_verify_rejects_invalid_cell_positions(path, coordinates, positions):
-    from verify_tables import verify_line_cells
+    from drug_criteria.verify.tables import verify_line_cells
 
     attachment = {"ordinal": 1, "format": "hwpx", "cell_tables": [[path, coordinates]]}
     with pytest.raises(ValueError, match="정규화 본문의 표·셀 위치가 올바르지 않습니다"):

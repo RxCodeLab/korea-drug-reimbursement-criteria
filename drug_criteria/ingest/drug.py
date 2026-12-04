@@ -10,17 +10,17 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from common import (
+from drug_criteria.infra.common import (
     DATA, DB_PATH, RAW, atomic_json, file_sha256, has_credential_query, normalized_set_sha256,
     supported_attachment_type, validate_notice_dates,
 )
-from criteria_annex import _existing_annex_text, parse_annex_entries, split_annex, split_blocks
-from criteria_constants import CRITERIA_SCHEMA_VERSION as _SCHEMA_VERSION
-from criteria_constants import FTS_TABLE_SQL, RE_ANNEX_START, RE_PUMMYEONG, norm_title
-from criteria_source import NORMALIZED, _attachment_path, _canonical, _fingerprint, select_renditions
-from documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
-from shared_qa import attachment_records, load_records
-from text_normalization import normalize_punctuation
+from drug_criteria.parsing.criteria_annex import _existing_annex_text, parse_annex_entries, split_annex, split_blocks
+from drug_criteria.contracts.criteria_constants import CRITERIA_SCHEMA_VERSION as _SCHEMA_VERSION
+from drug_criteria.contracts.criteria_constants import FTS_TABLE_SQL, RE_ANNEX_START, RE_PUMMYEONG, norm_title
+from drug_criteria.storage.criteria_source import NORMALIZED, _attachment_path, _canonical, _fingerprint, select_renditions
+from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
+from drug_criteria.parsing.shared_qa import attachment_records, load_records
+from drug_criteria.contracts.text_normalization import normalize_punctuation
 
 _REQUIRED_ROLES = {"annex", "notice"}
 
@@ -269,7 +269,7 @@ def main() -> None:
         run = DB_PATH.with_name("ingest-run.json")
         run.unlink(missing_ok=True)
 
-        from hira_drug_site import select_baselines
+        from drug_criteria.sources.hira.drug_site import select_baselines
 
         documents = parse_notices()
         select_baselines(documents, DATA)

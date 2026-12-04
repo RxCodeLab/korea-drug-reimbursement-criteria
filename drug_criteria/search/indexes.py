@@ -8,9 +8,9 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from common import validate_mfds_source
-from site_data import annex_page_path, ingredient_parts, withdrawal_label
-from tables import browser_table_views
+from drug_criteria.infra.common import validate_mfds_source
+from drug_criteria.site.data import annex_page_path, ingredient_parts, withdrawal_label
+from drug_criteria.parsing.tables import browser_table_views
 
 
 MAX_BODY_CHARS = 50_000

@@ -2,7 +2,7 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from tables import llm_view, view_ranges
+from drug_criteria.parsing.tables import llm_view, view_ranges
 
 
 KOREAN_MARKERS = "가나다라마바사아자차카타파하"

@@ -11,11 +11,30 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = "drug_criteria"
+ROOT_SHIMS = {"build_site", "ingest", "search"}
 CLI_MODULES = {
-    "build_mfds_db", "build_site", "fetch_law", "fetch_mfds", "ingest", "outline_export", "search", "verify",
+    f"{PACKAGE}.cli.{name}" for name in (
+        "build_mfds_db", "build_site", "fetch_law", "fetch_mfds", "hira_drug",
+        "ingest", "outline_export", "search", "verify",
+    )
 }
-DUAL_ROLE_MODULES = {"hira_drug_site"}
-PURE_MODULES = {"criteria_constants", "mfds_match", "outline", "site_data", "tables", "text_normalization"}
+IMPLEMENTATION_ENTRIES = {
+    "ingest.drug", "search.local", "site.build", "sources.hira.drug_site", "sources.law.drug",
+    "sources.mfds.collector", "storage.mfds_db", "storage.outline_export", "verify.runner",
+}
+PURE_MODULES = {
+    "contracts.criteria_constants", "contracts.text_normalization", "parsing.outline",
+    "parsing.tables", "search.mfds_match", "site.data",
+}
+# These entry points execute existing guarded blocks in place until Stage 2 moves the CLI code.
+RUN_MODULE_TARGETS = {
+    "build_site": "drug_criteria.site.build",
+    "ingest": "drug_criteria.ingest.drug",
+    "search": "drug_criteria.search.local",
+    "drug_criteria.cli.build_site": "drug_criteria.site.build",
+    "drug_criteria.cli.hira_drug": "drug_criteria.sources.hira.drug_site",
+}
 PURE_STDLIB = {"__future__", "collections", "collections.abc", "copy", "dataclasses", "hashlib", "re", "unicodedata"}
 IO_MEMBERS = {
     "accept", "bind", "connect", "create_connection", "exec_module", "file_digest", "get_data", "get_resource_reader",
@@ -30,38 +49,101 @@ UNSAFE_NAMES = {
 }
 
 ALLOWED_IMPORTS = {
-    "build_mfds_db": {"criteria_constants", "mfds_storage", "verify_mfds"},
-    "build_site": {"class_names", "common", "criteria_source", "hira_drug_site", "site_data", "site_indexes", "site_pages"},
-    "class_names": {"common"},
-    "common": set(),
-    "criteria_annex": {"criteria_constants", "documents", "outline", "shared_qa", "tables", "text_normalization"},
-    "criteria_constants": set(),
-    "criteria_source": {"common"},
-    "documents": {"tables", "text_normalization"},
-    "fetch_law": {"common"},
-    "fetch_mfds": {"common", "criteria_constants", "mfds_storage"},
-    "hira_drug_site": {"common", "criteria_constants", "criteria_source", "text_normalization"},
-    "ingest": {"common", "criteria_annex", "criteria_constants", "criteria_source", "documents", "hira_drug_site",
-               "shared_qa", "text_normalization"},
-    "mfds_match": set(),
-    "mfds_storage": {"common"},
-    "outline": {"tables"},
-    "outline_export": {"common", "outline", "tables"},
-    "search": {"common", "criteria_constants"},
-    "shared_qa": {"common", "outline", "tables", "text_normalization"},
-    "site_data": {"criteria_constants", "mfds_match"},
-    "site_indexes": {"common", "site_data", "tables"},
-    "site_pages": {"common", "criteria_constants", "site_data", "tables"},
-    "tables": {"text_normalization"},
-    "text_normalization": set(),
-    "verify": {"common", "criteria_source", "documents", "mfds_storage", "outline", "verify_db", "verify_law",
-               "verify_mfds", "verify_outline", "verify_tables"},
-    "verify_db": {"criteria_constants"},
-    "verify_law": {"class_names", "common", "criteria_constants", "criteria_source", "documents", "hira_drug_site",
-                   "shared_qa", "text_normalization", "verify_outline", "verify_tables"},
-    "verify_mfds": {"common", "criteria_constants", "mfds_storage"},
-    "verify_outline": {"outline"},
-    "verify_tables": {"criteria_annex", "criteria_constants", "documents", "tables"},
+    "cli.build_mfds_db": {"storage.mfds_db"},
+    "cli.build_site": {"site.build"},
+    "cli.fetch_law": {"sources.law.drug"},
+    "cli.fetch_mfds": {"sources.mfds.collector"},
+    "cli.hira_drug": {"sources.hira.drug_site"},
+    "cli.ingest": {"ingest.drug"},
+    "cli.outline_export": {"storage.outline_export"},
+    "cli.search": {"search.local"},
+    "cli.verify": {"verify.runner"},
+    "contracts.criteria_constants": set(),
+    "contracts.text_normalization": set(),
+    "infra.common": set(),
+    "ingest.drug": {
+        "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.criteria_annex",
+        "parsing.documents", "parsing.shared_qa", "sources.hira.drug_site", "storage.criteria_source",
+    },
+    "parsing.criteria_annex": {
+        "contracts.criteria_constants", "contracts.text_normalization", "parsing.documents", "parsing.outline",
+        "parsing.shared_qa", "parsing.tables",
+    },
+    "parsing.documents": {"contracts.text_normalization", "parsing.tables"},
+    "parsing.outline": {"parsing.tables"},
+    "parsing.shared_qa": {
+        "contracts.text_normalization", "infra.common", "parsing.outline", "parsing.tables",
+    },
+    "parsing.tables": {"contracts.text_normalization"},
+    "search.indexes": {"infra.common", "parsing.tables", "site.data"},
+    "search.local": {"contracts.criteria_constants", "infra.common"},
+    "search.mfds_match": set(),
+    "site.build": {
+        "infra.common", "search.indexes", "site.data", "site.pages",
+        "sources.hira.drug_site", "storage.class_names", "storage.criteria_source",
+    },
+    "site.data": {"contracts.criteria_constants", "search.mfds_match"},
+    "site.pages": {"contracts.criteria_constants", "infra.common", "parsing.tables", "site.data"},
+    "sources.hira.drug_site": {
+        "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "storage.criteria_source",
+    },
+    "sources.law.drug": {"infra.common"},
+    "sources.mfds.collector": {"contracts.criteria_constants", "infra.common", "storage.mfds"},
+    "storage.class_names": {"infra.common"},
+    "storage.criteria_source": {"infra.common"},
+    "storage.mfds": {"infra.common"},
+    "storage.mfds_db": {"contracts.criteria_constants", "storage.mfds", "verify.mfds"},
+    "storage.outline_export": {"infra.common", "parsing.outline", "parsing.tables"},
+    "verify.db": {"contracts.criteria_constants"},
+    "verify.law": {
+        "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.documents",
+        "parsing.shared_qa", "sources.hira.drug_site", "storage.class_names", "storage.criteria_source",
+        "verify.outline", "verify.tables",
+    },
+    "verify.mfds": {"contracts.criteria_constants", "infra.common", "storage.mfds"},
+    "verify.outline": {"parsing.outline"},
+    "verify.runner": {
+        "infra.common", "parsing.documents", "parsing.outline", "storage.criteria_source",
+        "storage.mfds", "verify.db", "verify.law", "verify.mfds",
+        "verify.outline", "verify.tables",
+    },
+    "verify.tables": {
+        "contracts.criteria_constants", "parsing.criteria_annex", "parsing.documents", "parsing.tables",
+    },
+}
+
+LAYER_IMPORTS = {
+    "contracts": set(),
+    "infra": {"contracts"},
+    "sources": {"contracts", "infra", "parsing"},
+    "parsing": {"contracts"},
+    "storage": {"contracts", "infra"},
+    "ingest": {"contracts", "infra", "parsing", "sources", "storage"},
+    "l1": {"contracts", "infra", "parsing", "sources", "storage"},
+    "verify": {"contracts", "infra", "parsing", "sources", "storage"},
+    "ontology": {"contracts", "l1", "storage"},
+    "rules": {"contracts", "l1", "storage"},
+    "search": {"contracts", "storage"},
+    "site": {"contracts", "storage"},
+}
+# Stage 2 moves these responsibilities to the owning layers.
+STAGE_1_CROSS_LAYER_IMPORTS = {
+    ("parsing.shared_qa", "infra.common"),
+    ("search.indexes", "infra.common"),
+    ("search.indexes", "parsing.tables"),
+    ("search.indexes", "site.data"),
+    ("search.local", "infra.common"),
+    ("site.build", "infra.common"),
+    ("site.build", "search.indexes"),
+    ("site.build", "sources.hira.drug_site"),
+    ("site.data", "search.mfds_match"),
+    ("site.pages", "infra.common"),
+    ("site.pages", "parsing.tables"),
+    ("sources.hira.drug_site", "storage.criteria_source"),
+    ("sources.mfds.collector", "storage.mfds"),
+    ("storage.mfds_db", "verify.mfds"),
+    ("storage.outline_export", "parsing.outline"),
+    ("storage.outline_export", "parsing.tables"),
 }
 
 
@@ -86,16 +168,17 @@ def project_spec(module):
 
 @pytest.fixture(scope="module")
 def modules():
-    names = {path.stem for path in ROOT.glob("*.py")} | ALLOWED_IMPORTS.keys()
+    paths = set((ROOT / PACKAGE).rglob("*.py")) | set(ROOT.glob("*.py"))
     modules = {}
-    for name in sorted(names):
+    for path in sorted(paths):
+        parts = path.relative_to(ROOT).with_suffix("").parts
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        name = ".".join(parts)
+        assert name not in modules, name
         spec = project_spec(name)
-        assert spec is not None, f"{name} 모듈을 찾을 수 없습니다"
-        if spec.origin is None:
-            modules[name] = ast.Module(body=[], type_ignores=[])
-        else:
-            path = Path(spec.origin)
-            modules[name] = ast.parse(path.read_bytes(), filename=str(path))
+        assert spec is not None and Path(spec.origin) == path, name
+        modules[name] = ast.parse(path.read_bytes(), filename=str(path))
     return modules
 
 
@@ -141,35 +224,79 @@ def has_main_entry(module, tree):
     return False
 
 
-def test_project_import_graph(modules):
-    assert modules.keys() == ALLOWED_IMPORTS.keys(), sorted(modules.keys() ^ ALLOWED_IMPORTS.keys())
+def implementation_name(module):
+    return module.removeprefix(f"{PACKAGE}.")
+
+
+@pytest.fixture(scope="module")
+def import_graph(modules):
     graph = {}
-    for module, tree in sorted(modules.items()):
+    for module, tree in modules.items():
         imports = set(imported_modules(module, tree))
-        assert not any(name.partition(".")[0] == "importlib" for name in imports), f"{module}에서 동적 import를 사용합니다"
+        assert not any(name.partition(".")[0] == "importlib" for name in imports), module
         assert all(not isinstance(node, ast.Name) or node.id != "__import__" for node in ast.walk(tree)), module
-        graph[module] = set(project_imports(imports)) - {module}
-        unexpected = (graph[module] - ALLOWED_IMPORTS[module]) | (graph[module] & CLI_MODULES)
-        assert not unexpected, f"{module} → {', '.join(sorted(unexpected))}"
+        graph[module] = (set(project_imports(imports)) & modules.keys()) - {module}
+
+        if "runpy" in imports:
+            calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                     and isinstance(node.func, ast.Name) and node.func.id == "run_module"]
+            assert module in RUN_MODULE_TARGETS and len(calls) == 1, module
+            target = RUN_MODULE_TARGETS[module]
+            assert len(calls[0].args) == 1 and isinstance(calls[0].args[0], ast.Constant), module
+            assert calls[0].args[0].value == target, module
+            graph[module].add(target)
+        else:
+            assert module not in RUN_MODULE_TARGETS, module
+    return graph
+
+
+def test_project_import_graph(import_graph):
+    expected = {f"{PACKAGE}.{name}": {f"{PACKAGE}.{target}" for target in targets}
+                for name, targets in ALLOWED_IMPORTS.items()}
+    expected[PACKAGE] = set()
+    expected.update({shim: {RUN_MODULE_TARGETS[shim]} for shim in ROOT_SHIMS})
+    assert import_graph.keys() == expected.keys(), sorted(import_graph.keys() ^ expected.keys())
+    for module, targets in import_graph.items():
+        dependencies = targets - {PACKAGE}
+        assert dependencies == expected[module], (module, dependencies ^ expected[module])
+        assert targets.isdisjoint(CLI_MODULES | ROOT_SHIMS), (module, targets)
     try:
-        tuple(TopologicalSorter(graph).static_order())
+        tuple(TopologicalSorter(import_graph).static_order())
     except CycleError as exc:
         pytest.fail("순환 import: " + " → ".join(exc.args[1]))
 
 
+def test_stage_1_cross_layer_imports(import_graph):
+    exceptions = set()
+    for module, targets in import_graph.items():
+        if module == PACKAGE or module in CLI_MODULES | ROOT_SHIMS:
+            continue
+        source = implementation_name(module)
+        layer = source.partition(".")[0]
+        allowed = LAYER_IMPORTS[layer] | {layer}
+        for target in targets - {PACKAGE}:
+            dependency = implementation_name(target)
+            if dependency.partition(".")[0] not in allowed:
+                exceptions.add((source, dependency))
+    assert exceptions == STAGE_1_CROSS_LAYER_IMPORTS, sorted(exceptions ^ STAGE_1_CROSS_LAYER_IMPORTS)
+
+
 def test_main_entries_are_classified(modules):
     entries = {name for name, tree in modules.items() if has_main_entry(name, tree)}
-    assert CLI_MODULES.isdisjoint(DUAL_ROLE_MODULES)
-    assert entries == CLI_MODULES | DUAL_ROLE_MODULES, sorted(entries ^ (CLI_MODULES | DUAL_ROLE_MODULES))
+    implementations = {f"{PACKAGE}.{name}" for name in IMPLEMENTATION_ENTRIES}
+    expected = CLI_MODULES | implementations | ROOT_SHIMS
+    assert entries == expected, sorted(entries ^ expected)
 
 
 def test_pure_modules_have_no_io(modules):
-    for module in sorted(PURE_MODULES):
+    pure = {f"{PACKAGE}.{name}" for name in PURE_MODULES}
+    for module in sorted(pure):
         tree = modules[module]
         imports = set(imported_modules(module, tree))
-        assert imports <= PURE_MODULES | PURE_STDLIB, (module, imports - PURE_MODULES - PURE_STDLIB)
-        project = set(project_imports(imports))
-        assert project <= PURE_MODULES, (module, project - PURE_MODULES)
+        standard = {name for name in imports if project_spec(name) is None}
+        assert standard <= PURE_STDLIB, (module, standard - PURE_STDLIB)
+        project = set(project_imports(imports)) & modules.keys()
+        assert project <= pure | {PACKAGE}, (module, project - pure - {PACKAGE})
         for node in ast.walk(tree):
             if isinstance(node, ast.Name):
                 assert node.id not in UNSAFE_NAMES, (module, node.lineno, node.id)
@@ -181,8 +308,11 @@ def test_pure_modules_have_no_io(modules):
 
 def test_build_site_import_does_not_load_other_cli_dependencies():
     subprocess.run(
-        [sys.executable, "-c", "import sys; import build_site; "
-         "assert {'fetch_mfds', 'search', 'sqlite3', 'webbrowser'}.isdisjoint(sys.modules), sys.modules.keys()"],
+        [sys.executable, "-c", "import sys; import drug_criteria.site.build; "
+         "assert {'drug_criteria.sources.mfds.collector', 'drug_criteria.search.local', "
+         "'drug_criteria.parsing.documents', 'pypdf', 'sqlite3', 'webbrowser'}.isdisjoint(sys.modules), "
+         "sys.modules.keys(); "
+         "assert all(not name.startswith('drug_criteria.cli.') for name in sys.modules)"],
         cwd=ROOT,
         check=True,
     )

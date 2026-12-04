@@ -29,12 +29,12 @@ from pathlib import Path
 from threading import Lock
 from time import perf_counter
 
-from mfds_storage import CAUTIONS_PATH, ITEMS_DIR, now_utc
-from criteria_constants import (
+from drug_criteria.storage.mfds import CAUTIONS_PATH, ITEMS_DIR, now_utc
+from drug_criteria.contracts.criteria_constants import (
     CLASS_HEADER, DOC_SPECS, EE, UD, WHITESPACE,
     DocSpec, MFDS_SCHEMA_VERSION as SCHEMA_VERSION, term_groups_from_titles,
 )
-from common import (
+from drug_criteria.infra.common import (
     DATA, DATE_YYYYMMDD, atomic_json, http_get, parse_changes_since, redact_text, today_kst,
 )
 

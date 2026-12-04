@@ -2,9 +2,9 @@ import json
 import subprocess
 from pathlib import Path
 
-import build_site
-import ingest
-import search
+from drug_criteria.site import build as build_site
+from drug_criteria.ingest import drug as ingest
+from drug_criteria.search import local as search
 
 
 def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypatch, capsys):
@@ -83,7 +83,7 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
         ["\ufeffDAPAGLIFLOZIN", "\t경구제\u00a0"], ["다파글리플로진"], ["포시가정"], ["2025-01-01"],
         ["dapagliflozin", "없는말"], ["경구제", "급여"],
     ]
-    core = Path(__file__).resolve().parents[1] / "assets" / "search-core.js"
+    core = Path(__file__).resolve().parents[1] / "drug_criteria" / "site" / "assets" / "search-core.js"
     result = subprocess.run(
         ["node", "-e", """
 const {readFileSync} = require('node:fs');

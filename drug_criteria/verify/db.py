@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from criteria_constants import FTS_TABLE_SQL
+from drug_criteria.contracts.criteria_constants import FTS_TABLE_SQL
 
 
 def validate_database(normalized: dict[str, dict], db_path: Path) -> list[str]:

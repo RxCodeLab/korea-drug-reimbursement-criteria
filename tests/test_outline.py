@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-import verify
-from outline import entry_trees, parse, render_markdown, render_text, walk_nodes
-from outline_export import export
+from drug_criteria.verify import runner as verify
+from drug_criteria.parsing.outline import entry_trees, parse, render_markdown, render_text, walk_nodes
+from drug_criteria.storage.outline_export import export
 
 NORMALIZED = Path(__file__).resolve().parents[1] / "data" / "normalized"
 
@@ -348,7 +348,7 @@ def test_nested_lookahead_stops_before_second_marker_in_next_cell():
 
 
 def test_markers_resume_in_outer_cell_after_a_structured_table(monkeypatch):
-    import outline
+    from drug_criteria.parsing import outline
 
     first = "1. 기준"
     inline = "[표] 중첩 표\n열 1"

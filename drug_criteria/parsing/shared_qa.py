@@ -6,10 +6,10 @@ import re
 from copy import deepcopy
 from pathlib import Path
 
-from common import DATA
-from outline import heading_path
-from tables import entry_views, resolve_entry_views, view_ranges, walk_tables
-from text_normalization import normalize_punctuation
+from drug_criteria.infra.common import DATA
+from drug_criteria.parsing.outline import heading_path
+from drug_criteria.parsing.tables import entry_views, resolve_entry_views, view_ranges, walk_tables
+from drug_criteria.contracts.text_normalization import normalize_punctuation
 
 
 def load_records(path: Path = DATA / "shared_qa_blocks.json") -> list[dict]:

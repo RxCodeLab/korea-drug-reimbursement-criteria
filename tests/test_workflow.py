@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-import common
+from drug_criteria.infra import common
 
 WORKFLOW = Path(__file__).parents[1] / ".github" / "workflows" / "update.yml"
 
@@ -45,7 +45,14 @@ def test_workflow_parses_as_yaml():
 def test_code_and_workflow_changes_trigger_publication():
     """*.py 변경이 다음 cron까지 배포되지 않던 문제: push 트리거가 소스도 포함해야 한다."""
     paths = _workflow()["on"]["push"]["paths"]
-    assert {".github/workflows/update.yml", "*.py", "requirements.txt", "tests/**"} <= set(paths)
+    assert {".github/workflows/update.yml", "*.py", "drug_criteria/**", "requirements.txt", "tests/**"} <= set(paths)
+
+    law = _step("build", "Fetch law notices")
+    law_commands = {line.strip() for line in law["run"].splitlines()}
+    assert {'python -m drug_criteria.cli.fetch_law --changes-since "$law_changes_since"',
+            "python -m drug_criteria.cli.fetch_law"} <= law_commands
+    assert _step("build", "Normalize and build SQLite")["run"] == "python -m drug_criteria.cli.ingest"
+    assert _step("build", "Verify candidate publication")["run"] == "python -m drug_criteria.cli.verify"
 
 
 def test_transient_upstream_failures_do_not_block_verified_pages_build():
@@ -159,7 +166,7 @@ def test_build_site_no_longer_receives_collection_status():
     """푸터는 실패·시도 정보를 담지 않으므로 COLLECTION_STATUS 경로는 사라져야 한다."""
     build = _step("build", "Build static search")
     assert {"COLLECTION_STATUS", "LAW_FETCH"}.isdisjoint(build.get("env", {}))
-    assert build["run"] == "python build_site.py"
+    assert build["run"] == "python -m drug_criteria.cli.build_site"
 
 
 def test_last_success_recorded_only_when_both_fetches_succeed_before_build():
@@ -299,7 +306,7 @@ def test_full_and_changes_since_are_mutually_exclusive_in_branch():
     assert 'if [ "$MFDS_FULL_SWEEP" = "true" ]; then' in fetch_mfds
     branch = fetch_mfds.split('if [ "$MFDS_FULL_SWEEP" = "true" ]; then', 1)[1].split("fi\n", 1)[0]
     full_branch = branch.split("elif", 1)[0]
-    invocation_lines = [line for line in full_branch.splitlines() if line.strip().startswith("python fetch_mfds.py")]
+    invocation_lines = [line for line in full_branch.splitlines() if line.strip().startswith("python -m drug_criteria.cli.fetch_mfds")]
     assert len(invocation_lines) == 1
     assert "--full" in invocation_lines[0]
     assert "--changes-since" not in invocation_lines[0]
@@ -308,7 +315,7 @@ def test_full_and_changes_since_are_mutually_exclusive_in_branch():
 def test_mfds_fetch_branches_execute_expected_argv():
     """run 블록을 뽑아 bash로 실제 실행하고, 각 트리거 조합의 최종 argv를 검증한다."""
     run_script = _step("build", "Fetch MFDS permit data")["run"]
-    script = run_script.replace("python fetch_mfds.py", "echo fetch_mfds.py")
+    script = run_script.replace("python -m drug_criteria.cli.fetch_mfds", "echo drug_criteria.cli.fetch_mfds")
 
     def run(full_sweep: str, changes_since: str = "") -> str:
         env = {
@@ -321,22 +328,22 @@ def test_mfds_fetch_branches_execute_expected_argv():
         return result.stdout.strip()
 
     weekday_cron_argv = run(full_sweep="false")
-    assert weekday_cron_argv == "fetch_mfds.py"
+    assert weekday_cron_argv == "drug_criteria.cli.fetch_mfds"
 
     saturday_cron_argv = run(full_sweep="true")
-    assert saturday_cron_argv == "fetch_mfds.py --full"
+    assert saturday_cron_argv == "drug_criteria.cli.fetch_mfds --full"
 
     dispatch_full_argv = run(full_sweep="true")
-    assert dispatch_full_argv == "fetch_mfds.py --full"
+    assert dispatch_full_argv == "drug_criteria.cli.fetch_mfds --full"
 
     dispatch_incremental_argv = run(full_sweep="false")
-    assert dispatch_incremental_argv == "fetch_mfds.py"
+    assert dispatch_incremental_argv == "drug_criteria.cli.fetch_mfds"
 
     push_argv = run(full_sweep="false")
-    assert push_argv == "fetch_mfds.py"
+    assert push_argv == "drug_criteria.cli.fetch_mfds"
 
     dispatch_with_changes_since_argv = run(full_sweep="false", changes_since="20260101")
-    assert dispatch_with_changes_since_argv == "fetch_mfds.py --changes-since 20260101"
+    assert dispatch_with_changes_since_argv == "drug_criteria.cli.fetch_mfds --changes-since 20260101"
 
 
 def test_timeout_budget_documented_for_full_sweep():
@@ -349,6 +356,7 @@ def test_mfds_snapshot_is_built_on_full_listings_and_published_to_a_fixed_releas
     workflow = _workflow()
     build = {step.get("name"): step for step in workflow["jobs"]["build"]["steps"]}
     publish = {step.get("name"): step for step in workflow["jobs"]["publish-data"]["steps"]}
+    assert build["Build MFDS SQLite"]["run"] == "python -m drug_criteria.cli.build_mfds_db --output data/mfds.db"
     condition = build["Build MFDS SQLite"]["if"]
     assert f"github.event.schedule == '{_schedule_crons(workflow)[1]}'" in condition
     assert "steps.fetch_mfds.outcome == 'success'" in condition

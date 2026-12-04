@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from common import DATA
+from drug_criteria.infra.common import DATA
 
 
 ITEMS_DIR = DATA / "mfds" / "items"

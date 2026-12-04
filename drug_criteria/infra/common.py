@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from html import unescape
 from pathlib import Path
 
-BASE = Path(__file__).resolve().parent
+BASE = Path(__file__).resolve().parents[2]
 DATA = BASE / "data"
 RAW = DATA / "raw"
 DB_PATH = DATA / "criteria.db"

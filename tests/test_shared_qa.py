@@ -4,12 +4,12 @@ from hashlib import sha256
 
 import pytest
 
-import ingest
-from criteria_annex import parse_annex_entries
-from documents import ExtractedText, PositionedTable, extract_document
-from shared_qa import attachment_records, load_records, plan_blocks
-from tables import llm_view
-from verify_tables import _verify_table_attachment
+from drug_criteria.ingest import drug as ingest
+from drug_criteria.parsing.criteria_annex import parse_annex_entries
+from drug_criteria.parsing.documents import ExtractedText, PositionedTable, extract_document
+from drug_criteria.parsing.shared_qa import attachment_records, load_records, plan_blocks
+from drug_criteria.parsing.tables import llm_view
+from drug_criteria.verify.tables import _verify_table_attachment
 
 
 HEADING = "공통 질의응답"

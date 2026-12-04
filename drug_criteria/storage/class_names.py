@@ -1,6 +1,6 @@
 import re
 
-from common import DATA
+from drug_criteria.infra.common import DATA
 
 CLASS_NAMES_PATH = DATA / "drug_class_names.json"
 

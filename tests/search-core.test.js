@@ -1,7 +1,7 @@
 // Run with `node --test tests/*.test.js`.
 const test = require('node:test');
 const assert = require('node:assert');
-const core = require('../assets/search-core.js');
+const core = require('../drug_criteria/site/assets/search-core.js');
 
 // Same shape as build_site.encode_mfds_index output: one array per field, dictionary ids for repeated values.
 const fieldOf = (row, field) => row[field];

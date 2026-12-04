@@ -8,8 +8,8 @@ from urllib.parse import quote, unquote
 
 import pytest
 
-import build_site
-import search
+from drug_criteria.site import build as build_site
+from drug_criteria.search import local as search
 
 
 @pytest.fixture(autouse=True)
@@ -172,7 +172,7 @@ def _search_db_document(digest: str = "c" * 64) -> dict:
 
 
 def ingest_search_documents(monkeypatch, database, documents):
-    import ingest
+    from drug_criteria.ingest import drug as ingest
 
     def parse_notices():
         for document in documents:
@@ -189,7 +189,7 @@ def ingest_search_documents(monkeypatch, database, documents):
 
 
 def test_query_matches_effective_date_and_notice_number(tmp_path, monkeypatch):
-    import ingest
+    from drug_criteria.ingest import drug as ingest
 
     database = tmp_path / "criteria.db"
     monkeypatch.setattr(ingest, "DB_PATH", database)
@@ -349,7 +349,7 @@ def test_search_uses_published_indexes_with_one_warning_if_database_fails(tmp_pa
 
 @pytest.mark.parametrize("database_state", ["matching", "missing", "different-body"])
 def test_report_restores_truncated_document_or_shows_web_omission_notice(tmp_path, monkeypatch, database_state):
-    import ingest
+    from drug_criteria.ingest import drug as ingest
 
     database = tmp_path / "criteria.db"
     monkeypatch.setattr(ingest, "DB_PATH", database)
@@ -796,7 +796,7 @@ def test_cli_report_orders_newest_first_with_footer():
 
 
 def test_cli_query_follows_web_substring_contract(tmp_path, monkeypatch):
-    import ingest
+    from drug_criteria.ingest import drug as ingest
 
     document = _search_db_document()
     document["entries"][0]["body"] = "다파글리플로진을 투여할 때 급여 기준 본문"
@@ -1344,7 +1344,7 @@ def test_build_removes_fingerprint_when_normalized_has_notice_missing_from_db(
 
 
 def test_failed_ingest_invalidates_pair_before_writing_a_changed_class_header(tmp_path, monkeypatch):
-    import ingest
+    from drug_criteria.ingest import drug as ingest
 
     database = build_site.DB_PATH
     monkeypatch.setattr(search, "DB_PATH", database)
@@ -1604,7 +1604,7 @@ def test_consecutive_publish_interruptions_recover_newest_live_output(tmp_path):
 import os
 import sys
 from pathlib import Path
-import build_site
+from drug_criteria.site import build as build_site
 
 public = Path(sys.argv[1])
 stop = sys.argv[2]
@@ -1649,7 +1649,7 @@ def test_new_unicode_letters_match_in_python_mfds_output(tmp_path):
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const core = require('./assets/search-core.js');
+const core = require('./drug_criteria/site/assets/search-core.js');
 const [output, ...names] = process.argv.slice(1);
 const load = async file => JSON.parse(readFileSync(join(output, file), 'utf8'));
 (async () => {
@@ -1688,7 +1688,7 @@ def test_hira_search_and_static_detail_share_ascii_host_policy():
     script = """
 const vm = require('node:vm');
 const { readFileSync } = require('node:fs');
-const ui = readFileSync('assets/search-ui/criteria.js', 'utf8');
+const ui = readFileSync('drug_criteria/site/assets/search-ui/criteria.js', 'utf8');
 const officialHiraUrl = vm.runInNewContext(
   ui.slice(ui.indexOf('function officialHiraUrl'), ui.indexOf('function revisionNode')) + 'officialHiraUrl',
   { URL, TypeError }
