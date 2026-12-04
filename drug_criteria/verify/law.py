@@ -10,7 +10,7 @@ from typing import Iterable
 from drug_criteria.storage.class_names import resolve_class_headings
 from drug_criteria.infra.common import has_credential_query, is_official_https_url, validate_notice_dates
 from drug_criteria.contracts.criteria_constants import CRITERIA_SCHEMA_VERSION, RE_ANNEX_START, RE_PUMMYEONG, norm_title
-from drug_criteria.storage.criteria_source import _fingerprint, select_renditions
+from drug_criteria.sources.law.renditions import _fingerprint, select_renditions
 from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
 from drug_criteria.parsing.shared_qa import attachment_records, plan_blocks
 from drug_criteria.storage.shared_qa import load_records

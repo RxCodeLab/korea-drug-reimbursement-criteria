@@ -497,6 +497,6 @@ def select_baselines(documents, data=DATA, as_of=None, *, required=False):
     return selected, excluded
 
 
-def ingest_site_baselines(documents, data=DATA, *, required=False):
-    rows, excluded = select_baselines(documents, data, required=required)
+def ingest_site_baselines(documents, data=DATA, *, as_of=None, required=False):
+    rows, excluded = select_baselines(documents, data, as_of, required=required)
     return baseline_documents(rows, excluded)

@@ -3,10 +3,12 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
-from drug_criteria.infra.common import DATA, atomic_json, matches_ingest_run
-from drug_criteria.storage.criteria_source import IngestedWrapsError, database_snapshot, with_ingested_wraps
+from drug_criteria.infra.common import DATA, atomic_json
+from drug_criteria.storage.fingerprints import matches_ingest_run
+from drug_criteria.storage.criteria_db import IngestedWrapsError, database_snapshot, with_ingested_wraps
 from drug_criteria.parsing.outline import entry_trees, render_markdown, walk_nodes
-from drug_criteria.parsing.tables import fact_text, llm_view, tables_with_paths
+from drug_criteria.contracts.table_text import fact_text, llm_view
+from drug_criteria.contracts.table_records import tables_with_paths
 
 
 def _entry_markdown(tree):
@@ -150,7 +152,3 @@ def main() -> None:
     except IngestedWrapsError as error:
         raise SystemExit(str(error)) from None
     print(f"고시 {documents}건, 항목 {entries}건의 JSON·Markdown을 저장했습니다")
-
-
-if __name__ == "__main__":
-    main()

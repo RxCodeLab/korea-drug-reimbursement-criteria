@@ -11,17 +11,19 @@ from pathlib import Path
 from typing import Any
 
 from drug_criteria.infra.common import (
-    DATA, DB_PATH, RAW, atomic_json, file_sha256, has_credential_query, normalized_set_sha256,
+    DATA, DB_PATH, RAW, atomic_json, file_sha256, has_credential_query,
     supported_attachment_type, validate_notice_dates,
 )
 from drug_criteria.parsing.criteria_annex import _existing_annex_text, parse_annex_entries, split_annex, split_blocks
 from drug_criteria.contracts.criteria_constants import CRITERIA_SCHEMA_VERSION as _SCHEMA_VERSION
 from drug_criteria.contracts.criteria_constants import FTS_TABLE_SQL, MAX_BODY_CHARS, RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from drug_criteria.contracts.criterion_text import criterion_text, criterion_wraps
-from drug_criteria.storage.criteria_source import (
-    NORMALIZED, SourceParagraphError, _attachment_path, _canonical, _fingerprint, select_renditions,
-    with_source_paragraphs,
-)
+from drug_criteria.storage.normalized import NORMALIZED
+from drug_criteria.ingest.publication import prepare_publication_records
+from drug_criteria.storage.fingerprints import normalized_set_sha256
+from drug_criteria.storage.publication import PUBLICATION_INPUTS, write_publication
+from drug_criteria.ingest.paragraphs import with_source_paragraphs
+from drug_criteria.sources.law.renditions import _attachment_path, _canonical, _fingerprint, select_renditions
 from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
 from drug_criteria.parsing.shared_qa import attachment_records
 from drug_criteria.storage.shared_qa import load_records
@@ -280,17 +282,16 @@ def parse_notices(workers: int = 4) -> list[dict[str, Any]]:
     return documents
 
 
-def main() -> None:
+def ingest(*, prepare_hira) -> None:
     parent_fd = os.open(DATA.parent, os.O_RDONLY)
     try:
         fcntl.flock(parent_fd, fcntl.LOCK_EX)
         run = DB_PATH.with_name("ingest-run.json")
         run.unlink(missing_ok=True)
 
-        from drug_criteria.sources.hira.drug_site import select_baselines
-
+        (DATA / PUBLICATION_INPUTS).unlink(missing_ok=True)
         documents = parse_notices()
-        select_baselines(documents, DATA)
+        hira, as_of = prepare_hira(documents, DATA)
         versions, entries = _rebuild_database(documents)
         files = (NORMALIZED / f"{document['version']['행정규칙일련번호']}.json" for document in documents)
         snapshot = {
@@ -298,13 +299,8 @@ def main() -> None:
             "normalized_sha256": normalized_set_sha256(NORMALIZED, files),
         }
         print(f"버전={versions}개 항목={entries}개 → {DB_PATH}")
+        publication = prepare_publication_records(DATA, documents, hira, as_of, snapshot["db_sha256"])
+        write_publication(DATA, snapshot["normalized_sha256"], publication)
         atomic_json(run, snapshot)
     finally:
         os.close(parent_fd)
-
-
-if __name__ == "__main__":
-    try:
-        main()
-    except (RhwpVersionError, SourceParagraphError) as exc:
-        raise SystemExit(str(exc)) from None

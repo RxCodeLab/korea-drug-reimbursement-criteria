@@ -3,7 +3,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from drug_criteria.contracts.criteria_constants import KOREAN_MARKERS
-from drug_criteria.parsing.tables import llm_view, view_ranges
+from drug_criteria.contracts.table_text import llm_view
+from drug_criteria.contracts.table_records import view_ranges
 
 
 SPECIAL_MARKERS = "□○-ㆍ·※"

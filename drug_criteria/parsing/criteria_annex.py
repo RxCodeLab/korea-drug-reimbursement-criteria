@@ -8,7 +8,8 @@ from drug_criteria.parsing.annex_boundaries import _existing_annex_text, split_a
 from drug_criteria.parsing.documents import ExtractionError, align_line_cells
 from drug_criteria.parsing.outline import heading_path
 from drug_criteria.parsing.shared_qa import copy_blocks, plan_blocks
-from drug_criteria.parsing.tables import entry_views, view_ranges
+from drug_criteria.parsing.table_placement import entry_views
+from drug_criteria.contracts.table_records import view_ranges
 
 
 _PUBLISHED_IDENTITIES = {

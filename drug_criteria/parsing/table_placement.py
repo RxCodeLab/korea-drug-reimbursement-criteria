@@ -4,6 +4,7 @@ import re
 from copy import deepcopy
 
 from drug_criteria.contracts.table_records import TableStructureError, _nested_anchor, walk_tables
+from drug_criteria.contracts.table_text import llm_view
 from drug_criteria.contracts.text_normalization import normalize_punctuation
 from drug_criteria.parsing.table_grid import _comparison_columns, _render_table_grid
 
@@ -205,3 +206,24 @@ def cells_in_prose(table: dict, compact_prose: str) -> bool:
     cells = [re.sub(r"\s+", "", normalize_punctuation(cell["text"]))
              for cell in table["cells"] if cell["text"].strip()]
     return bool(cells) and all(cell in compact_prose for cell in cells)
+
+
+def entry_views(body: str, title: str, tables: list[dict], headings, *, paths=None, resolved=None) -> tuple[str, list[dict]]:
+    tables, placed = resolved if resolved is not None else resolve_entry_views(body, tables, headings)
+    paths = paths or {}
+    pieces = []
+    offset = 0
+    length = 0
+    for start, end, table, heading in placed:
+        heading = paths.get(table["index"], heading)
+        before = body[offset:start]
+        pieces.append(before)
+        length += len(before)
+        text = llm_view(table, title, heading)
+        table["view"] = {"start": length, "end": length + len(text), "heading": heading, "inline": True,
+                         "source_start": start, "source_end": end}
+        pieces.append(text)
+        length += len(text)
+        offset = end
+    pieces.append(body[offset:])
+    return "".join(pieces), tables

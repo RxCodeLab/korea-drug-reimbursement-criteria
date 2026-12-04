@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from drug_criteria.contracts.public_paths import annex_page_path
 from drug_criteria.contracts.table_records import _dehyphenate_cell_text, view_ranges
 
 
@@ -78,3 +79,12 @@ def browser_table_views(body: str, tables, title: str):
         views.append([browser_start, units, view["caption"], view["headers"], rows])
         offset = end
     return views
+
+
+def browser_entry_fields(entry: dict, body: str) -> dict:
+    tables = entry.get("tables", ())
+    views = browser_table_views(body, tables, entry["title"])
+    return {
+        **({"table_views": views} if views else {}),
+        **({"annex_path": annex_page_path(entry)} if not entry["class_no"] and tables else {}),
+    }

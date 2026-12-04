@@ -1,8 +1,9 @@
 import re
 
-from drug_criteria.infra.common import DATA
+from drug_criteria.contracts.paths import DATA
 
 CLASS_NAMES_PATH = DATA / "drug_class_names.json"
+
 
 def resolve_class_headings(documents: list[dict], table_names: dict[str, str]) -> dict[str, str]:
     headings = {number: f"[{number}] {name}" for number, name in table_names.items()}

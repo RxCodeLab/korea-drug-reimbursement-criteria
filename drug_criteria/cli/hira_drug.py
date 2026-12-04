@@ -24,7 +24,7 @@ from drug_criteria.sources.hira.cache import (
     candidate_ledger,
     popup_path,
 )
-from drug_criteria.storage.criteria_source import load_normalized
+from drug_criteria.storage.normalized import load_normalized
 from drug_criteria.storage.hira_snapshot import digest, write_snapshot
 from drug_criteria.verify.hira_snapshot import handbook_date, validate_snapshot
 

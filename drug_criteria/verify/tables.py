@@ -10,8 +10,9 @@ from typing import Iterable
 from drug_criteria.parsing.criteria_annex import parse_annex_entries
 from drug_criteria.contracts.criteria_constants import RE_PUMMYEONG
 from drug_criteria.parsing.documents import ExtractionError, PositionedTable, RhwpVersionError, extract_document
-from drug_criteria.parsing.tables import llm_view, round_trip_error, table_grid, view_ranges
-from drug_criteria.parsing.tables import walk_tables as _walk_tables
+from drug_criteria.contracts.table_text import llm_view, round_trip_error
+from drug_criteria.contracts.table_records import table_grid, view_ranges
+from drug_criteria.contracts.table_records import walk_tables as _walk_tables
 
 
 def table_errors(document: dict) -> list[str]:

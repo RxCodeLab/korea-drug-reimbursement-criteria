@@ -6,7 +6,7 @@ from drug_criteria.verify import db as verify_db
 from drug_criteria.verify import law as verify_law
 from drug_criteria.verify import outline as verify_outline
 from drug_criteria.infra.common import DATA, DB_PATH, RAW
-from drug_criteria.storage.criteria_source import NORMALIZED
+from drug_criteria.storage.normalized import NORMALIZED
 from drug_criteria.parsing.documents import RhwpVersionError, extract_document
 from drug_criteria.storage.mfds import CAUTIONS_PATH, MFDS_PRODUCT_COLUMNS, read_mfds_cautions, read_mfds_item
 from drug_criteria.parsing.outline import entry_trees

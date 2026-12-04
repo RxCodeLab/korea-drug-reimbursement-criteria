@@ -5,7 +5,8 @@ from copy import deepcopy
 
 from drug_criteria.contracts.text_normalization import normalize_punctuation
 from drug_criteria.parsing.outline import heading_path
-from drug_criteria.parsing.tables import entry_views, resolve_entry_views, view_ranges, walk_tables
+from drug_criteria.parsing.table_placement import entry_views, resolve_entry_views
+from drug_criteria.contracts.table_records import view_ranges, walk_tables
 
 
 def attachment_records(records, notice, attachment):

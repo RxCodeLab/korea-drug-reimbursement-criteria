@@ -10,7 +10,8 @@ import urllib.parse
 import webbrowser
 from contextlib import closing
 
-from drug_criteria.infra.common import BASE, DATA, DB_PATH, file_sha256, matches_ingest_run
+from drug_criteria.contracts.paths import BASE, DATA, DB_PATH
+from drug_criteria.storage.fingerprints import file_sha256, matches_ingest_run
 from drug_criteria.contracts.criteria_constants import ACTION_LABELS, MAX_BODY_CHARS, ROLE_ORDER
 
 _SEARCH_WHITESPACE = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")

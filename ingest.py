@@ -1,5 +1,5 @@
-from runpy import run_module
+from drug_criteria.cli.ingest import main
 
 
 if __name__ == "__main__":
-    run_module("drug_criteria.ingest.drug", run_name="__main__")
+    main()
