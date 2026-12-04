@@ -1,3 +1,5 @@
+const productSuffixes=__PRODUCT_SUFFIXES__;
+const PRODUCT_NOTES={short:'식약처 허가 품목은 검색어를 두 글자 이상 입력하세요.',loading:'식약처 허가 품목 검색 자료를 불러오는 중…'};
 function loadOnOpen(details,body,label,load,draw){
   const status=el('div',undefined,'meta item-status');status.setAttribute('aria-live','polite');
   body.append(status);
@@ -117,4 +119,42 @@ function mfdsNode(index,matches){
     frag.append(mfdsGroupNode(index,bucket));
   },left=>`남은 품목 묶음 ${left}개 더 보기`);
   return section;
+}
+function showProducts(current,terms){
+  if(view!==current)return;
+  current.products={state:'loading'};
+  renderStatus();
+  productsFor(terms).then(result=>{
+    if(view!==current)return;
+    current.products={state:'ready',...result};
+    placeSection('sec-mfds',result.matches.length?mfdsNode(result.index,result.matches):null,'sec-docs');
+  },error=>{
+    if(view!==current)return;
+    current.products={state:error instanceof StaleBuild?'stale':'failed'};
+    placeSection('sec-mfds',null);console.error(error);
+  });
+}
+const mfdsBuild=__MFDS_BUILD__;
+class StaleBuild extends Error{}
+const checkBuild=file=>{if(file.build!==mfdsBuild)throw new StaleBuild(`product data build ${file.build}`);return file};
+const MFDS_FILE_CACHE=200,PRODUCT_QUERY_CACHE=8;
+const remember=(cache,key,value,limit)=>{cache.set(key,value);if(cache.size>limit)cache.delete(cache.keys().next().value);value.catch(()=>{if(cache.get(key)===value)cache.delete(key)})};
+function loadMfds(path){
+  if(!mfdsFiles.has(path))remember(mfdsFiles,path,getJson(`mfds/${path}?v=${mfdsBuild}`).then(checkBuild),MFDS_FILE_CACHE);
+  return mfdsFiles.get(path);
+}
+function fullIndex(){
+  if(!data.mfds.promise){
+    data.mfds.state='loading';
+    data.mfds.promise=getJson(`mfds/search-index.json?v=${mfdsBuild}`).then(checkBuild).then(raw=>{
+      data.mfds={full:buildMfdsIndex(raw),promise:data.mfds.promise,state:'ready'};ensureDocuments();return data.mfds.full;
+    }).catch(error=>{data.mfds={full:null,promise:null,state:'failed'};ensureDocuments();throw error});
+  }
+  return data.mfds.promise;
+}
+function productsFor(terms){
+  if(data.mfds.full)return Promise.resolve({index:data.mfds.full,matches:matchMfds(data.mfds.full,terms)});
+  const key=terms.join(' ');
+  if(!productQueries.has(key))remember(productQueries,key,productResults(terms,loadMfds,fullIndex),PRODUCT_QUERY_CACHE);
+  return productQueries.get(key);
 }

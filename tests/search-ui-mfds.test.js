@@ -1,0 +1,105 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { page, settled, criterion } = require('./search-ui-helpers.js');
+
+test('an evicted rejection leaves a newer promise for the same key cached', async () => {
+  const { run } = page();
+  run(`const cache=new Map();let rejectOld;
+    const old=new Promise((resolve,reject)=>{rejectOld=reject});
+    const fresh=Promise.resolve('new');
+    remember(cache,'x',old,1);remember(cache,'y',Promise.resolve(),1);
+    remember(cache,'x',fresh,1);rejectOld(new Error('old'))`);
+  await settled();
+  assert.equal(run("cache.get('x')===fresh"), true);
+});
+
+test('a stale product detail is fetched again with cache reload', async () => {
+  const { run, calls } = page('', (url, options) => url.startsWith('mfds/items/')
+    ? { detail_version: options?.cache === 'reload' ? 'expected' : 'old' } : []);
+  const result = await run("loadItem({item_seq:42,detail_version:'expected'})");
+  assert.equal(result.detail_version, 'expected');
+  const items = calls.filter(call => call.url.startsWith('mfds/items/'));
+  assert.deepEqual(items.map(call => [call.url, call.options?.cache]), [
+    ['mfds/items/42.json?v=expected', undefined],
+    ['mfds/items/42.json?v=expected', 'reload'],
+  ]);
+});
+
+test('a persistently stale detail is rejected after one fresh request', async () => {
+  const { run, calls } = page('', url => url.startsWith('mfds/items/') ? { detail_version: 'old' } : []);
+  await assert.rejects(run("loadItem({item_seq:42,detail_version:'expected'})"), /품목 상세 자료가 갱신/);
+  assert.equal(calls.filter(call => call.url.startsWith('mfds/items/')).length, 2);
+});
+
+test('late gram fallback keeps the document request already in flight', async () => {
+  let finishGram;
+  const grams = new Promise(resolve => { finishGram = resolve; });
+  const fields = ['entp_name', 'main_item_ingr', 'main_item_ingr_eng', 'permit_date', 'withdrawn'];
+  const dicts = Object.fromEntries(fields.map(field => [field, []]));
+  const { run, calls } = page('?q=al', url => {
+    if (url.startsWith('mfds/grams/')) return grams;
+    if (url === 'documents-index.json') return new Promise(() => {});
+    if (url.startsWith('mfds/search-index')) return {
+      build: 'current', dicts, ...dicts, item_seq: [], item_name: [],
+      content_group: [], detail_version: [], revision_count: [],
+    };
+    return [criterion];
+  });
+  await settled();
+  assert.equal(run('view.criteria.length'), 1);
+  finishGram({ build: 'current', grams: { al: Array.from({ length: 81 }, (_, index) => index) } });
+  await settled();
+  assert.equal(run('view.products.state'), 'ready');
+  const documents = calls.filter(call => call.url === 'documents-index.json');
+  assert.equal(documents.length, 1);
+  assert.ok(!documents[0].options?.signal?.aborted);
+});
+
+test('a failed reload after a stale detail displays refresh guidance', async () => {
+  const { run, calls, nodes, element } = page('', (url, options) => {
+    if (!url.startsWith('mfds/items/')) return [];
+    if (options?.cache === 'reload') throw new Error('offline');
+    return { detail_version: 'old' };
+  });
+  nodes.set('#item', element('details'));
+  run(`const item=document.getElementById('item');
+    loadOnOpen(item,item,'효능·효과',()=>loadItem({item_seq:42,detail_version:'expected'}),()=>{throw new Error('stale detail rendered')});
+    item.open=true;item.fire('toggle');`);
+  await settled();
+  assert.match(nodes.get('#item').children[0].children[0].textContent, /사이트가 갱신되었습니다.*새로고침/);
+  assert.equal(calls.filter(call => call.url.startsWith('mfds/items/')).length, 2);
+});
+
+test('current product text has a single inner text panel and keeps the latest badge', () => {
+  const { run } = page();
+  const current = run("currentNode({official_revision_date:'2026-01-01',ee_text:'식사요법'})");
+  assert.equal(current.className, 'current');
+  const heading = current.children[0];
+  assert.match(heading.textContent, /허가사항 변경일 2026-01-01/);
+  const dateEnd = heading.children[1];
+  assert.equal(dateEnd.className, 'revision-date-end');
+  assert.equal(dateEnd.children[0], '2026-01-01');
+  assert.equal(dateEnd.children[1].dataset.kind, 'latest');
+  assert.equal(current.children[1].className, 'ee');
+  assert.equal(current.children[1].textContent, '식사요법');
+  const observed = run("currentNode({first_observed_at:'2026-01-01',last_observed_at:'2026-02-01',ee_text:'식사요법'})");
+  const observedHeading = observed.firstElementChild;
+  assert.match(observedHeading.textContent, /2026-01-01 ~ 2026-02-01 확인/);
+  assert.deepEqual(observedHeading.children[1].children.map(child => child.textContent ?? child), ['확인', '최신']);
+});
+
+test('product metadata keeps the official link with its representative product', () => {
+  const { run } = page();
+  const product = run(`mfdsGroupNode(buildMfdsIndex({
+    item_seq:[1],item_name:['한글정'],entp_name:[0],main_item_ingr:[0],main_item_ingr_eng:[0],
+    permit_date:[0],revision_count:[1],content_group:[0],withdrawn:[0],detail_version:['1'],
+    dicts:{entp_name:['제조사'],main_item_ingr:['한글'],main_item_ingr_eng:['Test'],permit_date:['20200101'],withdrawn:['']}
+  }),[[0,0]])`);
+  const content = product.children.find(node => node.className === 'product-content') || product;
+  const meta = content.children.find(node => node.className === 'meta group-meta');
+  const source = meta.children.at(-1);
+  assert.equal(source.className, 'group-source');
+  assert.equal(source.children.length, 1);
+  assert.equal(source.firstElementChild.textContent, '식약처 원문');
+  assert.match(source.firstElementChild.href, /^https:\/\/nedrug\.mfds\.go\.kr\//);
+});

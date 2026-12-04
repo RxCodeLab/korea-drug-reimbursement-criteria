@@ -1,3 +1,7 @@
+function updateScrollMargin(){
+  const height=bar.getBoundingClientRect().height||barInput.getBoundingClientRect().height;
+  document.body.style.setProperty('--search-scroll-margin',`${height+12}px`);
+}
 function jump(label,id){
   const a=el('a',label);a.href=`#${id}`;
   a.addEventListener('click',event=>{
@@ -25,8 +29,6 @@ function updateRows(container,rows,entries){
     rows.set(key,node);
   });
 }
-const countRows=new Map(),statusRows=new Map(),recoveryRows=new Map(),sectionRecoveryRows=new Map();
-if(status.firstElementChild)statusRows.set('criteria-loading',status.firstElementChild);
 function setStatus(links=[],empty=false){
   updateRows(counts,countRows,links);
   const failures=sourceFailures();
@@ -47,8 +49,6 @@ function setStatus(links=[],empty=false){
     return panel;
   }]));
 }
-const data={criteria:{rows:null,latest:new Map(),revisionsOf:new Map(),state:'loading'},mfds:{full:null,promise:null,state:'idle'},documents:{rows:null,state:'idle'}};
-const PRODUCT_NOTES={short:'식약처 허가 품목은 검색어를 두 글자 이상 입력하세요.',loading:'식약처 허가 품목 검색 자료를 불러오는 중…'};
 function retryButton(label,retry){
   const button=el('button',`${label} 다시 불러오기`,'retry');button.type='button';
   button.addEventListener('click',retry);
@@ -69,10 +69,6 @@ function failurePanel(title,failures){
     panel.append(row);
   }
   return panel;
-}
-function retryDocuments(){
-  data.documents.state='idle';
-  ensureDocuments();
 }
 function sourceFailures(){
   const failures=[];
@@ -112,6 +108,5 @@ function stateNotes(empty,localFailures){
   }]);
   return notes;
 }
-const queryTerms=()=>searchTerms(committedQuery);
-const matching=(records,terms)=>(records||[]).filter(record=>terms.some(term=>record.searchFields.some(field=>field.includes(term))));
-let view=null;
+const syncUrl=()=>{history.replaceState(null,'',queryTerms().length?`?q=${encodeURIComponent(committedQuery.trim())}`:location.pathname)};
+let renderTimer=null;const scheduleRender=()=>{clearTimeout(renderTimer);renderTimer=setTimeout(render,150)};

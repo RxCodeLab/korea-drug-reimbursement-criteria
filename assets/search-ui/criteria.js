@@ -42,23 +42,6 @@ function revisionNode(record,latest,primary=false,recent=null){
   },'rev'));
   return revision;
 }
-function paged(section,count,limit,drawOne,moreLabel,list=section){
-  const more=el('button',undefined,'more');more.type='button';
-  let drawn=0;
-  const draw=(moveFocus=false)=>{
-    const end=Math.min(drawn+limit,count),frag=document.createDocumentFragment();
-    for(;drawn<end;drawn++)drawOne(drawn,frag);
-    const first=frag.firstElementChild;
-    list.insertBefore(frag,list===section?more:null);
-    if(moveFocus&&first){first.tabIndex=-1;first.focus()}
-    const left=count-drawn;
-    more.hidden=!left;
-    if(left)more.textContent=moreLabel(left.toLocaleString());
-  };
-  more.addEventListener('click',()=>draw(true));
-  section.append(more);
-  draw();
-}
 function criterionNode(items){
   const article=el('article',undefined,'criterion'),newest=items[0],latest=data.criteria.latest.get(newest.key);
   article.append(el('h3',newest.title));
@@ -83,4 +66,54 @@ function criteriaNode(groups){
   section.append(el('h2',`급여기준 ${groups.length.toLocaleString()}개`));
   paged(section,groups.length,CRITERIA_LIMIT,(i,frag)=>frag.append(criterionNode(groups[i])),left=>`남은 급여기준 ${left}개 더 보기`);
   return section;
+}
+function render(){
+  const terms=queryTerms();
+  if(view&&view.query===terms.join(' ')){
+    if(view.products.state==='failed')showProducts(view,productTerms(terms));
+    return;
+  }
+  root.replaceChildren();intro.hidden=terms.length>0;view=null;
+  const layout=terms.length?'has-results':'';
+  if(document.body.className!==layout){
+    if(terms.length)sectionRecovery.parentElement.after(searchGuidance);
+    else intro.before(searchGuidance);
+    document.body.className=layout;
+  }
+  document.title=terms.length?`${committedQuery.trim()} - ${pageTitle}`:pageTitle;
+  if(!terms.length){
+    setStatus();
+    return;
+  }
+  const products=productTerms(terms);
+  const productState=products.length?'loading':terms.some(term=>Array.from(term).length<2)?'short':'none';
+  view={query:terms.join(' '),criteria:groupCriteria(matching(data.criteria.rows,terms),terms),
+        products:{state:productState},documents:matching(data.documents.rows,terms)};
+  if(view.criteria.length)root.append(criteriaNode(view.criteria));
+  view.documentsSection=documentsNode(view.documents);
+  if(view.documentsSection)root.append(view.documentsSection);
+  if(products.length)showProducts(view,products);
+  else renderStatus();
+  ensureDocuments();
+}
+function updateCriteria(){
+  const terms=queryTerms();
+  if(!view||view.query!==terms.join(' ')){render();return}
+  view.criteria=groupCriteria(matching(data.criteria.rows,terms),terms);
+  document.getElementById('sec-criteria')?.remove();
+  if(view.criteria.length)root.prepend(criteriaNode(view.criteria));
+  renderStatus();
+}
+function loadCriteria(){
+  data.criteria.state='loading';
+  if(view)renderStatus();else setStatus();
+  return getJson('search-index.json').then(raw=>{
+    const rows=raw.map(searchableCriterion),latest=new Map(),revisionsOf=new Map();
+    for(const record of rows){
+      const current=latest.get(record.key);if(!current||byNewest(record,current)<0)latest.set(record.key,record);
+      revisionsOf.set(record.key,(revisionsOf.get(record.key)||0)+1);
+    }
+    data.criteria={rows,latest,revisionsOf,revisions:rows.length,state:'ready'};
+    catalogStats.textContent=`개정 이력 ${rows.length.toLocaleString()}건 수록`;
+  }).catch(error=>{data.criteria.state='failed';console.error(error)}).then(updateCriteria);
 }
