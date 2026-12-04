@@ -97,16 +97,20 @@ def test_table_stops_at_structural_boundaries_and_separators_stay_text():
     assert render_text(tree) == body
 
 
-def test_export_keeps_provenance_and_unique_ids_across_attachments(tmp_path):
+def test_export_keeps_provenance_and_unique_ids_across_attachments(tmp_path, ingest_normalized):
     sequence = "2100000279912"
     document = _document(sequence)
     entry = next(entry for entry in document["entries"] if entry["title"] == "당뇨병용제")
-    document["entries"] = [entry, {**entry, "attachment_ordinal": entry["attachment_ordinal"] + 1}]
+    attachment = next(item for item in document["attachments"] if item["ordinal"] == entry["attachment_ordinal"])
+    duplicate_ordinal = max(item["ordinal"] for item in document["attachments"]) + 1
+    document["attachments"].append({**attachment, "ordinal": duplicate_ordinal})
+    document["entries"] = [entry, {**entry, "attachment_ordinal": duplicate_ordinal}]
     source = tmp_path / "normalized"
     source.mkdir()
     (source / f"{sequence}.json").write_text(json.dumps(document), encoding="utf-8")
     destination = tmp_path / "outline"
 
+    ingest_normalized(source, [document])
     assert export(source, destination) == (1, 2)
     exported = json.loads((destination / f"{sequence}.json").read_text(encoding="utf-8"))
     assert exported["sequence"] == sequence

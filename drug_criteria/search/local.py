@@ -11,7 +11,7 @@ import webbrowser
 from contextlib import closing
 
 from drug_criteria.infra.common import BASE, DATA, DB_PATH, file_sha256, matches_ingest_run
-from drug_criteria.contracts.criteria_constants import ACTION_LABELS, ROLE_ORDER
+from drug_criteria.contracts.criteria_constants import ACTION_LABELS, MAX_BODY_CHARS, ROLE_ORDER
 
 _SEARCH_WHITESPACE = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
 
@@ -212,11 +212,19 @@ def query(terms: list[str], records: list[dict] | None = None) -> list[dict]:
     return [record for record in records if matches(record, phrase)]
 
 
+def database_body(row: sqlite3.Row) -> str:
+    body = row["search_body"] if "search_body" in row.keys() else None
+    return row["body"] if body is None else body
+
+
 def record_from_row(row: sqlite3.Row) -> dict:
+    body = database_body(row)
+    truncated = bool(row["class_no"]) and len(body) > MAX_BODY_CHARS
     return {
         "key": row["block_identity"],
         "title": row["title"],
-        "body": row["body"],
+        "body": body[:MAX_BODY_CHARS] if truncated else body,
+        **({"truncated": True} if truncated else {}),
         "action": row["action"],
         "class_no": row["class_no"],
         "class_header": row["class_header"],
@@ -243,11 +251,12 @@ def restore_truncated_bodies(records: list[dict]) -> list[dict]:
     restored = records.copy()
     try:
         with closing(sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True)) as con:
+            con.row_factory = sqlite3.Row
             for index, record in enumerate(records):
                 if not record.get("truncated"):
                     continue
                 rows = con.execute("""
-                    SELECT e.body
+                    SELECT e.*
                     FROM entries e JOIN versions v USING (ver_id) JOIN attachments a USING (attachment_id)
                     WHERE v.일련번호 = :sequence AND e.title = :title AND (
                         (e.class_no = '' AND a.role = :role AND a.ordinal = :ordinal) OR
@@ -257,7 +266,7 @@ def restore_truncated_bodies(records: list[dict]) -> list[dict]:
                 """, {field: record.get(field) for field in
                       ("sequence", "title", "role", "ordinal", "key", "action", "source_name")})
                 prefix = record["body"]
-                bodies = {body for body, in rows if len(body) > len(prefix) and body.startswith(prefix)}
+                bodies = {body for row in rows if len(body := database_body(row)) > len(prefix) and body.startswith(prefix)}
                 if len(bodies) == 1:
                     restored[index] = {**record, "body": bodies.pop(), "truncated": False}
     except sqlite3.DatabaseError:

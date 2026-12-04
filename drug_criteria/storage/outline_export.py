@@ -3,8 +3,9 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
-from drug_criteria.infra.common import DATA, atomic_json
-from drug_criteria.parsing.outline import entry_trees, render_markdown
+from drug_criteria.infra.common import DATA, atomic_json, matches_ingest_run
+from drug_criteria.storage.criteria_source import IngestedWrapsError, database_snapshot, with_ingested_wraps
+from drug_criteria.parsing.outline import entry_trees, render_markdown, walk_nodes
 from drug_criteria.parsing.tables import fact_text, llm_view, tables_with_paths
 
 
@@ -14,6 +15,21 @@ def _entry_markdown(tree):
         for key, value in tree["front_matter"].items()
     )
     return f"---\n{metadata}\n---\n\n{render_markdown(tree)}"
+
+
+def _reflow_outline(tree, wraps):
+    if not wraps:
+        return
+    nodes = {node["source_lines"][0] - 1: node for node in walk_nodes(tree)}
+    previous = -2
+    for index, separator in wraps.items():
+        if previous != index - 1:
+            first = nodes[index - 1]
+        continuation = nodes[index]
+        text, = first.get("llm_lines", [first["text"]])
+        first["llm_lines"] = [text.rstrip() + separator + continuation["text"].lstrip()]
+        continuation["llm_lines"] = []
+        previous = index
 
 
 def _form_cell_fact(cell):
@@ -87,19 +103,33 @@ def _table_fact_markdown(records):
 
 
 def export(normalized_dir: Path, output_dir: Path) -> tuple[int, int]:
-    document_count = entry_count = 0
+    database = normalized_dir.parent / "criteria.db"
+    snapshot = database_snapshot(database)
+    if snapshot is None or not matches_ingest_run(database, normalized_dir, snapshot):
+        raise IngestedWrapsError()
+    documents = []
     for path in sorted(normalized_dir.glob("*.json")):
         document = json.loads(path.read_text(encoding="utf-8"))
-        sequence = document["version"]["행정규칙일련번호"]
-        if sequence != path.stem:
+        if document["version"]["행정규칙일련번호"] != path.stem:
             raise ValueError(f"파일명과 행정규칙일련번호가 다릅니다: {path}")
-        trees = [tree for _, tree in entry_trees(document)]
+        documents.append(document)
+    documents = with_ingested_wraps(documents, database)
+    if snapshot != database_snapshot(database) or not matches_ingest_run(database, normalized_dir, snapshot):
+        raise IngestedWrapsError()
+
+    entry_count = 0
+    for document in documents:
+        sequence = document["version"]["행정규칙일련번호"]
+        trees = []
+        for entry, tree in entry_trees(document):
+            _reflow_outline(tree, entry["criterion_wraps"])
+            trees.append(tree)
         markdown = "\n".join(_entry_markdown(tree) for tree in trees)
         table_facts = list(_table_fact_records(document, sequence))
         if table_facts:
             markdown += _table_fact_markdown(table_facts)
-        atomic_json(output_dir / path.name, {"schema_version": 1, "sequence": sequence, "entries": trees,
-                                            "table_facts": table_facts})
+        atomic_json(output_dir / f"{sequence}.json", {"schema_version": 1, "sequence": sequence, "entries": trees,
+                                                    "table_facts": table_facts})
         output = NamedTemporaryFile(
             "w", encoding="utf-8", dir=output_dir, prefix=".md-", suffix=".tmp", delete=False,
         )
@@ -110,13 +140,15 @@ def export(normalized_dir: Path, output_dir: Path) -> tuple[int, int]:
             temporary.replace(output_dir / f"{sequence}.md")
         finally:
             temporary.unlink(missing_ok=True)
-        document_count += 1
         entry_count += len(trees)
-    return document_count, entry_count
+    return len(documents), entry_count
 
 
 def main() -> None:
-    documents, entries = export(DATA / "normalized", DATA / "outline")
+    try:
+        documents, entries = export(DATA / "normalized", DATA / "outline")
+    except IngestedWrapsError as error:
+        raise SystemExit(str(error)) from None
     print(f"고시 {documents}건, 항목 {entries}건의 JSON·Markdown을 저장했습니다")
 
 

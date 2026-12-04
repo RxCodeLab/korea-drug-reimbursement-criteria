@@ -2,10 +2,10 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
+from drug_criteria.contracts.criteria_constants import KOREAN_MARKERS
 from drug_criteria.parsing.tables import llm_view, view_ranges
 
 
-KOREAN_MARKERS = "가나다라마바사아자차카타파하"
 SPECIAL_MARKERS = "□○-ㆍ·※"
 FORM_FIELD_RANK = 8
 _REFERENCE_PAGES = re.compile(r"\b(?:19|20)\d{2};\s*\d+(?:\(\d+\))?:\s*\d+\s*[-–]\s*\d*$")

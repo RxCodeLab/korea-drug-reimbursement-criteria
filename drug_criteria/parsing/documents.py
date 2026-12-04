@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from io import BytesIO
 from itertools import count, groupby
 from functools import lru_cache
 from pathlib import Path
@@ -374,8 +375,8 @@ def _rendered_line_cells(pages, tables, cells, source, target, positions, number
     return positions
 
 
-def _section_roots(path):
-    with ZipFile(path) as archive:
+def _section_roots(source):
+    with ZipFile(source) as archive:
         sections = sorted(
             (int(match[1]), name) for name in archive.namelist()
             if (match := re.fullmatch(r"Contents/section(\d+)\.xml", name))
@@ -451,9 +452,9 @@ def _source_cell_text(path, tables, cells, numbered_paragraphs):
                     yield from shape_text(child, next(blocks))
 
 
-def _paragraph_events(path: Path) -> list[tuple[tuple[int, int, int] | None, str]]:
+def _paragraph_events(source: Path | BytesIO) -> list[tuple[tuple[int, int, int] | None, str]]:
     events = []
-    for section, root in _section_roots(path):
+    for section, root in _section_roots(source):
         for paragraph, element in enumerate(root.findall("./{*}p")):
             parts = []
             tables = []
@@ -470,18 +471,29 @@ def _paragraph_events(path: Path) -> list[tuple[tuple[int, int, int] | None, str
     return events
 
 
-def _document_events(path: Path, read=_paragraph_events):
+def _document_events(path: Path, read=_paragraph_events, *, content: bytes | None = None):
     if path.suffix.lower() == ".hwpx":
-        return read(path)
+        return read(path if content is None else BytesIO(content))
     with tempfile.TemporaryDirectory() as directory:
         converted = Path(directory) / "source.hwpx"
+        source = path
+        if content is not None:
+            source = Path(directory) / "source.hwp"
+            source.write_bytes(content)
         executable = _rhwp_executable()
         try:
-            subprocess.run([executable, "export-hwpx", str(path), str(converted)],
+            subprocess.run([executable, "export-hwpx", str(source), str(converted)],
                            check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
         except (OSError, subprocess.SubprocessError) as exc:
             raise ExtractionError(f"HWP 본문 문단 변환 실패: {path.name}") from exc
         return read(converted)
+
+
+def source_paragraph_text(path: Path, content: bytes) -> str:
+    try:
+        return "\n".join(text for position, text in _document_events(path, content=content) if position is None)
+    except (BadZipFile, ET.ParseError, OSError) as exc:
+        raise ExtractionError(f"본문 문단 추출 실패: {path.name}") from exc
 
 
 def _table_position(table: dict) -> tuple[int, int, int]:

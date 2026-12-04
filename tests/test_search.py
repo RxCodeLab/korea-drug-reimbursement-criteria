@@ -348,7 +348,7 @@ def test_search_uses_published_indexes_with_one_warning_if_database_fails(tmp_pa
 
 
 @pytest.mark.parametrize("database_state", ["matching", "missing", "different-body"])
-def test_report_restores_truncated_document_or_shows_web_omission_notice(tmp_path, monkeypatch, database_state):
+def test_report_restores_legacy_truncated_document_or_shows_web_omission_notice(tmp_path, monkeypatch, database_state):
     from drug_criteria.ingest import drug as ingest
 
     database = tmp_path / "criteria.db"
@@ -362,6 +362,13 @@ def test_report_restores_truncated_document_or_shows_web_omission_notice(tmp_pat
     document["attachments"][0]["role"] = "comparison"
     if database_state == "matching":
         ingest_search_documents(monkeypatch, database, [document])
+    build_index = build_site.build_index
+
+    def legacy_index(*args, **kwargs):
+        rows = build_index(*args, **kwargs)
+        return [{**row, "body": row["body"][:50_000], "truncated": True} for row in rows]
+
+    monkeypatch.setattr(build_site, "build_index", legacy_index)
     publish_search_indexes(monkeypatch, [document])
     if database_state == "different-body":
         entry["body"] = "나" + body

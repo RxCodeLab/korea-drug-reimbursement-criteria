@@ -6,8 +6,7 @@ import re
 
 from drug_criteria.search import mfds_match
 from drug_criteria.contracts.criteria_constants import CLASS_HEADER, term_groups_from_titles
-
-
+from drug_criteria.contracts.criterion_text import criterion_text
 
 
 def annex_page_path(entry: dict) -> str:
@@ -162,9 +161,11 @@ def criteria_groups(documents: list[dict]) -> list[list[dict]]:
     groups: dict[str, list[dict]] = {}
     for document in documents:
         version = document["version"]
+        attachments = {item["ordinal"]: item for item in document.get("attachments", ())}
         for entry in document["entries"]:
             if not entry["class_no"]:
                 continue
+            entry = criterion_text(entry, attachments.get(entry.get("attachment_ordinal"), {}))
             groups.setdefault(entry["block_identity"], []).append({
                 "identity": entry["block_identity"],
                 "title": entry["title"],
@@ -173,6 +174,7 @@ def criteria_groups(documents: list[dict]) -> list[list[dict]]:
                 "class_header": entry["class_header"],
                 "action": entry["action"],
                 "body": entry["body"],
+                **({"source_body": entry["source_body"]} if "source_body" in entry else {}),
                 **({"tables": entry["tables"]} if entry.get("tables") else {}),
                 "effective_date": version["시행일자"],
                 "notice_date": str(version.get("발령일자") or ""),

@@ -23,10 +23,10 @@ IMPLEMENTATION_ENTRIES = {
     "ingest.drug", "search.local", "site.build", "sources.law.drug", "storage.outline_export",
 }
 PURE_MODULES = {
-    "contracts.criteria_constants", "contracts.text_normalization", "parsing.outline",
+    "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization", "parsing.outline",
     "contracts.table_records", "parsing.annex_titles", "parsing.hira_drug", "parsing.mfds_text",
     "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement", "parsing.tables",
-    "search.mfds_match", "site.data", "site.presentation.tables", "storage.table_text",
+    "search.mfds_match", "site.data", "site.presentation.criterion", "site.presentation.tables", "storage.table_text",
 }
 # These entry points execute existing guarded blocks in place for the remaining CLI adapters.
 RUN_MODULE_TARGETS = {
@@ -63,6 +63,7 @@ ALLOWED_IMPORTS = {
     "cli.search": {"search.local"},
     "cli.verify": {"verify.runner"},
     "contracts.criteria_constants": set(),
+    "contracts.criterion_text": {"contracts.criteria_constants", "contracts.table_records", "contracts.text_normalization"},
     "contracts.mfds_paths": {"contracts.paths"},
     "contracts.paths": set(),
     "contracts.table_records": set(),
@@ -70,7 +71,7 @@ ALLOWED_IMPORTS = {
     "infra.clock": set(),
     "infra.common": {"contracts.paths"},
     "ingest.drug": {
-        "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.criteria_annex",
+        "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization", "infra.common", "parsing.criteria_annex",
         "parsing.documents", "parsing.shared_qa", "sources.hira.drug_site", "storage.criteria_source",
         "storage.shared_qa",
     },
@@ -87,7 +88,7 @@ ALLOWED_IMPORTS = {
     "parsing.documents": {"contracts.text_normalization", "parsing.tables"},
     "parsing.hira_drug": {"contracts.text_normalization"},
     "parsing.mfds_text": {"contracts.criteria_constants"},
-    "parsing.outline": {"parsing.tables"},
+    "parsing.outline": {"contracts.criteria_constants", "parsing.tables"},
     "parsing.shared_qa": {"contracts.text_normalization", "parsing.outline", "parsing.tables"},
     "parsing.table_grid": {"contracts.table_records"},
     "parsing.table_ownership": {
@@ -98,15 +99,16 @@ ALLOWED_IMPORTS = {
         "contracts.table_records", "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement",
         "site.presentation.tables", "storage.table_text",
     },
-    "search.indexes": {"infra.common", "parsing.tables", "site.data"},
+    "search.indexes": {"contracts.criteria_constants", "contracts.criterion_text", "infra.common", "parsing.tables", "site.data"},
     "search.local": {"contracts.criteria_constants", "infra.common"},
     "search.mfds_match": set(),
     "site.build": {
         "infra.common", "search.indexes", "site.data", "site.pages", "sources.hira.drug_site",
         "storage.class_names", "storage.criteria_source",
     },
-    "site.data": {"contracts.criteria_constants", "search.mfds_match"},
-    "site.pages": {"contracts.criteria_constants", "infra.common", "parsing.tables", "site.data"},
+    "site.data": {"contracts.criteria_constants", "contracts.criterion_text", "search.mfds_match"},
+    "site.pages": {"contracts.criteria_constants", "infra.common", "parsing.tables", "site.data", "site.presentation.criterion"},
+    "site.presentation.criterion": {"contracts.criterion_text"},
     "site.presentation.tables": {"contracts.table_records"},
     "sources.hira.cache": {"contracts.criteria_constants", "contracts.text_normalization", "parsing.hira_drug"},
     "sources.hira.drug_site": {"verify.hira_snapshot"},
@@ -125,12 +127,12 @@ ALLOWED_IMPORTS = {
         "sources.mfds.history_html",
     },
     "storage.class_names": {"infra.common"},
-    "storage.criteria_source": {"infra.common"},
+    "storage.criteria_source": {"contracts.criterion_text", "infra.common", "parsing.documents"},
     "storage.hira_snapshot": {"infra.common"},
     "storage.mfds": {"contracts.criteria_constants", "contracts.mfds_paths", "infra.clock", "infra.common"},
     "storage.mfds_db": {"contracts.criteria_constants", "storage.mfds"},
     "storage.mfds_state": {"infra.common"},
-    "storage.outline_export": {"infra.common", "parsing.outline", "parsing.tables"},
+    "storage.outline_export": {"infra.common", "parsing.outline", "parsing.tables", "storage.criteria_source"},
     "storage.shared_qa": {"infra.common"},
     "storage.table_text": {"contracts.table_records"},
     "verify.db": {"contracts.criteria_constants"},
@@ -179,6 +181,7 @@ DEFERRED_CROSS_LAYER_IMPORTS = {
     ("site.data", "search.mfds_match"),
     ("site.pages", "infra.common"),
     ("site.pages", "parsing.tables"),
+    ("storage.criteria_source", "parsing.documents"),
     ("storage.outline_export", "parsing.outline"),
     ("storage.outline_export", "parsing.tables"),
 }

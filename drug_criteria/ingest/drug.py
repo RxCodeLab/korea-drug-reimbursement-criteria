@@ -16,8 +16,12 @@ from drug_criteria.infra.common import (
 )
 from drug_criteria.parsing.criteria_annex import _existing_annex_text, parse_annex_entries, split_annex, split_blocks
 from drug_criteria.contracts.criteria_constants import CRITERIA_SCHEMA_VERSION as _SCHEMA_VERSION
-from drug_criteria.contracts.criteria_constants import FTS_TABLE_SQL, RE_ANNEX_START, RE_PUMMYEONG, norm_title
-from drug_criteria.storage.criteria_source import NORMALIZED, _attachment_path, _canonical, _fingerprint, select_renditions
+from drug_criteria.contracts.criteria_constants import FTS_TABLE_SQL, MAX_BODY_CHARS, RE_ANNEX_START, RE_PUMMYEONG, norm_title
+from drug_criteria.contracts.criterion_text import criterion_text, criterion_wraps
+from drug_criteria.storage.criteria_source import (
+    NORMALIZED, SourceParagraphError, _attachment_path, _canonical, _fingerprint, select_renditions,
+    with_source_paragraphs,
+)
 from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
 from drug_criteria.parsing.shared_qa import attachment_records
 from drug_criteria.storage.shared_qa import load_records
@@ -184,8 +188,15 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
           attachment_id INTEGER NOT NULL REFERENCES attachments(attachment_id), action TEXT NOT NULL,
           class_no TEXT NOT NULL, class_header TEXT NOT NULL, title TEXT NOT NULL CHECK(length(title) > 0),
           norm_key TEXT NOT NULL, body TEXT NOT NULL, block_identity TEXT NOT NULL,
+          search_body TEXT,
+          criterion_wraps TEXT NOT NULL DEFAULT '[]',
           row_ordinal INTEGER NOT NULL DEFAULT 1 CHECK(row_ordinal >= 1),
           UNIQUE(ver_id, attachment_id, block_identity, action, row_ordinal));
+        """)
+        con.execute(f"""
+            CREATE VIEW search_entries AS
+            SELECT id, title, CASE WHEN class_no = '' THEN coalesce(search_body, body)
+                ELSE substr(coalesce(search_body, body), 1, {MAX_BODY_CHARS}) END AS body FROM entries
         """)
         con.execute(FTS_TABLE_SQL)
         versions = entries = 0
@@ -197,15 +208,21 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
             ver_id = cur.lastrowid
             versions += 1
             attachment_ids: dict[int, int] = {}
+            attachments = {attachment["ordinal"]: attachment
+                           for attachment in with_source_paragraphs(document, RAW)["attachments"]}
             for attachment in document["attachments"]:
                 cur = con.execute("INSERT INTO attachments(ver_id,ordinal,source_url,original_name,stored_name,format,role,size,sha256,parser_version,parser_status) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                                   (ver_id, attachment["ordinal"], attachment["source_url"], attachment["original_name"], attachment["stored_name"], attachment["format"], attachment["role"], attachment["size"], attachment["sha256"], attachment["parser_version"], attachment["parser_status"]))
                 attachment_ids[attachment["ordinal"]] = cur.lastrowid
             for entry in document["entries"]:
-                con.execute("INSERT INTO entries(ver_id,attachment_id,action,class_no,class_header,title,norm_key,body,block_identity,row_ordinal) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                            (ver_id, attachment_ids[entry["attachment_ordinal"]], entry["action"], entry["class_no"], entry["class_header"], entry["title"], norm_title(entry["class_no"], entry["title"]), entry["body"], entry["block_identity"], entry.get("row_ordinal", 1)))
+                ordinal = entry["attachment_ordinal"]
+                wraps = criterion_wraps(entry, attachments[ordinal])
+                rendered = criterion_text(entry, attachments[ordinal], wraps=wraps)
+                search_body = rendered.get("source_body", rendered["body"])
+                con.execute("INSERT INTO entries(ver_id,attachment_id,action,class_no,class_header,title,norm_key,body,block_identity,row_ordinal,search_body,criterion_wraps) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (ver_id, attachment_ids[ordinal], entry["action"], entry["class_no"], entry["class_header"], entry["title"], norm_title(entry["class_no"], entry["title"]), entry["body"], entry["block_identity"], entry.get("row_ordinal", 1), search_body, json.dumps(list(wraps.items()))))
                 entries += 1
-        con.execute("INSERT INTO fts(rowid,title,body) SELECT id,title,body FROM entries")
+        con.execute("INSERT INTO fts(fts) VALUES('rebuild')")
         con.commit()
     finally:
         con.close()
@@ -289,5 +306,5 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except RhwpVersionError as exc:
+    except (RhwpVersionError, SourceParagraphError) as exc:
         raise SystemExit(str(exc)) from None

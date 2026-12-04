@@ -257,6 +257,7 @@ def test_round_two_matches_independent_rows_and_indexes_them(
     extracted = documents.ExtractedText(text, [], text) if positioned else text
     monkeypatch.setattr(ingest, "extract_document",
                         lambda path, *_args, **_kwargs: extracted if path.stem == "notice" else "질의응답")
+    monkeypatch.setattr(ingest, "DATA", raw)
     monkeypatch.setattr(ingest, "DB_PATH", raw / "criteria.db")
     monkeypatch.setattr(verify, "DB_PATH", ingest.DB_PATH)
 
@@ -268,7 +269,8 @@ def test_round_two_matches_independent_rows_and_indexes_them(
     ]
     assert {item["block_identity"] for item in rows} == {"[142]a주사제"}
     assert [item.get("row_ordinal", 1) for item in rows] == [1, 2 if second_action == "변경" else 1]
-    assert ingest._rebuild_database([document]) == (1, 3)
+    monkeypatch.setattr(ingest, "parse_notices", lambda: [document])
+    ingest.main()
     assert verify.validate_database({"1": document}) == []
     assert verify.outline_checks(document) == ([], [])
 

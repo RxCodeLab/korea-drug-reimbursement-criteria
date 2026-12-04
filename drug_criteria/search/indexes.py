@@ -9,11 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from drug_criteria.infra.common import validate_mfds_source
+from drug_criteria.contracts.criteria_constants import MAX_BODY_CHARS
+from drug_criteria.contracts.criterion_text import criterion_text
 from drug_criteria.site.data import annex_page_path, ingredient_parts, withdrawal_label
 from drug_criteria.parsing.tables import browser_table_views
 
 
-MAX_BODY_CHARS = 50_000
 BRAND_ALIASES = 3
 # Fields of an MFDS product row, in order. The index is written column by column (encode_mfds_index).
 MFDS_INDEX_FIELDS = (
@@ -63,10 +64,11 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
         attachments = {a["ordinal"]: a for a in document["attachments"]}
         for entry in document["entries"]:
             source = attachments[entry["attachment_ordinal"]]
+            entry = criterion_text(entry, source)
             source_body = entry.get("source_body", entry["body"])
-            body = source_body[:MAX_BODY_CHARS]
-            table_views = browser_table_views(body, entry.get("tables", ()), entry["title"])
             class_no = entry["class_no"]
+            body = source_body[:MAX_BODY_CHARS] if class_no else source_body
+            table_views = browser_table_views(body, entry.get("tables", ()), entry["title"])
             class_header = entry["class_header"]
             if class_header.strip() == f"[{class_no}]":
                 class_header = class_headings.get(class_no, class_header)

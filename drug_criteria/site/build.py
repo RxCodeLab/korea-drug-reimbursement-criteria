@@ -13,7 +13,9 @@ from drug_criteria.search import indexes as site_indexes
 from drug_criteria.site import pages as site_pages
 from drug_criteria.storage.class_names import CLASS_NAMES_PATH, resolve_class_headings
 from drug_criteria.infra.common import BASE, DATA, DB_PATH, atomic_json, file_sha256, matches_ingest_run
-from drug_criteria.storage.criteria_source import NORMALIZED
+from drug_criteria.storage.criteria_source import (
+    NORMALIZED, IngestedWrapsError, SourceParagraphError, database_snapshot, with_ingested_wraps,
+)
 from drug_criteria.site.data import (
     PRODUCT_STRIPPED, base_ingredient, brand_name, criteria_groups,
     criteria_names, ingredient_parts, korean_ingredient,
@@ -97,7 +99,8 @@ def build_output(public: Path, include_hira: bool, documents: list[dict]) -> tup
 
     table_names = json.loads(CLASS_NAMES_PATH.read_text(encoding="utf-8"))["names"]
     class_headings = resolve_class_headings(documents, table_names)
-    criteria_documents = documents + ingest_site_baselines(documents, NORMALIZED.parent, required=include_hira)
+    criteria_documents = documents.copy()
+    criteria_documents.extend(ingest_site_baselines(documents, NORMALIZED.parent, required=include_hira))
     public.mkdir()
     copy_static_files(public=public)
     products: list[dict] = []
@@ -136,13 +139,6 @@ def recover_output() -> None:
         shutil.rmtree(backup.parent)
 
 
-def database_snapshot() -> str | None:
-    try:
-        return file_sha256(DB_PATH)
-    except OSError:
-        return None
-
-
 def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
     parent_fd = os.open(PUBLIC.parent, os.O_RDONLY)
     try:
@@ -156,12 +152,19 @@ def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
         previous = staging / "previous"
         published = False
         try:
-            snapshot = database_snapshot() if replace_output else None
+            snapshot = database_snapshot(DB_PATH)
             paired = snapshot is not None and matches_ingest_run(DB_PATH, NORMALIZED, snapshot)
             documents = load_normalized()
-            records, items, pages, named_pages = build_output(staged, include_hira, documents)
+            if paired:
+                criteria_documents = with_ingested_wraps(documents, DB_PATH)
+            else:
+                criteria_documents = [criteria_source.with_source_paragraphs(
+                    document, NORMALIZED.parent / "raw"
+                ) for document in documents]
+            records, items, pages, named_pages = build_output(staged, include_hira, criteria_documents)
             build = None
-            if paired and snapshot == database_snapshot() and matches_ingest_run(DB_PATH, NORMALIZED, snapshot):
+            if (replace_output and paired and snapshot == database_snapshot(DB_PATH)
+                    and matches_ingest_run(DB_PATH, NORMALIZED, snapshot)):
                 build = {
                     "db_sha256": snapshot,
                     "index_sha256": {name: file_sha256(staged / name)
@@ -189,7 +192,7 @@ def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
                 except BaseException as restore_error:
                     raise RuntimeError(f"게시 실패: {error}. 백업 복원 실패: {restore_error}. 백업: {previous}") from error
                 raise
-            if snapshot is not None and build is None:
+            if replace_output and snapshot is not None and build is None:
                 print("경고: 정규화 문서와 검색 DB를 같은 수집 실행에서 생성했는지 확인할 수 없어 "
                       "게시 색인 지문을 기록하지 않았습니다. `python ingest.py` 실행 후 `python build_site.py`를 실행하세요.",
                       file=sys.stderr)
@@ -215,5 +218,5 @@ if __name__ == "__main__":
         PUBLIC = args.output
     try:
         main(include_hira=args.include_hira, replace_output=args.output is None)
-    except FingerprintWriteError as error:
+    except (FingerprintWriteError, IngestedWrapsError, SourceParagraphError) as error:
         raise SystemExit(str(error)) from None

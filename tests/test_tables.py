@@ -479,13 +479,14 @@ def test_annex_keeps_original_cells_without_repeated_overlap_note(parsed_notice,
     assert html.count("비밀보장과 정보교환") >= 2
 
 
-def test_outline_exports_non_inline_criterion_facts_with_nested_cell_path(parsed_notice, tmp_path):
+def test_outline_exports_non_inline_criterion_facts_with_nested_cell_path(parsed_notice, tmp_path, ingest_normalized):
     notice = parsed_notice("2024-186")
     sequence = notice["version"]["행정규칙일련번호"]
     normalized = tmp_path / "normalized"
     normalized.mkdir()
     (normalized / f"{sequence}.json").write_text(json.dumps(notice), encoding="utf-8")
     output = tmp_path / "outline"
+    ingest_normalized(normalized, [notice])
     export(normalized, output)
     exported = json.loads((output / f"{sequence}.json").read_text())
     [record] = [record for record in exported["table_facts"] if "Item: Well; Score: 0" in record.get("facts", ())]
@@ -504,7 +505,7 @@ def test_outline_exports_non_inline_criterion_facts_with_nested_cell_path(parsed
     assert "Item: Well; Score: 0" in (output / f"{sequence}.md").read_text()
 
 
-def test_outline_form_distinguishes_merged_cell_from_identical_separate_cells(parsed_notice, tmp_path):
+def test_outline_form_distinguishes_merged_cell_from_identical_separate_cells(parsed_notice, tmp_path, ingest_normalized):
     notice = deepcopy(parsed_notice("2024-55"))
     sequence = notice["version"]["행정규칙일련번호"]
     path = [{"table_index": 51}, {"row": 0, "column": 0, "table_index": 0}]
@@ -518,6 +519,7 @@ def test_outline_form_distinguishes_merged_cell_from_identical_separate_cells(pa
     def render():
         (normalized / f"{sequence}.json").write_text(json.dumps(notice), encoding="utf-8")
         output = tmp_path / "outline"
+        ingest_normalized(normalized, [notice])
         export(normalized, output)
         records = json.loads((output / f"{sequence}.json").read_text())["table_facts"]
         [record] = [record for record in records if record["table_path"] == path]
@@ -543,9 +545,13 @@ def test_outline_form_distinguishes_merged_cell_from_identical_separate_cells(pa
     assert f'- 행 3, 열 5–9: {fact_text(cell["text"])}' in merged_markdown
 
 
-def test_outline_accounts_for_every_source_table(tmp_path):
-    normalized = ingest.DATA / "normalized"
+def test_outline_accounts_for_every_source_table(tmp_path, ingest_normalized):
+    from drug_criteria.storage.criteria_source import load_normalized
+
+    normalized = tmp_path / "normalized"
+    shutil.copytree(ingest.NORMALIZED, normalized)
     output = tmp_path / "outline"
+    ingest_normalized(normalized, load_normalized(normalized))
     export(normalized, output)
     sources = {}
     for manifest_path in ingest.RAW.glob("*/meta.json"):

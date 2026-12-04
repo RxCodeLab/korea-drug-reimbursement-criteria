@@ -17,11 +17,13 @@ ACTION_LABELS = {
 ROLE_ORDER = ("notice", "reason", "comparison", "annex", "transition", "qa", "other")
 
 CRITERIA_SCHEMA_VERSION = 1
+KOREAN_MARKERS = "가나다라마바사아자차카타파하"
+MAX_BODY_CHARS = 50_000
 
 MFDS_SCHEMA_VERSION = 1
 
 FTS_TABLE_SQL = (
-    "CREATE VIRTUAL TABLE fts USING fts5(title, body, content='entries', "
+    "CREATE VIRTUAL TABLE fts USING fts5(title, body, content='search_entries', "
     "content_rowid='id', tokenize='unicode61 remove_diacritics 2')"
 )
 

@@ -11,7 +11,8 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from drug_criteria.infra.common import BASE
-from drug_criteria.contracts.criteria_constants import ACTION_LABELS, FORM_SUFFIX, ROLE_ORDER
+from drug_criteria.contracts.criteria_constants import ACTION_LABELS, FORM_SUFFIX, KOREAN_MARKERS, ROLE_ORDER
+from drug_criteria.site.presentation.criterion import criterion_wrapper
 from drug_criteria.site.data import HANGUL, TITLE_NAME_MAX, annex_page_path, iso_date, title_head
 from drug_criteria.parsing.tables import body_views, human_view, walk_tables
 
@@ -157,7 +158,7 @@ def page_description(items: list[dict], names: dict | None) -> str:
     return text if len(text) <= 160 else text[:159].rstrip() + "…"
 
 
-NOTICE_HEADING = r"(?:^|(?<=[\r\n]))([ \t]{0,2}(?:[가나다라마바사아자차카타파하]|[1-9][0-9]?)\.)[ \t]+\S[^\r\n]*"
+NOTICE_HEADING = rf"(?:^|(?<=[\r\n]))([ \t]{{0,2}}(?:[{KOREAN_MARKERS}]|[1-9][0-9]?)\.)[ \t]+\S[^\r\n]*"
 NOTICE_LINE_BREAK = r"(?:\r\n|\r(?!\n)|\n)"
 HIRA_BODY_PARTS = rf"{NOTICE_HEADING}|{NOTICE_LINE_BREAK}(?:[ \t]*{NOTICE_LINE_BREAK})+"
 SENTENCE_END = r"(?:[.!?。！？]|함|됨|임|있음|없음|한다|된다|있다|없다)[ \t]*$"
@@ -225,7 +226,7 @@ def table_html(view: dict, anchor: str) -> str:
     return "".join(parts)
 
 
-def criterion_body_html(record: dict, hira: bool, revision_id: str) -> tuple[str, bool]:
+def criterion_body_html(record: dict, hira: bool, revision_id: str, visible_title: str = "") -> tuple[str, bool]:
     if not record.get("tables"):
         body, has_sections = notice_body_html(record["body"], hira)
         return f'<pre class="notice-body">\n{body}</pre>', has_sections
@@ -241,8 +242,23 @@ def criterion_body_html(record: dict, hira: bool, revision_id: str) -> tuple[str
         else:
             number += 1
             html.append(table_html(part, f"{revision_id}-table-{number}"))
-    original_tables = [human_view(table, record["title"])
-                       for table in walk_tables(record["tables"]) if "view" in table and not table["view"]["inline"]]
+    visible_body = "\n".join(
+        part if isinstance(part, str) else "\n".join(
+            [part["caption"], *(cell["text"] for row in part["rows"] for cell in row)])
+        for part in sections
+    )
+    class_no = record.get("class_no")
+    original_tables = []
+    omitted_wrapper = False
+    for table in walk_tables(record["tables"]):
+        if "view" not in table or table["view"]["inline"]:
+            continue
+        if visible_title and criterion_wrapper(table, visible_title, class_no, visible_body):
+            omitted_wrapper = True
+        else:
+            original_tables.append(human_view(table, record["title"]))
+    if omitted_wrapper:
+        html.insert(0, f'<p class="meta">구분 [{html_escape(class_no)}] · 세부인정기준 및 방법</p>')
     if original_tables:
         html.append('<details class="table-source"><summary>고시 원문 표</summary>')
         html.extend(table_html(view, f"{revision_id}-table-{index}")
@@ -324,7 +340,9 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                   if notice_url else source_label)
         revision_id = f"revision-{number}"
         raw_body = record["body"]
-        body, has_sections = criterion_body_html(record, hira, revision_id)
+        body, has_sections = criterion_body_html(record, hira, revision_id, record["title"])
+        revision_title = (f'<p class="revision-title">{html_escape(record["title"])}</p>'
+                          if record["title"] != title else "")
         back_link = ""
         if has_sections or len(raw_body) >= 600:
             back_link = f'<a href="#{revision_id}">시행일·원문 링크로 돌아가기</a>'
@@ -343,7 +361,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date">{html_escape(iso_date(date))} 시행</span> '
             f'<span class="revision-date">{notice_prefix}고시 제{html_escape(record["notice_number"])}호</span> '
             f'<span class="revision-badges">{badge}</span>{recent}</h2>'
-            f'<p class="meta">{source_prefix}{source}</p>'
+            f'{revision_title}<p class="meta">{source_prefix}{source}</p>'
             f'{body}{back_link}</article>'
         )
         if number == 1 and related:
