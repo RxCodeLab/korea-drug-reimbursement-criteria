@@ -2,28 +2,10 @@ from __future__ import annotations
 
 import collections
 import hashlib
-import json
 import re
-from pathlib import Path
 
 import mfds_match
-from common import DATA
 from criteria_constants import CLASS_HEADER, term_groups_from_titles
-
-
-NORMALIZED = DATA / "normalized"
-
-
-def load_normalized(normalized: Path = NORMALIZED) -> list[dict]:
-    if not normalized.is_dir():
-        return []
-    documents = []
-    for path in sorted(normalized.glob("*.json")):
-        document = json.loads(path.read_text(encoding="utf-8"))
-        if document.get("complete") is not True:
-            raise RuntimeError(f"incomplete normalized document: {path}")
-        documents.append(document)
-    return documents
 
 
 

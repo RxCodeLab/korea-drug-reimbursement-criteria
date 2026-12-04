@@ -1,0 +1,22 @@
+from outline import entry_trees, render_text, walk_nodes
+
+
+def outline_checks(document: dict, *, trees=entry_trees) -> tuple[list[str], list[str]]:
+    errors, warnings = [], []
+    seen = set()
+    notice = document["version"]["발령번호"]
+    for entry, tree in trees(document):
+        label = f"{notice}호 {entry['title']} (첨부 {entry['attachment_ordinal']})"
+        if render_text(tree) != entry["body"]:
+            errors.append(f"{label} 트리에서 본문을 줄 단위로 복원할 수 없습니다")
+        for node in (tree, *walk_nodes(tree)):
+            if node["id"] in seen:
+                errors.append(f"{label} 트리 노드 ID가 중복됩니다: {node['id']}")
+            seen.add(node["id"])
+        for warning in tree["warnings"]:
+            warnings.append(
+                f"{label} {warning['previous_line']}→{warning['line']}행 "
+                f"항목 번호 건너뜀 ({warning['type']}): "
+                f"{warning['previous_marker']} → {warning['marker']}"
+            )
+    return errors, warnings

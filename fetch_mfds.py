@@ -29,6 +29,7 @@ from pathlib import Path
 from threading import Lock
 from time import perf_counter
 
+from mfds_storage import CAUTIONS_PATH, ITEMS_DIR, now_utc
 from criteria_constants import (
     ATTACHMENT_NAME, CLASS_HEADER, DOC_SPECS, EE, FORM_SUFFIX, LATIN, PUMMYEONG, UD, WHITESPACE,
     DocSpec, MFDS_SCHEMA_VERSION as SCHEMA_VERSION, term_groups_from_titles,
@@ -41,7 +42,6 @@ API_URL = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService07/getDrugPrd
 DETAIL_URL = "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail"
 HISTORY_URL = "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemChangeHistList"
 NORMALIZED_DIR = DATA / "normalized"
-ITEMS_DIR = DATA / "mfds" / "items"
 DEFAULT_PAGE_SIZE = 100
 DEFAULT_INCREMENTAL_WORKERS = 8
 # 요청 간 대기 없음. 차단이 잦아지면 이 값을 올려 완화한다(예: 0.3).
@@ -55,13 +55,8 @@ DEFAULT_HISTORY_BACKFILL_LIMIT = 200
 UNIVERSE_PAGE_SIZE = 500
 
 DEFAULT_USAGE_HISTORY_BACKFILL_LIMIT = 200
-CAUTIONS_PATH = DATA / "cautions" / "cautions.jsonl"
 HISTORY_TABLE_ID = "hist_list"
 HISTORY_ONCLICK = re.compile(r"detailHist\(\s*'([^']+)'\s*,\s*'(\d{4}-\d{2}-\d{2})'")
-
-
-def now_utc() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 # 표 구조(및 다른 블록 요소)의 셀 경계에서 텍스트가 그냥 붙어버리면("a"+"b"->"ab") 읽을 수 없다.

@@ -7,13 +7,14 @@ import shutil
 import tempfile
 from pathlib import Path
 
-import site_data
+import criteria_source
 import site_indexes
 import site_pages
 from class_names import CLASS_NAMES_PATH, resolve_class_headings
 from common import BASE, DATA
+from criteria_source import NORMALIZED
 from site_data import (
-    NORMALIZED, PRODUCT_STRIPPED, base_ingredient, brand_name, criteria_groups,
+    PRODUCT_STRIPPED, base_ingredient, brand_name, criteria_groups,
     criteria_names, ingredient_parts, korean_ingredient, name_aliases,
 )
 from site_indexes import (
@@ -34,7 +35,7 @@ PUBLIC = BASE / "public"
 
 
 def load_normalized() -> list[dict]:
-    return site_data.load_normalized(NORMALIZED)
+    return criteria_source.load_normalized(NORMALIZED)
 
 
 def mfds_layout() -> site_indexes.MfdsLayout:

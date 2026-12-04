@@ -1185,7 +1185,7 @@ REVIEWED_MEMBERSHIP = {
 
 
 if __name__ == "__main__":
-    from build_site import load_normalized
+    from criteria_source import load_normalized
     from common import parse_changes_since
 
     parser = argparse.ArgumentParser()
