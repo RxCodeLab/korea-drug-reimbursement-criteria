@@ -14,16 +14,22 @@ from tables import browser_table_views
 
 
 MAX_BODY_CHARS = 50_000
+# Fields of an MFDS product row, in order. The index is written column by column (encode_mfds_index).
 MFDS_INDEX_FIELDS = (
     "item_seq", "item_name", "entp_name", "main_item_ingr", "main_item_ingr_eng",
     "permit_date", "revision_count", "content_key", "withdrawn", "detail_version",
 )
+# Low-cardinality columns hold integer ids into "dicts".
 MFDS_INDEX_DICT_FIELDS = ("entp_name", "main_item_ingr", "main_item_ingr_eng", "permit_date", "withdrawn")
+# Product search downloads only the blocks that can match a term (productResults in assets/search-core.js).
+# Rows are clustered by ingredient so one drug's products share a few blocks.
 MFDS_BLOCK_ROWS = 128
+# Must equal GRAM_BUCKETS in assets/search-core.js.
 MFDS_GRAM_BUCKETS = 256
 MFDS_GRAM = re.compile(r"[0-9a-z²³¹¼-¾à-öø-ɏα-ωℓⅰ-ⅿ①-⑳ㄱ-ㆎ一-鿿가-힣]{2}")
 MFDS_SHARD_FORMAT_VERSION = 1
 PRODUCT_FIELDS = ("item_seq", "item_name", "main_item_ingr", "main_item_ingr_eng", "permit_date", "status", "cancel_date")
+# HTML tags or unresolved entities left in ee_text by normalize_ee before v3.
 EE_MARKUP_LEFTOVER = re.compile(r"<[a-zA-Z/][^>]*>|&[a-zA-Z#][a-zA-Z0-9]*;")
 
 
@@ -77,6 +83,7 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
     return sorted(records, key=lambda r: (r["key"], r["effective_date"], r["sequence"], r["source_sha256"]))
 
 
+# Fields the search page reads. Hashes and the other bookkeeping fields stay in the SQLite snapshot.
 CRITERIA_INDEX_FIELDS = ("key", "title", "body", "action", "class_header", "effective_date", "notice_number",
                          "sequence", "source_name", "aliases", "hira_url", "table_views")
 DOCUMENT_INDEX_FIELDS = ("title", "body", "role", "ordinal", "effective_date", "notice_number", "sequence",
@@ -225,6 +232,7 @@ def build_mfds_public(public: Path, items: Path, products: list[dict] | None = N
             record["item_seq"],
             record["item_name"],
             record["entp_name"],
+            # Ingredient codes ([M258339]) are not shown or searched.
             "|".join(ingredient_parts(record["main_item_ingr"])),
             record.get("main_item_ingr_eng", ""),
             record["permit_date"],
@@ -241,6 +249,7 @@ def build_mfds_public(public: Path, items: Path, products: list[dict] | None = N
 
 
 def write_search_indexes(public: Path, index: list[dict]) -> None:
+    # Criteria load first; notices and attachments are fetched after them (assets/search-ui.js).
     criteria_rows = [browser_record(row, CRITERIA_INDEX_FIELDS) for row in index if row["class_no"]]
     document_rows = [browser_record(row, DOCUMENT_INDEX_FIELDS) for row in index if not row["class_no"]]
     (public / "search-index.json").write_text(_compact_json(criteria_rows), encoding="utf-8")

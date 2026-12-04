@@ -28,6 +28,7 @@ from site_pages import (
 )
 
 
+# Static files deployed as-is (e.g. search-engine verification files).
 SITE_FILES = BASE / "site"
 MFDS_ITEMS = DATA / "mfds" / "items"
 COLLECTION_STATUS_PATH = DATA / "collection.json"

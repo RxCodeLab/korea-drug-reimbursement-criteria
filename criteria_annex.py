@@ -12,6 +12,7 @@ from tables import entry_views, matrix_tables, replace_flat_matrix
 from text_normalization import normalize_punctuation
 
 
+# These patterns expect text already passed through documents.normalize_punctuation (ASCII punctuation).
 RE_CLASS_HEADER = re.compile(r"^\[(\d{3}|일반원칙)\]\s*(\S.*)$")
 RE_ITEM_NO = re.compile(r"^\[(\d{3}|일반원칙)\]$")
 RE_ACTION = re.compile(r"\[\s*(신\s*설|변\s*경|삭\s*제)\s*\]")
@@ -23,7 +24,9 @@ RE_ACTION_HEADING_START = re.compile(r"^(?:[ⅠⅡⅢⅣⅤ]\.(?:$|\s*약제)|(?
 RE_DOSAGE_FORM = re.compile(r"^(?:복합)?(?:경구|주사|흡입|외용)제$")
 RE_NUMBERED_CONDITION = re.compile(r"^\d+[.)]")
 RE_PAGE_NUMBER = re.compile(r"^-\s*\d+\s*-$")
+# First body line that directly follows a title; it is not part of the title.
 RE_BODY_START = re.compile(r"^(허가사항|식품의약품안전처장|각\s*약제|동\s*약제|약값|아래와|[○※●□■-]\s*\S)")
+# Running page header repeated at the top of annex pages.
 RE_RUNNING_HEADER = re.compile(r"^[ⅠⅡⅢⅣⅤ]\.\s*약제")
 _PRODUCT_LABEL = r"\(품명\s*:[^()\[\]\n]*(?:\n[^()\[\]]+)?\)"
 _DRUG_HEAD = r"[A-Za-z0-9][A-Za-z0-9.%+αβⅧ, /\t\n-]*"
@@ -45,6 +48,7 @@ _PUBLISHED_IDENTITIES = {
      "[일반원칙]일회용인공누액제sodiumhyaluronate"): "[일반원칙]일회용인공누액제",
 }
 GENERAL_TITLE_LINE_MAX = 12
+# Shorter sections after an annex marker are leftover headers, not content.
 MIN_ANNEX_SECTION_CHARS = 200
 
 
@@ -187,6 +191,7 @@ def split_annex(
     action = ""
     active_class = ""
     class_header = ""
+    # When several class headers appear on one page, each item keeps the header of its own class number.
     class_headers: dict[str, str] = {}
     current: dict[str, Any] | None = None
     i = 0
@@ -271,6 +276,7 @@ def split_annex(
                 blocks.append(current)
             section = None
             title_lines: list[str] = [inline_item.group(2)] if inline_item else []
+            # A page break can put the first body lines before the title; move them back into the body.
             displaced: list[str] = []
             j = title_start
             title_closed = bool(title_lines and title_lines[0].rstrip().endswith(")")
@@ -330,6 +336,7 @@ def split_annex(
                     title = header_name
                 item_header = f"[일반원칙] {title}"
             else:
+                # Only a header with the item's own class number; another class's header would mislabel it.
                 item_header = steroid_header or class_headers.get(number, "")
             current = {"action": action, "class_no": number, "class_header": item_header,
                        "title": title, "body_lines": displaced, "start": i}

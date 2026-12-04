@@ -23,6 +23,8 @@ HANGUL = re.compile(r"[가-힣]")
 TITLE_NAME_MAX = 20
 BRANDS_SHOWN = 3
 TRAILING_QUALIFIER = re.compile(r"\s*\([^()]*\)$")
+# Korean salt and hydrate suffixes, with the English words that name them in a criterion title. A suffix is
+# dropped (펙수프라잔염산염 -> 펙수프라잔) unless the English title names it too (Dimethyl fumarate keeps 푸마르산염).
 KOREAN_SALT_SUFFIXES = {
     "프로판디올수화물": ("propanediol", "hydrate"), "반수화물": ("hydrate",), "일수화물": ("hydrate",),
     "이수화물": ("hydrate",), "삼수화물": ("hydrate",), "수화물": ("hydrate",), "무수물": ("anhydrous",),
@@ -33,9 +35,13 @@ KOREAN_SALT_SUFFIXES = {
     "탄산염": ("carbonate",), "이나트륨": ("sodium",), "디나트륨": ("sodium",), "나트륨": ("sodium",),
     "칼륨": ("potassium",), "칼슘": ("calcium",), "마그네슘": ("magnesium",),
 }
+# Dosage-form words inside ingredient names (란소프라졸과립, 클래리트로마이신제피과립).
 KOREAN_FORM_SUFFIXES = ("제피과립", "장용과립", "과립", "펠렛")
+# A second ingredient is named only when it covers this share of the matched products; below it,
+# it is a spelling variant (시클로스포린) or a stray match.
 SECOND_INGREDIENT_SHARE = 0.25
 STRIPPED_SUFFIXES = (*KOREAN_FORM_SUFFIXES, *sorted(KOREAN_SALT_SUFFIXES, key=len, reverse=True))
+# Product-name markers for the dosage forms that criteria titles name.
 FORM_MARKERS = {
     "주사제": re.compile(r"주"),
     "경구제": re.compile(r"정|캡슐|시럽|과립|현탁|내용액|산$|환$"),
@@ -70,9 +76,12 @@ def base_ingredient(label: str, english: str = "") -> str:
                     and not english_words & set(KOREAN_SALT_SUFFIXES.get(suffix, ()))):
                 label, stripped = rest, True
                 break
+    # Hydrate counts left behind, e.g. 오데빅시바트1.5(수화물).
     return re.sub(r"(?<=[가-힣])[\d.]+$", "", label)
 
 
+# Salt, hydrate and formulation words the search page drops from product ingredient names to group salt variants
+# under one heading (productBase in assets/search-core.js). The criteria title salts plus words seen in product names.
 PRODUCT_SUFFIXES = ("무수유당혼합물", "비스L-프롤린", "2L-프롤린", "L-프롤린", "포르메이트", "시트르산", "고체분산체",
                     "이토실산염", "토실산염", "브롬화수소산염", "아스파르트산염", "니코틴산염", "살리실산염", "히벤즈산염",
                     "마그네슘염", "나트륨염", "칼륨염", "칼슘염", "사수화물", "오수화물", "육수화물", "칠수화물", "팔수화물", "구수화물", "십수화물")
@@ -83,6 +92,7 @@ def korean_ingredient(labels: collections.Counter, english: str = "") -> str:
     """The base name covering most matched products (a shorter base covers its salt variants)."""
     bases: collections.Counter = collections.Counter()
     for label, count in labels.items():
+        # Products with no recorded ingredient have an empty label; it must not win.
         if label and " + " not in label:
             bases[base_ingredient(label, english)] += count
     if not bases:
@@ -118,8 +128,10 @@ def criteria_names(groups: list[list[dict]], products: list[dict]) -> dict[str, 
         newest = items[0]
         matching_title = newest.get("matching_title", newest["title"])
         terms = term_groups_from_titles([matching_title])
+        # Titles listing several drugs, each with its own (품명 …), get no single Korean name.
         if not terms or matching_title.count("(품명") > 1:
             continue
+        # matched is a set; sorted so hash-seed order never decides ties in the chosen names.
         matched = [by_seq[seq] for seq in sorted(mfds_match.match_terms(index, terms).matched) if seq in by_seq]
         form = title_form(matching_title)
         if form:
@@ -128,6 +140,7 @@ def criteria_names(groups: list[list[dict]], products: list[dict]) -> dict[str, 
             continue
         labels = collections.Counter(" + ".join(ingredient_parts(item["main_item_ingr"])) for item in matched)
         single = [item for item in matched if len(ingredient_parts(item["main_item_ingr"])) == 1] or matched
+        # Earliest permit first, so the originator leads even when it has been withdrawn.
         statuses: dict[str, str] = {}
         for item in sorted(single, key=lambda item: (item["permit_date"] or "99999999", item["item_name"])):
             brand = brand_name(item["item_name"])
@@ -136,6 +149,7 @@ def criteria_names(groups: list[list[dict]], products: list[dict]) -> dict[str, 
             label = withdrawal_label(item)
             if brand not in statuses or not label:
                 statuses[brand] = label
+        # The originator is shown whatever its status; the rest only while marketed.
         ordered = list(statuses.items())
         brands = ordered[:1] + [(brand, state) for brand, state in ordered[1:] if not state]
         names[newest["identity"]] = {
@@ -204,5 +218,6 @@ def withdrawal_label(record: dict) -> str:
     status = record.get("status") or ""
     if status in ("", "정상"):
         return ""
+    # 폐업 is the company closing, not the permit.
     subject = "업체" if status == "폐업" else "허가"
     return f"{iso_date(str(record.get('cancel_date') or ''))} {subject} {status}".strip()

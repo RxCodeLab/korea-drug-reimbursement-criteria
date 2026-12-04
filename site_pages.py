@@ -298,6 +298,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
     context = [f'<p class="meta">{" · ".join(facts)}</p>']
     if names:
         brands = ", ".join(html_escape(brand + (f"({state})" if state else "")) for brand, state in names["brands"])
+        # The search box takes one phrase: combinations use their first English name, others the first Korean name.
         query = (re.findall(r"[A-Za-z0-9]+", title_head(title))[0] if " + " in names["ingredient"]
                  else names["ingredient"].split(" · ")[0])
         context.append(
@@ -404,6 +405,7 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
     own = lambda other: other["path"].removeprefix("criteria/")
     for items, entry in zip(groups, entries):
         newest = items[0]
+        # A criterion cites the general principles it depends on as '[일반원칙] 이름'.
         body = " ".join(newest["body"].split())
         related = [(other["title"], own(other)) for other in general
                    if other is not entry and f"{GENERAL_CLASS} {' '.join(other['title'].split())}" in body]

@@ -26,6 +26,7 @@ FTS_TABLE_SQL = (
 )
 
 RE_PUMMYEONG = re.compile(r"\(품명\s*:")
+# Starts another annex (e.g. the TB pre-review procedure after the last criterion). Ends the current criterion.
 RE_ANNEX_START = re.compile(r"^\[별지\s*\d*\]$")
 
 CLASS_HEADER = re.compile(r"^\[[^\]]*\]\s*")
