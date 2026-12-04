@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 import collections
+import fcntl
 import hashlib
 import json
+import os
 import re
 import shutil
+import tempfile
 import unicodedata
-from urllib.parse import quote, unquote
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from html import escape as html_escape
 
 import mfds_match
 from common import BASE, DATA
-from fetch_mfds import CLASS_HEADER, term_groups_from_titles
+from fetch_mfds import CLASS_HEADER, FORM_SUFFIX, term_groups_from_titles
 from search import ACTION_LABELS, ROLE_ORDER
 
 ASSETS = BASE / "assets"
@@ -32,7 +36,7 @@ MAX_BODY_CHARS = 50_000
 # Fields of an MFDS product row, in order. The index is written column by column (encode_mfds_index).
 MFDS_INDEX_FIELDS = (
     "item_seq", "item_name", "entp_name", "main_item_ingr", "main_item_ingr_eng",
-    "permit_date", "revision_count", "content_key", "withdrawn",
+    "permit_date", "revision_count", "content_key", "withdrawn", "detail_version",
 )
 # Low-cardinality columns hold integer ids into "dicts".
 MFDS_INDEX_DICT_FIELDS = ("entp_name", "main_item_ingr", "main_item_ingr_eng", "permit_date", "withdrawn")
@@ -175,7 +179,8 @@ def write_mfds_shards(output, rows: list[list[object]], encoded: dict, build: st
     for block, start in enumerate(range(0, len(order), MFDS_BLOCK_ROWS)):
         ids = order[start:start + MFDS_BLOCK_ROWS]
         payload = {"build": build, "row": ids,
-                   **{field: [encoded[field][r] for r in ids] for field in ("item_seq", "item_name", "revision_count", "content_group")},
+                   **{field: [encoded[field][r] for r in ids]
+                      for field in ("item_seq", "item_name", "revision_count", "content_group", "detail_version")},
                    **{field: [rows[r][MFDS_INDEX_FIELDS.index(field)] for r in ids] for field in MFDS_INDEX_DICT_FIELDS}}
         (output / "blocks" / f"{block}.json").write_text(_compact_json(payload), encoding="utf-8")
         for r in ids:
@@ -199,14 +204,14 @@ def write_mfds_indexes(output, rows: list[list[object]]) -> str:
     return build
 
 
-def build_mfds_public(products: list[dict] | None = None) -> tuple[list[list[object]], str]:
+def build_mfds_public(products: list[dict] | None = None, *, public: Path | None = None) -> tuple[list[list[object]], str]:
     """Writes the MFDS search index and per-item JSON, regardless of reimbursement status.
 
     Returns the index rows and the build id. When given, products receives a summary of every published
     item for criteria_names().
     """
     rows: list[list[object]] = []
-    output = PUBLIC / "mfds"
+    output = (PUBLIC if public is None else public) / "mfds"
     items_dir = output / "items"
     if output.exists():
         shutil.rmtree(output)
@@ -221,6 +226,7 @@ def build_mfds_public(products: list[dict] | None = None) -> tuple[list[list[obj
         if not has_clean_current_text(record):
             continue
         revisions = record.get("revisions") or []
+        detail_version = hashlib.sha256(_compact_json(record).encode("utf-8")).hexdigest()[:16]
         rows.append([
             record["item_seq"],
             record["item_name"],
@@ -232,10 +238,11 @@ def build_mfds_public(products: list[dict] | None = None) -> tuple[list[list[obj
             len(revisions),
             revisions[0]["content_sha256"] if revisions else "",
             withdrawal_label(record),
+            detail_version,
         ])
         if products is not None:
             products.append({key: record.get(key) or "" for key in PRODUCT_FIELDS})
-        (items_dir / path.name).write_text(_compact_json(record), encoding="utf-8")
+        (items_dir / path.name).write_text(_compact_json({**record, "detail_version": detail_version}), encoding="utf-8")
     rows.sort(key=lambda r: (r[1], r[0]))
     return rows, write_mfds_indexes(output, rows)
 
@@ -424,36 +431,45 @@ HTML = r'''<!doctype html>
 __HEAD_META__
 <style>
 __BASE_CSS__
-.hint{margin:0 0 .8rem}.bar{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem;border-bottom:1px solid var(--line)}
+.hint{margin:0 0 .8rem}
 input{width:100%;box-sizing:border-box;padding:.8rem;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--muted);border-radius:6px}input:focus{border-color:var(--accent)}
 #q::placeholder{color:var(--muted);opacity:1}
 #result-counts{display:flex;flex-wrap:wrap;gap:.2rem 1rem;margin:.45rem 0;font-size:.9375rem}#result-counts:empty{display:none}
+@media(width > 600px){.bar{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem;border-bottom:1px solid var(--line)}}
+@media(max-width:600px){.bar{display:contents}.bar-input{position:sticky;top:0;z-index:1;background:var(--bg);padding:.5rem 0 .1rem;border-bottom:1px solid var(--line)}}
 #result-counts a{white-space:nowrap}#status{font-size:.9375rem}#status>p{margin:.35rem 0}.item-status{margin:.4rem 0;font-size:.9375rem}
 .search-failure{margin:.65rem 0;padding:.65rem .8rem;color:var(--fg);background:var(--del-bg);border-inline-start:4px solid var(--del);border-radius:4px}.search-failure strong{color:var(--del);font-size:1rem}.search-failure p{margin:.25rem 0 .55rem}.search-failure a{display:inline-block;margin:.3rem 0 .15rem .65rem}
-.intro{margin:1.15rem 0;color:var(--muted)}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.intro{margin:1.15rem 0;color:var(--muted)}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.recent-revisions .examples{margin:.4rem 0 0}
+.recent-revisions h2{margin:0;font-size:1rem;color:var(--fg)}
 #query-help{margin:.4rem 0;font-size:.9375rem}.retry{font:inherit;color:var(--accent);background:var(--bg);border:1px solid var(--control-line);border-radius:6px;padding:.2rem .55rem;cursor:pointer}
 .examples button{font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:.3rem .9rem;cursor:pointer}
-.block{margin:1.8rem 0;scroll-margin-top:7rem}.block>h2,.related>summary>h2{font-size:1.3rem;margin:0 0 .4rem;padding-bottom:.35rem;border-bottom:2px solid var(--fg)}
+.block{margin:1.8rem 0;scroll-margin-top:7rem}.block>h2,.related>summary>h2{font-size:1.3rem;margin:0 0 .4rem;padding-bottom:.35rem;border-bottom:1px solid var(--line)}
 .criterion{padding:.5rem 0 .9rem;border-bottom:1px solid var(--line)}.criterion:last-child{border-bottom:0}.criterion h3{font-size:1.1rem;margin:.6rem 0 .2rem}.criterion>.meta{margin:0 0 .5rem;font-size:.92rem}.criterion>.names{margin:-.3rem 0 .5rem}
 .mfds h3{font-size:1rem;margin:1.5rem 0 .3rem;padding-left:.55rem;border-left:3px solid var(--accent)}.mfds>.meta{font-size:.92rem}.group-meta{font-size:.9rem;margin:.4rem 0}
 details.product{border-color:var(--control-line)}.product-info{display:block;margin:.2rem 0 0 1.125rem;color:var(--muted);font-size:.9rem;font-weight:400}
 .group-members{margin:.65rem 0;font-size:.9375rem}.group-members h4{margin:0}.group-members ul{margin:.25rem 0;padding-inline-start:1.25rem;overflow-wrap:anywhere}
-.ee{white-space:pre-line;overflow-wrap:anywhere;line-height:1.7;margin:.4rem 0;padding:.7rem .8rem;background:var(--soft);border-radius:4px}.rev>.ee{margin-bottom:.2rem}
-.current{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}.current>.revision{margin-top:0}
-details{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}summary{cursor:pointer;font-weight:600}.rev.latest{border-left:3px solid var(--accent)}
+.criterion,.mfds{word-break:keep-all;overflow-wrap:anywhere}
+.ee{white-space:pre-line;word-break:keep-all;overflow-wrap:break-word;line-height:1.7;margin:.4rem 0;padding:.7rem .8rem;background:var(--soft);border-radius:4px}.rev>.ee{margin-bottom:.2rem}
+.product .current{margin:.65rem 0 .45rem}.current>.revision{margin-top:0}
+details{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}summary{cursor:pointer;font-weight:600}
 .older{border:0;padding:0}.older>summary{color:var(--accent);font-weight:500;padding:.2rem 0}.older>.rev{margin-left:1rem}
 .criterion-revision{border:1px solid var(--line);border-radius:6px;margin:.45rem 0;padding:.5rem .8rem}.criterion-revision.latest{border-left:3px solid var(--accent)}
 .criterion-revision>.revision{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem;margin:0}.criterion-revision>.rev{border:0;padding:0;margin:.35rem 0 0}.criterion-revision summary{color:var(--accent);font-size:.9375rem}
 .revision-source,.attachment{margin:.25rem 0;font-size:.9375rem;overflow-wrap:anywhere}.older>.criterion-revision{margin-left:.5rem}
+@media(max-width:600px){
+  .criterion-revision .revision-source a{display:inline-flex;align-items:center;min-height:44px;padding:.35rem 0;box-sizing:border-box}
+  .criterion-revision>.rev{margin-top:.5rem}
+  .criterion-revision>.rev>summary{min-height:44px;padding:.65rem 0;box-sizing:border-box}
+}
 .rev:not([open]) .hide-body,.rev[open] .show-body{display:none}
 .revision{font-weight:700;margin:.8rem 0 .2rem}.empty{margin:1.5rem 0}.empty h2{font-size:1.15rem;margin:0 0 .4rem}.empty p{color:var(--muted);margin:0 0 .65rem}
 .more{display:block;width:100%;margin:.8rem 0;padding:.7rem;font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:6px;cursor:pointer}.more:hover,.examples button:hover{border-color:var(--muted)}
 .related{border:0;padding:0}.related>summary{list-style:none}.related>summary::-webkit-details-marker{display:none}.related>summary>h2::after{content:"펼치기";margin-left:.6rem;padding:.05rem .65rem;font-size:.8rem;font-weight:600;vertical-align:middle;color:var(--accent);border:1px solid var(--line);border-radius:999px}.related[open]>summary>h2::after{content:"접기"}
-.catalog{margin-top:2rem;color:var(--muted);font-size:.9rem}.catalog h3{font-size:.95rem;margin:1rem 0 .3rem;color:var(--fg)}.catalog ul{columns:2;margin:.3rem 0;padding-left:1.2rem}@media(max-width:600px){.catalog ul{columns:1}}
+.catalog{margin-top:2rem;color:var(--muted);font-size:.9rem}.catalog summary h2{display:inline;font:inherit}.catalog h3{font-size:.95rem;margin:1rem 0 .3rem;color:var(--fg)}.catalog ul{columns:2;margin:.3rem 0;padding-left:1.2rem}@media(max-width:600px){.catalog ul{columns:1}}
 @media(prefers-color-scheme:dark){details.catalog,.examples button{border-color:var(--control-line)}}
 </style></head><body>
 <h1>약제 급여기준 변경 이력 검색</h1><p class="hint">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다.</p>
-<div class="bar"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"><p id="result-counts" class="meta" role="status"></p></div>
+<div class="bar"><div class="bar-input" role="search" aria-label="약제 급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"></div><p id="result-counts" class="meta" role="status"></p></div>
 <div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
 <p id="query-help" class="hint">입력한 문구가 포함된 결과를 바로 표시합니다. 시행일은 YYYY-MM-DD로 입력하세요.</p>
 __INTRO__<main id="results"></main>
@@ -474,7 +490,7 @@ def latest_notice_label(documents: list[dict]) -> str:
     if not latest[0]:
         return ""
     date = f"{latest[0][:4]}-{latest[0][4:6]}-{latest[0][6:8]}"
-    return f"수록 고시 중 최근 발령일: {date} · "
+    return f"수록 고시 중 최근 발령일: {html_escape(date)} · "
 
 
 def last_success_label() -> str:
@@ -489,7 +505,7 @@ def last_success_label() -> str:
     if not raw_date:
         return ""
     date = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}"
-    return f"마지막 수집 성공: {date} · "
+    return f"마지막 수집 성공: {html_escape(date)} · "
 
 
 SLUG_STRIP = re.compile("[^0-9a-z가-힣]+")
@@ -554,7 +570,7 @@ def iso_date(value: str) -> str:
 
 
 def json_ld(value: dict) -> str:
-    text = json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     return f'<script type="application/ld+json">{text}</script>'
 
 
@@ -628,6 +644,19 @@ def notice_body_html(body: str, hira: bool) -> tuple[str, bool]:
     return "".join(parts).replace("\r", "&#13;"), has_sections
 
 
+def official_hira_url(url: str) -> str:
+    if not isinstance(url, str) or re.search(r"[\\\x00-\x20\x7f]", url):
+        return ""
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme == "https" and parsed.hostname in ("www.hira.or.kr", "repository.hira.or.kr")
+                and parsed.username is None and parsed.password is None and parsed.port in (None, 443)):
+            return urlunsplit(("https", parsed.hostname, parsed.path or "/", parsed.query, parsed.fragment))
+    except ValueError:
+        return ""
+    return ""
+
+
 def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | None = None,
                   related: list[tuple[str, str]] = (), siblings: list[tuple[str, str]] = (),
                   heading: str | None = None, class_label: str | None = None) -> str:
@@ -657,14 +686,15 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         json_ld({"@context": "https://schema.org", "@graph": graph}),
         f"<style>{BASE_CSS}article{{border:1px solid var(--line);border-radius:6px;margin:1rem 0;padding:.8rem}}"
         "article h2{font-size:1.05rem;margin:.2rem 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .45rem}.crumbs{font-size:.92rem}"
+        "article,.permit-names{word-break:keep-all;overflow-wrap:anywhere}.permit-names{margin-bottom:.25rem}.ingredient-search{margin-top:0}"
         ".siblings ul{columns:2;padding-left:1.2rem}@media(max-width:600px){.siblings ul{columns:1}}</style></head><body>",
         f'<nav class="crumbs meta"><a href="../">{SITE_NAME}</a> › '
         f'{html_escape(class_label or newest["class_header"] or "[" + newest["class_no"] + "]")}</nav>',
-        f"<h1>{html_escape(title)}</h1>",
+        f"<main><h1>{html_escape(title)}</h1>",
     ]
     facts = ["기준 1건 수록" if len(items) == 1 and newest.get("hira_url") else f"개정 이력 {len(items)}건"]
     if items[0] is not newest:
-        facts.insert(0, f"최근 개정 {iso_date(newest['effective_date'])} 시행")
+        facts.insert(0, f"최근 개정 {html_escape(iso_date(newest['effective_date']))} 시행")
     parts.append(f'<p class="meta">{" · ".join(facts)}</p>')
     if names:
         brands = ", ".join(html_escape(brand + (f"({state})" if state else "")) for brand, state in names["brands"])
@@ -672,9 +702,9 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         query = (re.findall(r"[A-Za-z0-9]+", title_head(title))[0] if " + " in names["ingredient"]
                  else names["ingredient"].split(" · ")[0])
         parts.append(
-            f'<p class="meta">식약처 허가 성분명: {html_escape(names["ingredient"])}'
+            f'<p class="meta permit-names">식약처 허가 성분명: {html_escape(names["ingredient"])}'
             + (f" · 허가 품목: {brands} 등" if brands else "")
-            + f' · <a href="../?q={quote(query)}">품목 전체 보기</a></p>'
+            + f'</p><p class="ingredient-search"><a href="../?q={quote(query)}">이 성분으로 검색</a></p>'
         )
     if related:
         links = ", ".join(f'<a href="{path}">{html_escape(label)}</a>' for label, path in related)
@@ -687,9 +717,11 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         source_label = "보건복지부 고시 원문"
         source_prefix = ""
         if hira:
-            notice_url = html_escape(record["hira_url"], quote=True)
+            notice_url = html_escape(official_hira_url(record["hira_url"]))
             source_label = "건강보험심사평가원 보험인정기준"
             source_prefix = "기준 본문 출처 · "
+        source = (f'<a href="{notice_url}" target="_blank" rel="noopener">{source_label}</a>'
+                  if notice_url else source_label)
         revision_id = f"revision-{number}"
         raw_body = record["body"]
         body, has_sections = notice_body_html(raw_body, hira)
@@ -705,17 +737,16 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         notice_prefix = "· 관련 " if hira else ""
         parts.append(
             "<article>"
-            f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date">{iso_date(date)} 시행</span> '
+            f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date">{html_escape(iso_date(date))} 시행</span> '
             f'<span class="revision-date">{notice_prefix}고시 제{html_escape(record["notice_number"])}호</span> '
             f'<span class="revision-badges">{badge}</span></h2>'
-            f'<p class="meta">{source_prefix}<a href="{notice_url}" target="_blank" rel="noopener">'
-            f"{source_label}</a></p>"
+            f'<p class="meta">{source_prefix}{source}</p>'
             f'<pre class="notice-body">\n{body}</pre>{back_link}</article>'
         )
     if siblings:
         links = "".join(f'<li><a href="{path}">{html_escape(label)}</a></li>' for label, path in siblings)
         parts.append(f'<section class="siblings"><h2>같은 분류의 급여기준</h2><ul>{links}</ul></section>')
-    parts.append("<footer>" + FOOTER_LABEL_PLACEHOLDER + '<a href="'
+    parts.append("</main>\n<footer>" + FOOTER_LABEL_PLACEHOLDER + '<a href="'
                  + REPO_URL + '">데이터 수집·검증 과정 보기</a></footer></body></html>')
     return chr(10).join(parts)
 
@@ -756,10 +787,10 @@ def unique_titles(groups: list[list[dict]], names: dict[str, dict]) -> dict[str,
 
 
 def build_criteria_pages(groups: list[list[dict]], footer_label: str,
-                         names: dict[str, dict] | None = None) -> list[dict]:
+                         names: dict[str, dict] | None = None, *, public: Path | None = None) -> list[dict]:
     """Writes one page per criterion and returns catalog entries (title, path, class_header, class_no, lastmod)."""
     names = names or {}
-    output = PUBLIC / "criteria"
+    output = (PUBLIC if public is None else public) / "criteria"
     if output.exists():
         shutil.rmtree(output)
     slugs = page_slugs([items[0]["identity"] for items in groups])
@@ -793,7 +824,8 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
     return entries
 
 
-def write_page_redirects(catalog: list[dict]) -> None:
+def write_page_redirects(catalog: list[dict], *, public: Path | None = None) -> None:
+    public = PUBLIC if public is None else public
     mapping_path = NORMALIZED.parent / "page_redirects.json"
     if not mapping_path.exists():
         return
@@ -824,7 +856,7 @@ def write_page_redirects(catalog: list[dict]) -> None:
 </body>
 </html>
 """
-        (PUBLIC / "criteria" / f"{old_slug}.html").write_text(page, encoding="utf-8")
+        (public / "criteria" / f"{old_slug}.html").write_text(page, encoding="utf-8")
 
 
 def class_sort_key(class_no: str) -> tuple:
@@ -844,14 +876,15 @@ def static_drug_list(catalog: list[dict]) -> str:
         + "</ul>"
         for class_no in sorted(by_class, key=class_sort_key)
     )
-    return (f'<details class="catalog"><summary>수록된 약제 급여기준 {len(catalog):,}건 목록</summary>'
+    return (f'<details class="catalog"><summary><h2>수록된 약제 급여기준 {len(catalog):,}건 목록</h2></summary>'
             f"{sections}</details>")
 
 
-def write_crawler_files(pages: list[tuple[str, str]]) -> None:
+def write_crawler_files(pages: list[tuple[str, str]], *, public: Path | None = None) -> None:
     """Takes (url, lastmod) pairs. robots.txt has no effect on a project page; it only documents the sitemap."""
+    public = PUBLIC if public is None else public
     urls = "".join(
-        f"<url><loc>{html_escape(url)}</loc>" + (f"<lastmod>{lastmod}</lastmod>" if lastmod else "") + "</url>"
+        f"<url><loc>{html_escape(url)}</loc>" + (f"<lastmod>{html_escape(lastmod)}</lastmod>" if lastmod else "") + "</url>"
         for url, lastmod in pages
     )
     sitemap_lines = [
@@ -859,19 +892,20 @@ def write_crawler_files(pages: list[tuple[str, str]]) -> None:
         f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
         "",
     ]
-    (PUBLIC / "sitemap.xml").write_text(chr(10).join(sitemap_lines), encoding="utf-8")
+    (public / "sitemap.xml").write_text(chr(10).join(sitemap_lines), encoding="utf-8")
     robots_lines = ["User-agent: *", "Allow: /", "", f"Sitemap: {SITE_URL}sitemap.xml", ""]
-    (PUBLIC / "robots.txt").write_text(chr(10).join(robots_lines), encoding="utf-8")
+    (public / "robots.txt").write_text(chr(10).join(robots_lines), encoding="utf-8")
 
 
-def copy_static_files() -> None:
+def copy_static_files(*, public: Path | None = None) -> None:
+    public = PUBLIC if public is None else public
     if (ASSETS / OG_IMAGE).is_file():
-        shutil.copyfile(ASSETS / OG_IMAGE, PUBLIC / OG_IMAGE)
+        shutil.copyfile(ASSETS / OG_IMAGE, public / OG_IMAGE)
     if not SITE_FILES.is_dir():
         return
     for source in SITE_FILES.rglob("*"):
         if source.is_file() and source.name != "README.txt":
-            target = PUBLIC / source.relative_to(SITE_FILES)
+            target = public / source.relative_to(SITE_FILES)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
 
@@ -882,16 +916,32 @@ def search_script() -> str:
                      for name in ("search-core.js", "search-ui.js"))
 
 
-def intro_html(latest_effective: str) -> str:
-    examples = [("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")]
-    if latest_effective:
-        date = iso_date(latest_effective)
-        examples.append((date, f"{date} 시행분"))
-    buttons = "".join(
+def search_chips(examples: list[tuple[str, str]]) -> str:
+    return "".join(
         f'<button type="button" data-q="{html_escape(query)}">{html_escape(label)}</button>' for query, label in examples
     )
-    return ('<section id="intro" class="intro">'
-            f'<p class="examples">예시 {buttons}</p></section>')
+
+
+def intro_html(documents: list[dict]) -> str:
+    latest_effective = latest_effective_date(documents)
+    recent = ""
+    if latest_effective:
+        actions = ("신설", "변경", "삭제")
+        entries = [entry for document in documents if str(document["version"]["시행일자"]) == latest_effective
+                   for entry in document["entries"] if entry["class_no"]]
+        chips = []
+        for action in actions:
+            for entry in entries:
+                if entry["class_no"] != "일반원칙" and entry["action"] == action:
+                    ingredient = FORM_SUFFIX.sub("", title_head(entry["title"]))
+                    if ingredient:
+                        chips.append((ingredient, f"{action} {ingredient}"))
+        date = iso_date(latest_effective)
+        buttons = search_chips(chips[:6] + [(date, f"{len(entries):,}건 모두 보기")])
+        recent = (f'<div class="recent-revisions"><h2>최근 개정 ({html_escape(date)} 시행)</h2>'
+                  f'<p class="examples">{buttons}</p></div>')
+    fixed = search_chips([("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")])
+    return f'<section id="intro" class="intro">{recent}<p class="examples">예시 {fixed}</p></section>'
 
 
 INDEX_DESCRIPTION = ("건강보험 약제 급여기준(보건복지부 고시 「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」)의 "
@@ -927,13 +977,13 @@ def latest_effective_date(documents: list[dict]) -> str:
     return max((str(document["version"]["시행일자"]) for document in documents), default="")
 
 
-def render_index_page(catalog: list[dict], footer_label: str, latest_effective: str = "", latest_notice: str = "",
-                      mfds_build: str = "") -> str:
+def render_index_page(catalog: list[dict], footer_label: str, documents: list[dict] | None = None,
+                      latest_notice: str = "", mfds_build: str = "") -> str:
     role_ranks = {role: rank for rank, role in enumerate(ROLE_ORDER)}
     return (
         HTML.replace("__HEAD_META__", index_head(latest_notice))
         .replace("__BASE_CSS__", BASE_CSS)
-        .replace("__INTRO__", intro_html(latest_effective))
+        .replace("__INTRO__", intro_html(documents or []))
         .replace("__SEARCH_JS__", search_script())
         .replace("__ACTION_LABELS__", json.dumps(ACTION_LABELS, ensure_ascii=False, separators=(",", ":")))
         .replace("__ROLE_RANKS__", json.dumps(role_ranks, ensure_ascii=False, separators=(",", ":")))
@@ -944,39 +994,83 @@ def render_index_page(catalog: list[dict], footer_label: str, latest_effective: 
     )
 
 
-def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
+def build_output(public: Path, include_hira: bool) -> tuple[int, int, int, int]:
     from hira_drug_site import ingest_site_baselines
 
     documents = load_normalized()
     criteria_documents = documents + ingest_site_baselines(documents, NORMALIZED.parent, required=include_hira)
-    if replace_output and PUBLIC.exists():
-        shutil.rmtree(PUBLIC)
-    PUBLIC.mkdir()
-    copy_static_files()
+    public.mkdir()
+    copy_static_files(public=public)
     products: list[dict] = []
-    mfds_rows, mfds_build = build_mfds_public(products)
+    mfds_rows, mfds_build = build_mfds_public(products, public=public)
     groups = criteria_groups(criteria_documents)
     names = criteria_names(groups, products)
     index = build_index(criteria_documents, names)
     # Criteria load first; notices and attachments are fetched after them (assets/search-ui.js).
     criteria_rows = [browser_record(row, CRITERIA_INDEX_FIELDS) for row in index if row["class_no"]]
     document_rows = [browser_record(row, DOCUMENT_INDEX_FIELDS) for row in index if not row["class_no"]]
-    (PUBLIC / "search-index.json").write_text(_compact_json(criteria_rows), encoding="utf-8")
-    (PUBLIC / "documents-index.json").write_text(_compact_json(document_rows), encoding="utf-8")
+    (public / "search-index.json").write_text(_compact_json(criteria_rows), encoding="utf-8")
+    (public / "documents-index.json").write_text(_compact_json(document_rows), encoding="utf-8")
     footer_label = latest_notice_label(documents) + last_success_label()
-    catalog = build_criteria_pages(groups, footer_label, names)
-    write_page_redirects(catalog)
+    catalog = build_criteria_pages(groups, footer_label, names, public=public)
+    write_page_redirects(catalog, public=public)
     latest_notice = latest_notice_date(documents)
-    write_crawler_files([(SITE_URL, latest_notice)] + [(SITE_URL + entry["path"], entry["lastmod"]) for entry in catalog])
-    page = render_index_page(catalog, footer_label, latest_effective_date(documents), latest_notice, mfds_build)
-    (PUBLIC / "index.html").write_text(page + "\n", encoding="utf-8")
-    print(f"wrote {len(index)} search records, {len(mfds_rows)} MFDS items and "
-          f"{len(catalog)} criteria pages ({len(names)} with Korean names) to {PUBLIC}")
+    write_crawler_files(
+        [(SITE_URL, latest_notice)] + [(SITE_URL + entry["path"], entry["lastmod"]) for entry in catalog],
+        public=public,
+    )
+    page = render_index_page(catalog, footer_label, documents, latest_notice, mfds_build)
+    (public / "index.html").write_text(page + "\n", encoding="utf-8")
+    return len(index), len(mfds_rows), len(catalog), len(names)
+
+
+def recover_output() -> None:
+    if PUBLIC.exists() or PUBLIC.is_symlink():
+        return
+    backups = sorted(PUBLIC.parent.glob(f".{PUBLIC.name}-*/previous"))
+    if len(backups) > 1:
+        raise RuntimeError(f"복구할 게시물 백업이 여러 개입니다: {', '.join(map(str, backups))}")
+    if backups:
+        backup = backups[0]
+        backup.rename(PUBLIC)
+        shutil.rmtree(backup.parent)
+
+
+def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
+    parent_fd = os.open(PUBLIC.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(parent_fd, fcntl.LOCK_EX)
+        if replace_output:
+            recover_output()
+        if PUBLIC.is_symlink() or (PUBLIC.exists() and (not replace_output or not PUBLIC.is_dir())):
+            raise FileExistsError(f"출력 디렉터리를 바꿀 수 없습니다: {PUBLIC}")
+        staging = Path(tempfile.mkdtemp(prefix=f".{PUBLIC.name}-", dir=PUBLIC.parent))
+        staged = staging / "site"
+        previous = staging / "previous"
+        try:
+            records, items, pages, named_pages = build_output(staged, include_hira)
+            try:
+                if PUBLIC.exists():
+                    PUBLIC.rename(previous)
+                staged.rename(PUBLIC)
+            except BaseException as error:
+                if previous.exists() and not PUBLIC.exists():
+                    try:
+                        previous.rename(PUBLIC)
+                    except BaseException as restore_error:
+                        raise RuntimeError(f"게시 실패: {error}. 백업 복원 실패: {restore_error}. 백업: {previous}") from error
+                raise
+        finally:
+            if PUBLIC.is_dir() or not previous.exists():
+                shutil.rmtree(staging)
+    finally:
+        os.close(parent_fd)
+    print(f"wrote {records} search records, {items} MFDS items and "
+          f"{pages} criteria pages ({named_pages} with Korean names) to {PUBLIC}")
 
 
 if __name__ == "__main__":
     import argparse
-    from pathlib import Path
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, help="새 로컬 출력 디렉터리")

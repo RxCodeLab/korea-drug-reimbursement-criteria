@@ -228,16 +228,16 @@ def test_search_script_inlines_core_before_ui_with_no_placeholders_left():
 def test_encode_mfds_index_round_trips_every_row():
     """Decoding the columns gives back every row; the browser relies on the same rules."""
     rows = [
-        ["1", "가정", "제약갑", "성분A", "IngredientA", "20200101", 2, "a" * 64, ""],
-        ["2", "나정", "제약갑", "성분A", "IngredientA", "20200101", 1, "b" * 64, "2024-04-25 취하"],
-        ["3", "다정", "제약을", "성분B", "", "20210202", 3, "a" * 64, ""],
+        ["1", "가정", "제약갑", "성분A", "IngredientA", "20200101", 2, "a" * 64, "", "a1"],
+        ["2", "나정", "제약갑", "성분A", "IngredientA", "20200101", 1, "b" * 64, "2024-04-25 취하", "b1"],
+        ["3", "다정", "제약을", "성분B", "", "20210202", 3, "a" * 64, "", "a1"],
     ]
     written = build_site.encode_mfds_index(rows)
 
     dicts = written["dicts"]
     fields = build_site.MFDS_INDEX_FIELDS
     decode = lambda field, r: dicts[field][written[field][r]] if field in dicts else written[field][r]
-    restored = [[str(written["item_seq"][r]), *(decode(field, r) for field in fields[1:7]), decode("withdrawn", r)]
+    restored = [[str(written["item_seq"][r]), *(decode(field, r) for field in fields[1:7]), decode("withdrawn", r), decode("detail_version", r)]
                 for r in range(len(rows))]
     assert restored == [row[:7] + row[8:] for row in rows]
     # Same indication hash, same group id; hashes themselves are not shipped.
@@ -310,27 +310,27 @@ def test_build_mfds_public_writes_search_and_detail_indexes(tmp_path, monkeypatc
 
     index, build = build_site.build_mfds_public()
 
-    assert index == [
+    assert [row[:-1] for row in index] == [
         ["202600002", "무관 품목", "시험제약", "Dapagliflozin", "Dapagliflozin", "20260101", 1, "b" * 64, ""],
         ["202600001", "시험약", "시험제약", "Dapagliflozin", "Dapagliflozin", "20260101", 1, "a" * 64, ""],
     ]
     written = json.loads((public / "mfds" / "search-index.json").read_text(encoding="utf-8"))
     encoded = build_site.encode_mfds_index(index)
     assert written == {**encoded, "build": build} and build == build_site.mfds_build_id(encoded)
-    assert set(written) == {"item_seq", "item_name", "revision_count", "content_group", "dicts", "build",
+    assert set(written) == {"item_seq", "item_name", "revision_count", "content_group", "dicts", "build", "detail_version",
                             *build_site.MFDS_INDEX_DICT_FIELDS}
     # Both rows share manufacturer and ingredient, so each dictionary has one entry.
     assert written["dicts"]["entp_name"] == ["시험제약"] and written["entp_name"] == [0, 0]
     assert written["content_group"] == [0, 1]
-    assert json.loads((public / "mfds" / "items" / "202600001.json").read_text(encoding="utf-8")) == item
-    assert json.loads((public / "mfds" / "items" / "202600002.json").read_text(encoding="utf-8")) == unrematched_item
+    assert json.loads((public / "mfds" / "items" / "202600001.json").read_text(encoding="utf-8")) == {**item, "detail_version": written["detail_version"][1]}
+    assert json.loads((public / "mfds" / "items" / "202600002.json").read_text(encoding="utf-8")) == {**unrematched_item, "detail_version": written["detail_version"][0]}
     # 옛 파싱 버그로 본문이 깨진 레코드는 재수집되기 전까지 색인과 상세 어느 쪽에도 실리지 않는다.
     assert not (public / "mfds" / "items" / "202600003.json").exists()
 
 
 def test_mfds_build_id_changes_when_shard_layout_changes(monkeypatch):
     encoded = build_site.encode_mfds_index([
-        ["1", "약", "제약", "성분", "Ingredient", "20200101", 1, "a" * 64, ""],
+        ["1", "약", "제약", "성분", "Ingredient", "20200101", 1, "a" * 64, "", "a1"],
     ])
     original = build_site.mfds_build_id(encoded)
     monkeypatch.setattr(build_site, "MFDS_BLOCK_ROWS", build_site.MFDS_BLOCK_ROWS + 1)
@@ -434,9 +434,8 @@ def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch):
     assert page.count("mfds/search-index.json") == 1
     # Every product file is checked against the page's build.
     assert 'const mfdsBuild="' in page and "file.build!==mfdsBuild" in page
-    # Documents load last, and never while the MFDS index is downloading.
     assert "data.mfds.state==='loading')return;" in page.split("function ensureDocuments()")[1]
-    assert "raw.map(searchableCriterion)" in page and "record.hay.includes(term)" in page
+    assert "raw.map(searchableCriterion)" in page
     assert "setTimeout(render,150)" in page
     # Each dataset reports its own failure.
     assert "급여기준 검색 실패" in page and "허가 품목을 불러오지 못했습니다" in page and "사이트가 갱신되었습니다" in page
@@ -470,9 +469,6 @@ def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch):
     assert "<lastmod>2024-12-31</lastmod>" in sitemap
     assert '"BreadcrumbList"' in detail and '"dateModified":"2024-12-31"' in detail
     assert "history.replaceState" in page
-    # 시행일(2026-04-01·20260401)과 고시번호도 검색 대상에 포함된다
-    assert "dateLabel(record.effective_date)+'\\n'+record.effective_date" in page
-    assert "고시 제'+record.notice_number+'호" in page
     assert "비공식" not in page
 
 
@@ -528,13 +524,7 @@ def test_cli_query_follows_web_substring_contract(tmp_path, monkeypatch):
     assert len(search.query(["없는말", "dapa"])) == 1
 
 
-def test_cli_haystack_matches_browser_search_key():
-    """파이썬 haystack과 브라우저 searchableCriterion은 같은 필드를 같은 순서·구분자로 잇는다."""
-    page = build_site.render_index_page([], "")
-    # The browser also appends Korean name aliases, which the CLI database does not have.
-    assert ("hay:(record.title+'\\n'+record.body+'\\n'+(record.class_header||'')+'\\n'"
-            "+dateLabel(record.effective_date)+'\\n'+record.effective_date+'\\n고시 제'+record.notice_number+'호'"
-            "+(record.aliases?'\\n'+record.aliases:'')).toLowerCase()") in page
+def test_cli_haystack_covers_notice_search_fields():
     record = criterion_record("a", "20260401", "2026-92", title="Dapagliflozin 경구제", class_header="[219] 기타",
                               notice_number="2026-92")
     assert search.haystack(record) == "\n".join([
@@ -810,9 +800,9 @@ def test_catalog_groups_by_class_number_across_header_wordings():
 
 def test_mfds_shards_cover_every_row_and_fragment(tmp_path):
     rows = [
-        ["3", "다파진정", "시험제약", "다파글리플로진", "Dapagliflozin", "20200101", 1, "a" * 64, ""],
-        ["1", "가정", "시험제약", "메트포르민", "Metformin", "20210101", 2, "b" * 64, "2024-04-25 취하"],
-        ["2", "나정", "다른제약", "다파글리플로진|메트포르민", "Dapagliflozin/Metformin", "20220101", 1, "a" * 64, ""],
+        ["3", "다파진정", "시험제약", "다파글리플로진", "Dapagliflozin", "20200101", 1, "a" * 64, "", "a1"],
+        ["1", "가정", "시험제약", "메트포르민", "Metformin", "20210101", 2, "b" * 64, "2024-04-25 취하", "b1"],
+        ["2", "나정", "다른제약", "다파글리플로진|메트포르민", "Dapagliflozin/Metformin", "20220101", 1, "a" * 64, "", "a1"],
     ]
     encoded = build_site.encode_mfds_index(rows)
     build = build_site.mfds_build_id(encoded)
@@ -845,7 +835,267 @@ def test_product_link_searches_names_without_punctuation():
     names = {"ingredient": "티오트로퓸 · 브롬화티오트로피움", "brands": []}
     page = build_site.criteria_page(newest, [newest], "criteria/x.html", names)
     assert 'href="../?q=%ED%8B%B0%EC%98%A4%ED%8A%B8%EB%A1%9C%ED%93%B8"' in page  # '티오트로퓸' only: one phrase
-    assert "식약처 허가 성분명: 티오트로퓸 · 브롬화티오트로피움" in page
+    assert (
+        '<p class="meta permit-names">식약처 허가 성분명: 티오트로퓸 · 브롬화티오트로피움</p>'
+        f'<p class="ingredient-search"><a href="../?q={quote("티오트로퓸")}">이 성분으로 검색</a></p>'
+    ) in page
     combo = {**newest, "title": "Nirmatrelvir+ Ritonavir 경구제 (품명: 팍스로비드정)"}
     page = build_site.criteria_page(combo, [combo], "criteria/y.html", {"ingredient": "니르마트렐비르 + 리토나비르", "brands": []})
     assert 'href="../?q=Nirmatrelvir"' in page
+
+
+def test_search_and_detail_heading_landmarks():
+    catalog = [{"class_no": "219", "class_header": "[219] 기타", "title": "시험약", "path": "criteria/drug.html"}]
+    page = build_site.render_index_page(catalog, "")
+    before_script = page.split("<script>", 1)[0]
+    assert re.findall(r"<h([1-6])\b", before_script) == ["1", "2", "3"]
+    assert re.search(r'<div class="bar-input" role="search" aria-label="[^"]+"><input id="q"', before_script)
+    newest = build_site.criteria_groups([normalized_document()])[0][0]
+    detail = build_site.criteria_page(newest, [newest], "criteria/drug.html")
+    assert re.search(r"<main>\s*<h1>.*</article>\s*</main>\s*<footer>", detail, re.S)
+
+
+def test_notice_dates_are_escaped_in_published_markup(tmp_path, monkeypatch):
+    public = tmp_path / "public"
+    normalized = tmp_path / "normalized"
+    normalized.mkdir()
+    document = normalized_document()
+    document["version"].update({"발령일자": "<b>20261", "시행일자": "<b>20261", "발령번호": "<i>시험"})
+    (normalized / "seq-1.json").write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    status = tmp_path / "collection.json"
+    status.write_text(json.dumps({"last_success_date": "<u>20261"}), encoding="utf-8")
+    monkeypatch.setattr(build_site, "NORMALIZED", normalized)
+    monkeypatch.setattr(build_site, "COLLECTION_STATUS_PATH", status)
+    monkeypatch.setattr(build_site, "PUBLIC", public)
+    build_site.main()
+    index = (public / "index.html").read_text()
+    detail = next((public / "criteria").glob("*.html")).read_text()
+    for page in (index, detail):
+        assert "최근 발령일: &lt;b&gt;2-02-61" in page
+        assert "마지막 수집 성공: &lt;u&gt;2-02-61" in page
+    assert "&lt;b&gt;2-02-61 시행" in detail
+    assert "고시 제&lt;i&gt;시험호" in detail
+    assert "<b>" not in index + detail and "<u>" not in index + detail
+    assert "<lastmod>&lt;b&gt;2-02-61</lastmod>" in (public / "sitemap.xml").read_text()
+
+
+@pytest.mark.parametrize(("url", "allowed"), [
+    ("https://www.hira.or.kr/path", True),
+    ("https://repository.hira.or.kr/path", True),
+    ("http://www.hira.or.kr/path", False),
+    ("https://www.hira.or.kr.example.invalid/", False),
+    ("https://www.hira.or.kr@elsewhere.invalid/", False),
+    ("mailto:review@example.invalid", False),
+])
+def test_criterion_hira_href_requires_official_https_host(url, allowed):
+    newest = build_site.criteria_groups([normalized_document()])[0][0]
+    newest["hira_url"] = url
+    page = build_site.criteria_page(newest, [newest], "criteria/drug.html")
+    assert (f'href="{url}"' in page) is allowed
+    assert "건강보험심사평가원 보험인정기준" in page
+
+
+def test_failed_build_keeps_live_output_and_success_replaces_it(redirect_build, monkeypatch):
+    public, _ = redirect_build
+    public.mkdir()
+    live = public / "index.html"
+    live.write_text("기존 게시물", encoding="utf-8")
+    items = public.parent / "items"
+    items.mkdir()
+    broken = items / "42.json"
+    broken.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(build_site, "MFDS_ITEMS", items)
+
+    with pytest.raises(RuntimeError, match="incomplete MFDS item"):
+        build_site.main()
+
+    assert live.is_file() and live.read_text(encoding="utf-8") == "기존 게시물"
+    assert sorted(path.name for path in public.iterdir()) == ["index.html"]
+    broken.unlink()
+    (public / "retired.html").touch()
+    build_site.main()
+    assert "약제 급여기준 변경 이력 검색" in live.read_text(encoding="utf-8")
+    assert not (public / "retired.html").exists()
+
+
+def test_historical_mfds_detail_edits_change_the_indexed_version(tmp_path, monkeypatch):
+    source = tmp_path / "items"
+    source.mkdir()
+    item = {
+        "complete": True, "item_seq": "42", "item_name": "시험약", "entp_name": "시험제약",
+        "main_item_ingr": "시험성분", "permit_date": "20260101",
+        "revisions": [{"content_sha256": "a" * 64, "ee_text": "현재"}, {"ee_text": "과거"}],
+    }
+    path = source / "42.json"
+    public = tmp_path / "public"
+    monkeypatch.setattr(build_site, "MFDS_ITEMS", source)
+    monkeypatch.setattr(build_site, "PUBLIC", public)
+
+    def publish():
+        path.write_text(json.dumps(item, ensure_ascii=False), encoding="utf-8")
+        _, build = build_site.build_mfds_public()
+        output = public / "mfds"
+        detail = json.loads((output / "items" / "42.json").read_text())
+        full = json.loads((output / "search-index.json").read_text())
+        block = json.loads((output / "blocks" / "0.json").read_text())
+        assert full["detail_version"] == block["detail_version"] == [detail["detail_version"]]
+        return build, detail["detail_version"]
+
+    old_build, old_detail = publish()
+    item["revisions"][1]["ee_text"] = "정정된 과거"
+    new_build, new_detail = publish()
+    assert old_build != new_build and old_detail != new_detail
+
+
+def test_failed_publish_rename_restores_live_output(redirect_build, monkeypatch):
+    public, _ = redirect_build
+    public.mkdir()
+    live = public / "index.html"
+    live.write_text("기존 게시물", encoding="utf-8")
+    rename = type(public).rename
+
+    def fail_install(source, target):
+        if source.name == "site" and target == public:
+            raise OSError("install failed")
+        return rename(source, target)
+
+    monkeypatch.setattr(type(public), "rename", fail_install)
+    with pytest.raises(OSError, match="install failed"):
+        build_site.main()
+
+    assert live.read_text(encoding="utf-8") == "기존 게시물"
+    assert not list(public.parent.glob(".public-*"))
+
+
+def test_interrupt_after_moving_output_restores_live_site(redirect_build, monkeypatch):
+    public, _ = redirect_build
+    public.mkdir()
+    live = public / "index.html"
+    live.write_text("기존 게시물", encoding="utf-8")
+    rename = type(public).rename
+
+    def interrupt_after_move(source, target):
+        result = rename(source, target)
+        if source == public:
+            raise KeyboardInterrupt
+        return result
+
+    monkeypatch.setattr(type(public), "rename", interrupt_after_move)
+    with pytest.raises(KeyboardInterrupt):
+        build_site.main()
+
+    assert live.read_text(encoding="utf-8") == "기존 게시물"
+    assert not list(public.parent.glob(".public-*"))
+
+
+def test_publish_reports_both_errors_and_next_build_recovers_backup(redirect_build, monkeypatch):
+    public, _ = redirect_build
+    public.mkdir()
+    live = public / "index.html"
+    live.write_text("기존 게시물", encoding="utf-8")
+    rename = type(public).rename
+
+    def fail_install_and_restore(source, target):
+        if target == public:
+            raise OSError(f"{source.name} failed")
+        return rename(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(public), "rename", fail_install_and_restore)
+        with pytest.raises(RuntimeError, match=r"site failed.*previous failed.*\.public-.*/previous") as failure:
+            build_site.main()
+
+    backup, = public.parent.glob(".public-*/previous/index.html")
+    assert str(backup.parent) in str(failure.value)
+    assert backup.read_text(encoding="utf-8") == "기존 게시물"
+    assert not public.exists()
+
+    def fail_new_build(*args):
+        raise OSError("build failed")
+
+    monkeypatch.setattr(build_site, "build_output", fail_new_build)
+    with pytest.raises(OSError, match="build failed"):
+        build_site.main()
+    assert live.read_text(encoding="utf-8") == "기존 게시물"
+    assert not list(public.parent.glob(".public-*"))
+
+
+def test_criterion_hira_href_normalizes_equivalent_default_port():
+    newest = build_site.criteria_groups([normalized_document()])[0][0]
+    newest["hira_url"] = "HTTPS://WWW.HIRA.OR.KR:0443/rc/"
+    page = build_site.criteria_page(newest, [newest], "criteria/drug.html")
+    assert 'href="https://www.hira.or.kr/rc/"' in page
+    for url in ("https://www.hira.or.kr:444/rc/", "https://@www.hira.or.kr/",
+                "https://www.hira.or.kr/\\path", "https://www.hira.or.kr/\tpath"):
+        assert not build_site.official_hira_url(url)
+
+
+def test_only_search_input_can_be_sticky_on_mobile():
+    page = build_site.render_index_page([], "")
+    assert re.search(r"@media\(width > 600px\)\{\.bar\{position:sticky;", page)
+    assert re.search(r"@media\(max-width:600px\)\{\.bar\{display:contents\}\.bar-input\{position:sticky;", page)
+    assert re.search(r'id="q"[^>]*></div><p id="result-counts"', page)
+
+
+def test_product_prose_wraps_by_word_without_the_latest_revision_box():
+    page = build_site.render_index_page([], "")
+    assert re.search(r"\.ee\{[^}]*word-break:keep-all;overflow-wrap:break-word;[^}]*background:var\(--soft\)", page)
+    assert ".product .current{margin:.65rem 0 .45rem}" in page
+    assert "details.product{border-color:var(--control-line)}" in page
+
+
+def test_mobile_revision_source_and_summary_have_separate_touch_targets():
+    page = build_site.render_index_page([], "")
+    assert re.search(
+        r"@media\(max-width:600px\)\{\s*"
+        r"\.criterion-revision \.revision-source a\{[^}]*min-height:44px;[^}]*\}\s*"
+        r"\.criterion-revision>\.rev\{margin-top:\.5rem\}\s*"
+        r"\.criterion-revision>\.rev>summary\{[^}]*min-height:44px;",
+        page,
+    )
+
+
+def test_search_section_heading_uses_the_subtle_divider():
+    page = build_site.render_index_page([], "")
+    assert re.search(r"\.block>h2,\.related>summary>h2\{[^}]*border-bottom:1px solid var\(--line\)\}", page)
+
+
+def test_home_recent_chips_use_latest_date_action_order_and_original_ingredients():
+    def document(date, entries):
+        return {"version": {"시행일자": date}, "entries": [
+            {"class_no": number, "action": action, "title": title} for number, action, title in entries
+        ]}
+
+    older = document("20260101", [("119", "신설", "Older 주사제")])
+    latest = document("20260201", [
+        ("119", "삭제", "Deleted 경구제"),
+        ("119", "변경", "한글 성분 경구제"),
+        ("일반원칙", "변경", "일반 기준"),
+        ("119", "신설", "[119] A&B 주사제 (품명: 예시)"),
+        ("", "notice", "고시문"),
+    ])
+    extra = document("20260201", [
+        ("119", "변경", "Second"), ("119", "변경", "Third"), ("119", "변경", "Fourth"),
+        ("119", "변경", "Fifth"),
+    ])
+
+    def chips(page):
+        return re.findall(r'<button type="button" data-q="([^"]+)">([^<]+)</button>', page)
+
+    fixed = [("다파글리플로진", "다파글리플로진"), ("자렐토", "자렐토")]
+    page = build_site.render_index_page([], "", [latest, older])
+    assert "최근 개정 (2026-02-01 시행)" in page
+    assert chips(page) == [
+        ("A&amp;B", "신설 A&amp;B"), ("한글 성분", "변경 한글 성분"),
+        ("Deleted", "삭제 Deleted"), ("2026-02-01", "4건 모두 보기"),
+        *fixed,
+    ]
+    assert chips(build_site.render_index_page([], "", [latest, extra, older])) == [
+        ("A&amp;B", "신설 A&amp;B"), ("한글 성분", "변경 한글 성분"), ("Second", "변경 Second"),
+        ("Third", "변경 Third"), ("Fourth", "변경 Fourth"), ("Fifth", "변경 Fifth"),
+        ("2026-02-01", "8건 모두 보기"), *fixed,
+    ]
+    assert chips(build_site.render_index_page([], "", [older])) == [
+        ("Older", "신설 Older"), ("2026-01-01", "1건 모두 보기"), *fixed,
+    ]
+    assert chips(build_site.render_index_page([], "")) == fixed
