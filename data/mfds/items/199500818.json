@@ -12,16 +12,18 @@
  "edi_code": "",
  "atc_code": "D04A",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199500818",
- "history_fetched_at": "2026-08-27T12:29:27Z",
+ "history_fetched_at": "2026-12-04T21:05:14Z",
  "revisions": [
   {
    "revision_id": "199500818-506d7568",
    "content_sha256": "506d7568c4539c4fb8857718f134ef176256101e2dc58212d1d2937455577146",
    "ee_text": "습진, 피부염, 땀띠, 옻 등에 의한 피부염, 가려움, 벌레물림, 두드러기, 동창(언 상처)",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199500818/EE",
+   "ee_doc_id": "34",
    "first_observed_at": "2026-08-27T12:29:27Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199500818/EE",
+   "official_revision_date": "2025-09-02"
   },
   {
    "revision_id": "199500818-85742864",
@@ -32,5 +34,9 @@
    "first_observed_at": "2026-08-27T12:29:27Z",
    "last_observed_at": "2026-08-27T12:29:27Z"
   }
+ ],
+ "history_revision": [
+  "506d7568c4539c4fb8857718f134ef176256101e2dc58212d1d2937455577146",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199500818/EE"
  ]
 }

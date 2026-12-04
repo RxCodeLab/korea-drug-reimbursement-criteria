@@ -12,7 +12,6 @@
  "edi_code": "643104340",
  "atc_code": "A02AD03",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201706415",
- "history_fetched_at": "2026-09-08T08:52:11Z",
  "revisions": [
   {
    "revision_id": "201706415-47b87c44",
@@ -21,8 +20,32 @@
    "ee_doc_id": "2",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-08T08:52:11Z",
-   "last_observed_at": "2026-11-28T21:15:23Z",
+   "last_observed_at": "2026-12-04T21:02:26Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201706415/EE",
    "official_revision_date": "2017-09-23"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "201706415-efd6d62f",
+   "content_sha256": "efd6d62fe99c66091b37da82f73829d6f7d1c1d19796ca31445a819efd114d9c",
+   "text": "성인 및 12세 이상의 소아 : 알마게이트로서 1회 1 g을 1일 3회, 식후 30분 ∼ 1시간에 씹어서 경구 복용한다. 필요시 취침 전에 1회 더 복용할 수 있다.",
+   "doc_id": "2",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-04T21:02:26Z",
+   "last_observed_at": "2026-12-04T21:02:26Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201706415/UD",
+   "official_revision_date": "20170923"
+  }
+ ],
+ "history_fetched_at": "2026-12-04T21:02:26Z",
+ "history_revision": [
+  "47b87c449e27b4f3eb714845285a0afa27412e522c64f1e456cb33c8b81ce04c",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201706415/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-04T21:10:30Z",
+ "usage_history_revision": [
+  "efd6d62fe99c66091b37da82f73829d6f7d1c1d19796ca31445a819efd114d9c",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201706415/UD"
  ]
 }

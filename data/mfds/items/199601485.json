@@ -12,16 +12,18 @@
  "edi_code": "",
  "atc_code": "B03BA05",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199601485",
- "history_fetched_at": "2026-08-28T13:23:47Z",
+ "history_fetched_at": "2026-12-04T21:06:40Z",
  "revisions": [
   {
    "revision_id": "199601485-7d3d9812",
    "content_sha256": "7d3d9812ab6d40515d596f35c36998c231fcefd8f0a693df641c34951b5ac8dc",
    "ee_text": "1. 말초성 신경장애 2. 비타민 B12 결핍에 의한 거대적아구성빈혈",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199601485/EE",
+   "ee_doc_id": "11",
    "first_observed_at": "2026-08-28T13:23:47Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199601485/EE",
+   "official_revision_date": "2017-09-23"
   },
   {
    "revision_id": "199601485-e3b0c442",
@@ -32,5 +34,9 @@
    "first_observed_at": "2026-08-28T13:23:47Z",
    "last_observed_at": "2026-08-28T13:23:47Z"
   }
+ ],
+ "history_revision": [
+  "7d3d9812ab6d40515d596f35c36998c231fcefd8f0a693df641c34951b5ac8dc",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199601485/EE"
  ]
 }

@@ -12,16 +12,18 @@
  "edi_code": "",
  "atc_code": "A11JC",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199700050",
- "history_fetched_at": "2026-08-28T13:23:48Z",
+ "history_fetched_at": "2026-12-04T21:08:14Z",
  "revisions": [
   {
    "revision_id": "199700050-4a73e57b",
    "content_sha256": "4a73e57b32269ababec3ddc2f4babdaec5f5448b0b97e4d15d50ecdfe475a054",
    "ee_text": "1. 음경우의 비타민 B1, B2, B6 C, E의 보급 - 육체피로, 임신.수유기, 병중.병후의 체력저하시, 노년기 - 이 약에 함유된 비타민 등의 효능.효과는 다음과 같다. 말초혈행장해 및 갱년기시 다음 증상의 완화 : 어깨.목결림, 수족저림.수족냉증 다음 증상의 완화 : 신경통, 근육통, 관절통(요통 견통 등) 각기, 눈의 피로 2. 자양강장",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199700050/EE",
+   "ee_doc_id": "3",
    "first_observed_at": "2026-08-28T13:23:48Z",
    "last_observed_at": "2026-11-28T21:15:10Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199700050/EE",
+   "official_revision_date": "2017-09-23"
   },
   {
    "revision_id": "199700050-1fb2698b",
@@ -32,5 +34,9 @@
    "first_observed_at": "2026-08-28T13:23:48Z",
    "last_observed_at": "2026-08-28T13:23:48Z"
   }
+ ],
+ "history_revision": [
+  "4a73e57b32269ababec3ddc2f4babdaec5f5448b0b97e4d15d50ecdfe475a054",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199700050/EE"
  ]
 }

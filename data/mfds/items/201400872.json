@@ -12,7 +12,6 @@
  "edi_code": "",
  "atc_code": "B05BA03",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201400872",
- "history_fetched_at": "2026-08-28T13:24:35Z",
  "revisions": [
   {
    "revision_id": "201400872-e1341dd6",
@@ -20,9 +19,33 @@
    "ee_text": "1. 탈수증 특히 수분결핍시의 수분보급 2. 주사제의 용해희석제",
    "ee_doc_id": "7",
    "first_observed_at": "2026-08-28T13:24:35Z",
-   "last_observed_at": "2026-11-28T21:15:19Z",
-   "official_revision_date": "2017-09-23",
-   "normalizer_version": 3
+   "last_observed_at": "2026-12-04T21:02:26Z",
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201400872/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "201400872-291b0fd5",
+   "content_sha256": "291b0fd517ee384d16a4070b8adac1482a7de9cda26d4a49d72a1704f0c1a041",
+   "text": "○ 성인 : 1회 500∼1000 mL 정맥주사한다. ○ 점적정맥주사 속도는 포도당으로서 시간당 0.5 g/kg 이하로 한다. ○ 주사제의 용해 희석에는 적당량을 사용한다. 연령, 증상에 따라 적절히 증감한다.",
+   "doc_id": "7",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-04T21:02:26Z",
+   "last_observed_at": "2026-12-04T21:02:26Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201400872/UD",
+   "official_revision_date": "20170923"
+  }
+ ],
+ "history_fetched_at": "2026-12-04T21:02:26Z",
+ "history_revision": [
+  "e1341dd6ba349a14d32bf8b8ab367fbe7ff446bb3c73b6cc1b1313a4237e85e1",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201400872/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-04T21:09:59Z",
+ "usage_history_revision": [
+  "291b0fd517ee384d16a4070b8adac1482a7de9cda26d4a49d72a1704f0c1a041",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201400872/UD"
  ]
 }

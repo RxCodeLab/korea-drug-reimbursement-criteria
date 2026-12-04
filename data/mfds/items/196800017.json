@@ -12,17 +12,56 @@
  "edi_code": "644901872,644901881",
  "atc_code": "B05BA03",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=196800017",
- "history_fetched_at": "2026-08-28T13:23:36Z",
  "revisions": [
   {
    "revision_id": "196800017-1ec24001",
    "content_sha256": "1ec240012995fa69a86019e2964ed797ea8c9b38e490feb535372434fa690033",
    "ee_text": "1. 고칼륨혈증, 순환허탈, 저혈당시의 에너지 보급 2. 심질환(G,I,K요법) 그 외 수분, 에너지 보급 3. 약물ㆍ독물 중독",
-   "ee_doc_id": "10",
+   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/196800017/EE",
    "first_observed_at": "2026-08-28T13:23:36Z",
-   "last_observed_at": "2026-11-28T21:15:08Z",
-   "official_revision_date": "2017-09-23",
+   "last_observed_at": "2026-12-04T21:02:25Z",
    "normalizer_version": 3
+  },
+  {
+   "revision_id": "196800017-33642a21",
+   "content_sha256": "33642a2169b1873f5d7977b660dbb42b8dea085757928a5d90d4e65ab578c625",
+   "ee_text": "(5%) 1. 탈수증 특히 수분결핍시의 수분보급 2. 주사제의 용해희석제 (10%∼70%) 1. 고칼륨혈증, 순환허탈, 저혈당시의 에너지 보급 2. 심질환(G,I,K요법) 그 외 수분, 에너지 보급 3. 약물ㆍ독물 중독",
+   "ee_doc_id": "10",
+   "normalizer_version": 3,
+   "official_revision_date": "2017-09-23",
+   "first_observed_at": "2026-12-04T21:02:25Z",
+   "last_observed_at": "2026-12-04T21:02:25Z"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "196800017-437f6b19",
+   "content_sha256": "437f6b19d69da06ed549d18a2067c93ed4dee58de950393d40ba5a7ad4ee25df",
+   "text": "○ 성인 : 1회 20∼500 mL 정맥주사한다. ○ 점적정맥주사 속도는 포도당으로서 시간당 0.5 g/kg 이하로 한다. ○ 주사제의 용해희석에는 적당량을 사용한다. 연령, 증상에 따라 적절히 증감한다.",
+   "doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/196800017/UD",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-04T21:02:25Z",
+   "last_observed_at": "2026-12-04T21:02:25Z"
+  },
+  {
+   "revision_id": "196800017-c444e8e2",
+   "content_sha256": "c444e8e21f8dd63b82f2efd00bd122c7d535ff6cca7246633d12a290b5802ec4",
+   "text": "(5%) ○ 성인 : 1회 500∼1000 mL 정맥주사한다. ○ 점적정맥주사 속도는 포도당으로서 시간당 0.5 g/kg 이하로 한다. ○ 주사제의 용해 희석에는 적당량을 사용한다. 연령, 증상에 따라 적절히 증감한다. (10%∼70%) ○ 성인 : 1회 20∼500 mL 정맥주사한다. ○ 점적정맥주사 속도는 포도당으로서 시간당 0.5 g/kg 이하로 한다. ○ 주사제의 용해희석에는 적당량을 사용한다. 연령, 증상에 따라 적절히 증감한다.",
+   "doc_id": "10",
+   "normalizer_version": 3,
+   "official_revision_date": "20170923",
+   "first_observed_at": "2026-12-04T21:09:54Z",
+   "last_observed_at": "2026-12-04T21:09:54Z"
+  }
+ ],
+ "history_fetched_at": "2026-12-04T21:02:25Z",
+ "history_revision": [
+  "1ec240012995fa69a86019e2964ed797ea8c9b38e490feb535372434fa690033",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/196800017/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-04T21:09:54Z",
+ "usage_history_revision": [
+  "437f6b19d69da06ed549d18a2067c93ed4dee58de950393d40ba5a7ad4ee25df",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/196800017/UD"
  ]
 }

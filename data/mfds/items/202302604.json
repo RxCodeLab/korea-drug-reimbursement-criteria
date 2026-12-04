@@ -12,7 +12,6 @@
  "edi_code": "",
  "atc_code": "M03AX01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202302604",
- "history_fetched_at": "2026-09-06T21:47:45Z",
  "revisions": [
   {
    "revision_id": "202302604-72b0dd49",
@@ -21,7 +20,8 @@
    "ee_doc_id": "9",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-06T21:47:45Z",
-   "last_observed_at": "2026-11-28T21:15:32Z",
+   "last_observed_at": "2026-12-04T21:02:26Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202302604/EE",
    "official_revision_date": "2025-07-31"
   },
   {
@@ -34,5 +34,48 @@
    "first_observed_at": "2026-09-06T21:47:45Z",
    "last_observed_at": "2026-09-06T21:47:45Z"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "202302604-b3e89d25",
+   "content_sha256": "b3e89d257b11ab87b815853be9dfb73676c17b5bc06150ebd136a7da4e610a17",
+   "text": "미간주름 0.9% 무보존제 멸균 식염수로 100 U/2.5 mL (4 U/0.1 mL)이 되도록 희석한다.(아래 <희석표> 참고) 30 ~ 33 게이지 주사바늘을 사용하여 각 눈썹주름근(corrugator muscle)의 두 곳과 눈살근(procerus muscle)의 한 곳 총 5개 부위에 0.1 mL씩 주사하여 총 20 U/0.5 mL을 주사한다.(아래 그림 참고) 눈꺼풀처짐의 합병증을 줄이기 위해 특히 큰 눈썹 억제근을 가진 환자에서는 위눈꺼풀올림근 (levator palpebrae superioris) 근처의 주사는 피한다. 안쪽 눈썹주름근과 눈썹중앙에 주사할 때는 눈주변 위모서리로부터 최소 1 cm 떨어진 곳에 주사하여야 한다. a. 눈살근(procerus muscle); b. 안쪽 눈썹주름근(medial corrugators supercilii muscle); c. 눈썹주름근의 중앙(the middle of corrugators supercilii muscle) 본제 투여 시 혈관에 투여하지 않도록 주의하여야 하며, 눈주변 가장자리 밑의 삼출을 막기 위해서 주사 전 엄지 또는 검지를 눈주변 가장자리 아래에 단단하게 놓는다. 주사하는 동안 바늘은 위쪽 중간을 향해야 하며, 주입 용량을 정확하게 해야 한다. 눈썹주름근(Corrugator muscle)과 눈둘레근(Orbicularis oculi muscle)이 이마 중간을 움직이며 미간안면주름을 만든다. 눈살근(Procerus muscle)과 눈썹내림 근육(depressor supercilii muscle)이 이마를 아래로 당긴다. 이러한 근육들에 의해 찡그림 또는 미간 주름이 생성된다. 근육의 위치, 크기, 사용은 개개인별로 다양하므로 유효한 용량은 주입된 표면 근육을 작동시키는 환자 능력에 대한 전체 관찰에 의해 결정된다. 미간주름에 대한 본제의 안전성 및 유효성은 단회투여 후 16주 동안 평가되었다. 잦은 빈도의 본제 투여에 대한 안전성 및 유효성은 임상적으로 평가되지 않았으며 권장되지 않는다. 〈 희석표 〉 첨가된 희석액 (0.9 % 염화나트륨주사) 용해상태의 농도 (U/0.1 mL) 2.5 mL 4.0",
+   "doc_id": "15",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-04T21:02:26Z",
+   "last_observed_at": "2026-12-04T21:02:26Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202302604/UD",
+   "official_revision_date": "20261204"
+  },
+  {
+   "revision_id": "202302604-29c3963f",
+   "content_sha256": "29c3963f7717bf05d33be43957b25b1e5f5a297b3dcecfcd705f6d97c3d14d72",
+   "text": "미간주름 0.9% 무보존제 멸균 식염수로 100 U/2.5 mL (4 U/0.1 mL)이 되도록 희석한다. 30 ~ 33 게이지 주사바늘을 사용하여 각 눈썹주름근(corrugator muscle)의 두 곳과 눈살근(procerus muscle)의 한 곳 총 5개 부위에 0.1 mL씩 주사하여 총 20 U/0.5 mL을 주사한다.(아래 그림 참고) 눈꺼풀처짐의 합병증을 줄이기 위해 특히 큰 눈썹 억제근을 가진 환자에서는 위눈꺼풀올림근 (levator palpebrae superioris) 근처의 주사는 피한다. 안쪽 눈썹주름근과 눈썹중앙에 주사할 때는 눈주변 위모서리로부터 최소 1 cm 떨어진 곳에 주사하여야 한다. a. 눈살근(procerus muscle); b. 안쪽 눈썹주름근(medial corrugators supercilii muscle); c. 눈썹주름근의 중앙(the middle of corrugators supercilii muscle) 본제 투여 시 혈관에 투여하지 않도록 주의하여야 하며, 눈주변 가장자리 밑의 삼출을 막기 위해서 주사 전 엄지 또는 검지를 눈주변 가장자리 아래에 단단하게 놓는다. 주사하는 동안 바늘은 위쪽 중간을 향해야 하며, 주입 용량을 정확하게 해야 한다. 눈썹주름근(Corrugator muscle)과 눈둘레근(Orbicularis oculi muscle)이 이마 중간을 움직이며 미간안면주름을 만든다. 눈살근(Procerus muscle)과 눈썹내림 근육(depressor supercilii muscle)이 이마를 아래로 당긴다. 이러한 근육들에 의해 찡그림 또는 미간 주름이 생성된다. 근육의 위치, 크기, 사용은 개개인별로 다양하므로 유효한 용량은 주입된 표면 근육을 작동시키는 환자 능력에 대한 전체 관찰에 의해 결정된다. 미간주름에 대한 본제의 안전성 및 유효성은 단회투여 후 16주 동안 평가되었다. 잦은 빈도의 본제 투여에 대한 안전성 및 유효성은 임상적으로 평가되지 않았으며 권장되지 않는다. [ 희석방법 ] 동결 건조된 이 약을 용해시키기 위해서는 방부제를 함유하지 않은 멸균 생리식염수를 사용한다. 0.9% 염화나트륨이 추천되는 희석액이다. 적당한 크기의 주사기를 사용하여 적량의 희석액을 거품이 일거나 유사한 세찬 동요가 발생하지 않도록 바이알에 서서히 넣는다. 진공 상태의 바이알 안으로 희석액이 빨려 들어가지 않았을 경우 이 바이알은 폐기해야 한다. 라벨에 용해시킨 날짜와 시간을 기록하고, 용해 후 24 시간 내에 투여하도록 한다. 희석된 액은 냉장상태(2 ～ 8℃)에서 보관한다. 이 약을 용해시켰을 때 무색투명하고 이물질이 보이지 않아야 한다. 비경구 적용제제는 투여 전 이물질 혼입 및 변색 여부를 주의하여 검사해야 한다. 이 약과 희석액에 방부제가 함유되어 있지 않으므로 1 바이알을 2명 이상의 환자에게 사용하는 것은 권장되지 않는다. 〈 희석표 〉 첨가된 희석액 (0.9 % 염화나트륨주사) 용해상태의 농도 (U/0.1 ㎖) 1.0 ㎖ 10.0 U 2.0 ㎖ 5.0 U 4.0 ㎖ 2.5 U 주의 : 이 희석액은 0.1 ㎖ 주사를 기준으로 계산한다. 또한 투여량의 증감은 주사 용량 증감에 의해 가능하다. 0.05 ㎖(투여량에서 50% 감소) - 0.15 ㎖(투여량에서 50% 증가)",
+   "doc_id": "9",
+   "normalizer_version": 3,
+   "official_revision_date": "20250731",
+   "first_observed_at": "2026-12-04T21:10:33Z",
+   "last_observed_at": "2026-12-04T21:10:33Z"
+  },
+  {
+   "revision_id": "202302604-5caf770c",
+   "content_sha256": "5caf770c4a9390923ef3c780679fee8e4f51f5276658dbe2d918ceb4900d18f4",
+   "text": "미간주름 0.9% 무보존제 멸균 식염수로 100 U/2.5 mL (4 U/0.1 mL)이 되도록 희석한다. 30 ~ 33 게이지 주사바늘을 사용하여 각 눈썹주름근(corrugator muscle)의 두 곳과 눈살근(procerus muscle)의 한 곳 총 5개 부위에 0.1 mL씩 주사하여 총 20 U/0.5 mL을 주사한다.(아래 그림 참고) 눈꺼풀처짐의 합병증을 줄이기 위해 특히 큰 눈썹 억제근을 가진 환자에서는 위눈꺼풀올림근 (levator palpebrae superioris) 근처의 주사는 피한다. 안쪽 눈썹주름근과 눈썹중앙에 주사할 때는 눈주변 위모서리로부터 최소 1 cm 떨어진 곳에 주사하여야 한다. a. 눈썹주름근의 중앙(the middle of corrugators supercilii muscle); b. 안쪽 눈썹주름근(medial corrugators supercilii muscle); c. 눈살근(procerus muscle) 본제 투여 시 혈관에 투여하지 않도록 주의하여야 하며, 눈주변 가장자리 밑의 삼출을 막기 위해서 주사 전 엄지 또는 검지를 눈주변 가장자리 아래에 단단하게 놓는다. 주사하는 동안 바늘은 위쪽 중간을 향해야 하며, 주입 용량을 정확하게 해야 한다. 눈썹주름근(Corrugator muscle)과 눈둘레근(Orbicularis oculi muscle)이 이마 중간을 움직이며 미간안면주름을 만든다. 눈살근(Procerus muscle)과 눈썹내림 근육(depressor supercilii muscle)이 이마를 아래로 당긴다. 이러한 근육들에 의해 찡그림 또는 미간 주름이 생성된다. 근육의 위치, 크기, 사용은 개개인별로 다양하므로 유효한 용량은 주입된 표면 근육을 작동시키는 환자 능력에 대한 전체 관찰에 의해 결정된다. 미간주름에 대한 본제의 안전성 및 유효성은 단회투여 후 16주 동안 평가되었다. 잦은 빈도의 본제 투여에 대한 안전성 및 유효성은 임상적으로 평가되지 않았으며 권장되지 않는다. [ 희석방법 ] 동결 건조된 이 약을 용해시키기 위해서는 방부제를 함유하지 않은 멸균 생리식염수를 사용한다. 0.9% 염화나트륨이 추천되는 희석액이다. 적당한 크기의 주사기를 사용하여 적량의 희석액을 거품이 일거나 유사한 세찬 동요가 발생하지 않도록 바이알에 서서히 넣는다. 진공 상태의 바이알 안으로 희석액이 빨려 들어가지 않았을 경우 이 바이알은 폐기해야 한다. 라벨에 용해시킨 날짜와 시간을 기록하고, 용해 후 24 시간 내에 투여하도록 한다. 희석된 액은 냉장상태(2 ～ 8℃)에서 보관한다. 이 약을 용해시켰을 때 무색투명하고 이물질이 보이지 않아야 한다. 비경구 적용제제는 투여 전 이물질 혼입 및 변색 여부를 주의하여 검사해야 한다. 이 약과 희석액에 방부제가 함유되어 있지 않으므로 1 바이알을 2명 이상의 환자에게 사용하는 것은 권장되지 않는다. 〈 희석표 〉 첨가된 희석액 (0.9 % 염화나트륨주사) 용해상태의 농도 (U/0.1 ㎖) 1.0 ㎖ 10.0 U 2.0 ㎖ 5.0 U 4.0 ㎖ 2.5 U 주의 : 이 희석액은 0.1 ㎖ 주사를 기준으로 계산한다. 또한 투여량의 증감은 주사 용량 증감에 의해 가능하다. 0.05 ㎖(투여량에서 50% 감소) - 0.15 ㎖(투여량에서 50% 증가)",
+   "doc_id": "1",
+   "normalizer_version": 3,
+   "official_revision_date": "20230831",
+   "first_observed_at": "2026-12-04T21:10:33Z",
+   "last_observed_at": "2026-12-04T21:10:33Z"
+  }
+ ],
+ "history_fetched_at": "2026-12-04T21:02:26Z",
+ "history_revision": [
+  "72b0dd4918b38907c161eff473062abe3d7a0d3f950f537d5add60382403f16e",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202302604/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-04T21:10:33Z",
+ "usage_history_revision": [
+  "b3e89d257b11ab87b815853be9dfb73676c17b5bc06150ebd136a7da4e610a17",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202302604/UD"
  ]
 }

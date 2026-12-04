@@ -12,16 +12,18 @@
  "edi_code": "652300700",
  "atc_code": "A05BA",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199501680",
- "history_fetched_at": "2026-08-27T12:31:33Z",
+ "history_fetched_at": "2026-12-04T21:05:32Z",
  "revisions": [
   {
    "revision_id": "199501680-a8692a53",
    "content_sha256": "a8692a53528b630c8dbf015b1cac705953aa61787d0efaa914bf04f478f237c1",
    "ee_text": "지속적으로 ALT가 상승되어 있는 만성 간염",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199501680/EE",
+   "ee_doc_id": "19",
    "first_observed_at": "2026-08-27T12:31:33Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199501680/EE",
+   "official_revision_date": "2018-10-10"
   },
   {
    "revision_id": "199501680-148d34f2",
@@ -41,5 +43,9 @@
    "first_observed_at": "2026-08-27T12:31:33Z",
    "last_observed_at": "2026-08-27T12:31:33Z"
   }
+ ],
+ "history_revision": [
+  "a8692a53528b630c8dbf015b1cac705953aa61787d0efaa914bf04f478f237c1",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199501680/EE"
  ]
 }

@@ -12,7 +12,6 @@
  "edi_code": "051500201",
  "atc_code": "M05BX04",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202501346",
- "history_fetched_at": "2026-09-06T21:47:56Z",
  "revisions": [
   {
    "revision_id": "202501346-32353863",
@@ -21,8 +20,32 @@
    "ee_doc_id": "1",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-06T21:47:56Z",
-   "last_observed_at": "2026-11-28T21:15:33Z",
+   "last_observed_at": "2026-12-04T21:02:27Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202501346/EE",
    "official_revision_date": "2025-05-30"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "202501346-59b9ba5c",
+   "content_sha256": "59b9ba5c332c224a3f58a48365a50e1b7da54f34a1ff0388d301d4cf3f6125d9",
+   "text": "이 약은 피하 경로만을 대상으로 하고, 정맥내, 근내, 피내 투여되어서는 안된다. 1. 다발성 골수종 및 고형암의 골전이 이 약 1 바이알(데노수맙 : 120 mg)을 매 4주 간격으로 상완, 허벅지 위쪽 또는 복부에 피하 주사한다. 필요시, 저칼슘혈증 치료 및 예방을 위해 칼슘과 비타민 D를 함께 복용한다. 2. 골거대세포종 이 약 1 바이알(데노수맙 : 120 mg)을 매 4주 간격으로 투여하되, 치료 첫 번째 달의 제8일째와 제15일째에 120 mg을 추가로 투여한다. 상완, 허벅지 위쪽 또는 복부에 피하 주사한다. 필요시, 저칼슘혈증 치료 및 예방을 위해 칼슘과 비타민 D를 함께 복용한다.",
+   "doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-04T21:02:27Z",
+   "last_observed_at": "2026-12-04T21:02:27Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202501346/UD",
+   "official_revision_date": "20250530"
+  }
+ ],
+ "history_fetched_at": "2026-12-04T21:02:27Z",
+ "history_revision": [
+  "3235386360798f2cdbb760a0798babb0cd5cad8f22dba18450351c8776ad74e9",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202501346/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-04T21:11:01Z",
+ "usage_history_revision": [
+  "59b9ba5c332c224a3f58a48365a50e1b7da54f34a1ff0388d301d4cf3f6125d9",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202501346/UD"
  ]
 }

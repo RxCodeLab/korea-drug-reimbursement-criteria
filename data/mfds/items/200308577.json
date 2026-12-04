@@ -12,7 +12,6 @@
  "edi_code": "644206620",
  "atc_code": "C10AB05",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200308577",
- "history_fetched_at": "2026-08-28T13:24:03Z",
  "revisions": [
   {
    "revision_id": "200308577-e59597a4",
@@ -20,9 +19,33 @@
    "ee_text": "원발성 고지혈증 : 고콜레스테롤혈증(IIa형), 고콜레스테롤혈증과 고트리글리세라이드혈증의 복합형(IIb형), 고트리글리세라이드혈증 (IV형)",
    "ee_doc_id": "16",
    "first_observed_at": "2026-08-28T13:24:03Z",
-   "last_observed_at": "2026-11-28T21:15:12Z",
-   "official_revision_date": "2017-09-23",
-   "normalizer_version": 3
+   "last_observed_at": "2026-12-04T21:02:25Z",
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200308577/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "200308577-19f94e4a",
+   "content_sha256": "19f94e4a35f491958b3b3aad3e00bb27fb323200b1ccbde4b93e501065da28ec",
+   "text": "○ 성인 : 페노피브레이트로서 1일 1회 160 mg을 식후 즉시 경구투여한다. ○ 소아 : 소아에 대한 이 약의 사용에 관한 임상자료는 아직 없다. 페노피브레이트는 반드시 식이요법과 병행하여 투여한다. 이 약은 빈속에서는 흡수가 덜 될 수 있으므로 식후 즉시 투여한다(145 mg 제제 제외). ○ 고령자 : 신기능이 감소되지 않은 경우 일반적으로 용량 감량이 필요하지 않다. ○ 신장애 환자 : 중등도～중증 신장애 환자(혈청 크레아티닌치 2.5 mg/dL 이상)의 경우 이 약을 투여하지 않는다.",
+   "doc_id": "16",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-04T21:02:25Z",
+   "last_observed_at": "2026-12-04T21:02:25Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200308577/UD",
+   "official_revision_date": "20170923"
+  }
+ ],
+ "history_fetched_at": "2026-12-04T21:02:25Z",
+ "history_revision": [
+  "e59597a407a7a92528f3f171dc76dd2da4c0160b5b50b46a1a96f42b59e9cb86",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200308577/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-04T21:09:57Z",
+ "usage_history_revision": [
+  "19f94e4a35f491958b3b3aad3e00bb27fb323200b1ccbde4b93e501065da28ec",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200308577/UD"
  ]
 }

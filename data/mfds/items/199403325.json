@@ -12,25 +12,32 @@
  "edi_code": "655401560",
  "atc_code": "C08DA01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199403325",
- "history_fetched_at": "2026-08-27T12:03:48Z",
+ "history_fetched_at": "2026-12-04T21:05:06Z",
  "revisions": [
   {
    "revision_id": "199403325-79a3c3f0",
    "content_sha256": "79a3c3f0216e6359a01d714460919e0f6f7f6c54a2ac4e72fa703580c4ff68b4",
    "ee_text": "(경구 : 정제, 서방형 정제·캅셀제) 협심증, 부정맥, 본태성고혈압(경증-중등도), 신성고혈압 (주사제) 협심증, 부정맥, 응급성고혈압(고혈압성발증)",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199403325/EE",
+   "ee_doc_id": "20",
    "first_observed_at": "2026-08-27T12:03:48Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199403325/EE",
+   "official_revision_date": "2019-11-14"
   },
   {
-   "revision_id": "199403325-8c8a40f3",
-   "content_sha256": "8c8a40f3a4fa8c08274454cf7efc2c60a198f73c58f78d28439836a286c56a1c",
-   "ee_text": "협심증, 관경화증, 부정맥, 본태성고혈압(경증-중등도), 신성고혈압 협심증, 부정맥, 응급성고혈압(고혈압성발증)",
+   "revision_id": "199403325-07ae3cbc",
+   "content_sha256": "07ae3cbc2afa16a5c861ea9a700c3e7feec5a171e84f5131d76c7fa0a9bcd935",
+   "ee_text": "(경구 : 정제, 서방형 정제·캅셀제) 협심증, 관경화증, 부정맥, 본태성고혈압(경증-중등도), 신성고혈압 (주사제) 협심증, 부정맥, 응급성고혈압(고혈압성발증)",
    "ee_doc_id": "17",
    "official_revision_date": "2017-09-23",
    "first_observed_at": "2026-08-27T12:03:48Z",
-   "last_observed_at": "2026-08-27T12:03:48Z"
+   "last_observed_at": "2026-08-27T12:03:48Z",
+   "normalizer_version": 3
   }
+ ],
+ "history_revision": [
+  "79a3c3f0216e6359a01d714460919e0f6f7f6c54a2ac4e72fa703580c4ff68b4",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199403325/EE"
  ]
 }

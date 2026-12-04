@@ -12,25 +12,32 @@
  "edi_code": "669800470",
  "atc_code": "J04AD01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199302671",
- "history_fetched_at": "2026-08-27T12:23:03Z",
+ "history_fetched_at": "2026-12-04T21:02:30Z",
  "revisions": [
   {
    "revision_id": "199302671-dc45eb26",
    "content_sha256": "dc45eb2628a430e2f0c140ed601e1106f056a1758c309e364d8703d70a2dfcea",
    "ee_text": "⃝ 유효균종 결핵균 ⃝ 적응증 폐결핵 및 기타 결핵증",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199302671/EE",
+   "ee_doc_id": "18",
    "first_observed_at": "2026-08-27T12:23:03Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199302671/EE",
+   "official_revision_date": "2022-09-15"
   },
   {
-   "revision_id": "199302671-5aec15b3",
-   "content_sha256": "5aec15b3d697a84b811498556151008475ca635220d882e1bbcc89be81eaa405",
-   "ee_text": "주효능효과: 폐결핵, 기타결핵증",
+   "revision_id": "199302671-b241f7a9",
+   "content_sha256": "b241f7a90bc01d49321b816976d2845f620d2183d4de1c094b86f8825da7a711",
+   "ee_text": "1.유효균종: 결핵균 2.적응증 주효능효과: 폐결핵, 기타결핵증",
    "ee_doc_id": "13",
    "official_revision_date": "2017-09-23",
    "first_observed_at": "2026-08-27T12:23:03Z",
-   "last_observed_at": "2026-08-27T12:23:03Z"
+   "last_observed_at": "2026-08-27T12:23:03Z",
+   "normalizer_version": 3
   }
+ ],
+ "history_revision": [
+  "dc45eb2628a430e2f0c140ed601e1106f056a1758c309e364d8703d70a2dfcea",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199302671/EE"
  ]
 }
