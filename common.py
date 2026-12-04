@@ -17,6 +17,7 @@ DB_PATH = DATA / "criteria.db"
 OC = os.environ.get("LAW_OC")
 
 RULE_NAME = "요양급여의 적용기준 및 방법에 관한 세부사항(약제)"
+LAW_ATTACHMENT_FORMAT_RANK = {"hwpx": 0, "hwp": 1, "pdf": 2}
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) drug-criteria-tracker/1.0"
 DATE_YYYYMMDD = re.compile(r"^\d{8}$")
@@ -35,10 +36,31 @@ _URL_ATTRIBUTE = re.compile(
 _HTML_ENTITY = re.compile(r"&(?:#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[^\t\n\f <&#;]{1,32};?)")
 _URL_CONTROLS = str.maketrans("", "", "\t\n\r")
 _URL_LIST_ATTRIBUTES = {"srcset", "imagesrcset", "ping", "archive", "itemtype"}
+_URL_ENTITY = re.compile(
+    r"&(?:#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[a-zA-Z][a-zA-Z0-9]*;|(?:amp|AMP)(?![a-zA-Z0-9=]))"
+)
+_CREDENTIAL_KEYS = "|".join(sorted(CREDENTIAL_QUERY_KEYS))
+_JSON_CREDENTIAL = re.compile(
+    rf'("(?:{_CREDENTIAL_KEYS})"\s*:\s*)("(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)',
+    re.IGNORECASE,
+)
 
 
 def today_kst() -> str:
     return datetime.now(timezone(timedelta(hours=9))).strftime("%Y%m%d")
+
+
+def validate_notice_dates(version: dict) -> None:
+    if not isinstance(version, dict):
+        raise ValueError("고시 정보가 표준 구조에 맞지 않습니다")
+    for field in ("발령일자", "시행일자"):
+        value = version.get(field)
+        try:
+            if not isinstance(value, str) or not re.fullmatch(r"[0-9]{8}", value):
+                raise ValueError
+            datetime.strptime(value, "%Y%m%d")
+        except ValueError:
+            raise ValueError(f"{field}는 유효한 YYYYMMDD 날짜여야 합니다") from None
 
 
 def parse_changes_since(value: str) -> str:
@@ -71,17 +93,43 @@ def require_oc() -> str:
     return OC
 
 
+def attachment_role(name: str) -> str:
+    normalized = name.lower()
+    checks = (
+        ("comparison", ("신구", "대비", "비교", "대조", "comparison")),
+        ("transition", ("경과", "transition")),
+        ("reason", ("개정이유", "제개정이유", "이유서", "reason")),
+        ("qa", ("질의", "응답", "q&a", "qa", "문답")),
+        ("annex", ("별지", "별첨", "부록", "annex")),
+        ("notice", ("고시", "공고", "notice")),
+    )
+    return next((role for role, terms in checks if any(term in normalized for term in terms)), "other")
+
+
+def supported_attachment_type(attachment: dict) -> bool:
+    return (attachment["format"] in LAW_ATTACHMENT_FORMAT_RANK
+            and isinstance(attachment["original_name"], str)
+            and attachment["role"] == attachment_role(attachment["original_name"]))
+
+
+def parse_url_query(url: str, *, decode_html: bool = True) -> tuple[urllib.parse.SplitResult, list[tuple[str, str]]]:
+    if decode_html:
+        url = _URL_ENTITY.sub(lambda entity: unescape(entity[0]), url)
+    parts = urllib.parse.urlsplit(url)
+    return parts, urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+
+
 def has_credential_query(url: str) -> bool:
-    """URL 쿼리에 인증정보 키가 들어 있으면 True. 해석할 수 없는 URL도 안전하지 않은 것으로 본다."""
-    for candidate in (url, unescape(url)):
-        if "law_oc" in candidate.casefold():
-            return True
-        try:
-            query = urllib.parse.parse_qsl(urllib.parse.urlsplit(candidate).query, keep_blank_values=True)
-        except ValueError:
-            return True
-        if any(key.casefold() in CREDENTIAL_QUERY_KEYS for key, _ in query):
-            return True
+    if not isinstance(url, str):
+        return True
+    try:
+        for decode_html in (False, True):
+            parts, query = parse_url_query(url, decode_html=decode_html)
+            if ("@" in parts.netloc or "law_oc" in parts.geturl().casefold()
+                    or any(key.casefold() in CREDENTIAL_QUERY_KEYS for key, _ in query)):
+                return True
+    except ValueError:
+        return True
     return False
 
 
@@ -171,37 +219,38 @@ def validate_credential_fields(value, *, replacement: str | None = None, direct:
 
 
 def credential_free_url(url: str) -> str:
-    parts = urllib.parse.urlsplit(url)
-    query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    parts, query = parse_url_query(url)
     safe_query = [
         (key, value)
         for key, value in query
         if key.casefold() not in CREDENTIAL_QUERY_KEYS
     ]
-    return urllib.parse.urlunsplit(
-        (parts.scheme, parts.netloc, parts.path, urllib.parse.urlencode(safe_query), "")
+    safe = urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc.rsplit("@", 1)[-1], parts.path, urllib.parse.urlencode(safe_query), "")
     )
+    if has_credential_query(safe):
+        raise ValueError("저장 URL에서 인증정보를 제거할 수 없습니다")
+    return safe
 
 
 def redact_url(url: str) -> str:
-    if not url.startswith(("http://", "https://")):
-        return re.sub(
-            r"https?://[^\s'\"<>]+",
-            lambda match: redact_url(match.group(0)),
-            url,
-        )
-    parts = urllib.parse.urlsplit(url)
-    if not parts.query:
-        return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
-    keys = [key for key, _ in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)]
-    query = urllib.parse.urlencode([(key, "[REDACTED]") for key in keys])
-    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, query, ""))
+    if not url.lower().startswith(("http://", "https://", "//")):
+        return re.sub(r"""(?:https?:)?//[^\s'"<>]+""", lambda match: redact_url(match[0]), url, flags=re.I)
+    try:
+        parts, query = parse_url_query(url)
+    except ValueError:
+        return "[REDACTED]"
+    safe_query = urllib.parse.urlencode([(key, "[REDACTED]") for key, _ in query])
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc.rsplit("@", 1)[-1], parts.path, safe_query, ""))
 
 
-def redact_text(text: str) -> str:
+def redact_text(text: str, *, secret: str = "") -> str:
+    text = _JSON_CREDENTIAL.sub(r'\1"[REDACTED]"', text)
+    if secret:
+        text = text.replace(secret, "[REDACTED]")
     text = redact_url(text)
     return re.sub(
-        r"(?i)\b(oc|api_key|apikey|key|token|access_token)=([^&\s'\"<>]+)",
+        rf"(?i)\b({_CREDENTIAL_KEYS})=([^&\s'\"<>]+)",
         r"\1=[REDACTED]",
         text,
     )

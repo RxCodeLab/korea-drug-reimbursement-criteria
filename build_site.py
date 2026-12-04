@@ -66,8 +66,9 @@ def load_normalized() -> list[dict]:
 
 
 def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
-                class_headings: dict[str, str]) -> list[dict]:
+                class_headings: dict[str, str] | None = None) -> list[dict]:
     names = names or {}
+    class_headings = class_headings or {}
     records: list[dict] = []
     for document in documents:
         version = document["version"]
