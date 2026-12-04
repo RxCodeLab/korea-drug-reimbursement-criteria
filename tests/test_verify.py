@@ -114,6 +114,36 @@ def test_database_check_accepts_matching_index(built_database: tuple[Path, dict[
     assert verify.validate_database(normalized) == []
 
 
+def test_database_check_rejects_changed_notice_number_and_effective_date(built_database):
+    database, normalized = built_database
+    assert verify.validate_database(normalized) == []
+    with sqlite3.connect(database) as con:
+        con.execute("UPDATE versions SET 발령번호 = ?, 효력일 = ?", ("2099-1", "20990101"))
+    errors = verify.validate_database(normalized)
+    assert len(errors) == 1 and "발령번호, 시행일자" in errors[0]
+
+
+@pytest.mark.parametrize(
+    "update, parameters, diagnostic",
+    [
+        ("발령번호 = ?, 효력일 = ?", ("2099-1", "20990101"), "발령번호, 시행일자"),
+        ("발령일자 = ?, 행정규칙명 = ?", ("20981231", "변경된 고시명"), "발령일자, 행정규칙명"),
+        ("일련번호 = ?", ("3",), "누락 예=['2'] 추가 예=['3']"),
+    ],
+)
+def test_database_check_rejects_changed_notice_without_entries(built_database, update, parameters, diagnostic):
+    database, normalized = built_database
+    other = _document([])
+    other["version"]["행정규칙일련번호"] = "2"
+    normalized["2"] = other
+    ingest._rebuild_database(list(normalized.values()))
+    assert verify.validate_database(normalized) == []
+    with sqlite3.connect(database) as con:
+        con.execute(f"UPDATE versions SET {update} WHERE 일련번호 = '2'", parameters)
+    errors = verify.validate_database(normalized)
+    assert len(errors) == 1 and diagnostic in errors[0]
+
+
 def test_database_check_rejects_entry_set_mismatch(built_database: tuple[Path, dict[str, dict]]) -> None:
     _, normalized = built_database
     (document,) = normalized.values()
@@ -315,6 +345,17 @@ def test_database_check_accepts_extra_space_between_fts_columns(built_database):
     with sqlite3.connect(database) as con:
         con.execute("DROP TABLE fts")
         con.execute(ingest.FTS_TABLE_SQL.replace("title, body", "title,  body"))
+        con.execute("INSERT INTO fts(fts) VALUES ('rebuild')")
+        con.execute("INSERT INTO fts(fts, rank) VALUES ('integrity-check', 1)")
+    assert verify.validate_database(normalized) == []
+
+
+@pytest.mark.parametrize("columns", ['"title", [body]', "'title', `body`"])
+def test_database_check_accepts_quoted_fts_columns(built_database, columns):
+    database, normalized = built_database
+    with sqlite3.connect(database) as con:
+        con.execute("DROP TABLE fts")
+        con.execute(ingest.FTS_TABLE_SQL.replace("title, body", columns))
         con.execute("INSERT INTO fts(fts) VALUES ('rebuild')")
         con.execute("INSERT INTO fts(fts, rank) VALUES ('integrity-check', 1)")
     assert verify.validate_database(normalized) == []

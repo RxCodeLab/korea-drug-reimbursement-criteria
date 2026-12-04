@@ -283,6 +283,7 @@ def validate_hira_baselines(documents, data: Path | None = None, *, required: bo
 def validate_database(normalized: dict[str, dict]) -> list[str]:
     if not DB_PATH.is_file():
         return [f"데이터베이스가 없습니다: {DB_PATH}"]
+    expected_versions = {sequence: document["version"] for sequence, document in normalized.items()}
     expected_entries = sum(len(document["entries"]) for document in normalized.values())
     entry_fields = ("body", "action", "title")
     expected_rows = {
@@ -298,7 +299,7 @@ def validate_database(normalized: dict[str, dict]) -> list[str]:
         with tempfile.TemporaryDirectory(prefix="verify-db-") as scratch:
             copy = Path(scratch) / DB_PATH.name
             shutil.copyfile(DB_PATH, copy)
-            errors.extend(_check_database_copy(copy, len(normalized), expected_rows, entry_fields))
+            errors.extend(_check_database_copy(copy, expected_versions, expected_rows, entry_fields))
     except (OSError, sqlite3.Error) as exc:
         errors.append(f"SQLite 검증 실패: {exc}")
     return errors
@@ -315,10 +316,16 @@ def _fts_definition(sql: str) -> tuple[list[str], dict[str, str]] | None:
     options: dict[str, str] = {}
     for argument in match[1].split(","):
         name, equals, value = argument.partition("=")
-        name = name.strip().casefold()
+        name = name.strip()
         if not equals:
-            columns.append(name)
+            if name.startswith("[") and name.endswith("]"):
+                name = name[1:-1]
+            elif name.startswith(("'", '"', "`")) and name.endswith(name[0]):
+                quote = name[0]
+                name = name[1:-1].replace(quote * 2, quote)
+            columns.append(name.casefold())
             continue
+        name = name.casefold()
         if name in options:
             return None
         value = value.strip()
@@ -329,7 +336,7 @@ def _fts_definition(sql: str) -> tuple[list[str], dict[str, str]] | None:
 
 
 def _check_database_copy(
-    path: Path, expected_versions: int, expected_rows: dict[tuple[str, int, str], tuple[str, ...]],
+    path: Path, expected_versions: dict[str, dict], expected_rows: dict[tuple[str, int, str], tuple[str, ...]],
     entry_fields: tuple[str, ...],
 ) -> list[str]:
     errors: list[str] = []
@@ -341,9 +348,22 @@ def _check_database_copy(
         foreign_keys = con.execute("PRAGMA foreign_key_check").fetchall()
         if foreign_keys:
             errors.append(f"SQLite foreign_key_check 결과: {foreign_keys[:5]}")
-        versions = con.execute("SELECT count(*) FROM versions").fetchone()[0]
-        if versions != expected_versions:
-            errors.append(f"SQLite 버전 수 {versions}개가 정규화 문서 수 {expected_versions}개와 다릅니다")
+        version_fields = ("발령번호", "발령일자", "시행일자", "행정규칙명")
+        version_rows = con.execute("SELECT 일련번호, 발령번호, 발령일자, 효력일, 행정규칙명 FROM versions").fetchall()
+        stored_versions = {sequence: values for sequence, *values in version_rows}
+        if len(version_rows) != len(expected_versions) or stored_versions.keys() != expected_versions.keys():
+            missing = sorted(expected_versions.keys() - stored_versions.keys())[:3]
+            extra = sorted(stored_versions.keys() - expected_versions.keys(), key=str)[:3]
+            errors.append(
+                f"SQLite 고시 {len(version_rows)}개가 정규화 고시 {len(expected_versions)}개와 일치하지 않습니다"
+                f" (누락 예={missing} 추가 예={extra})"
+            )
+        for sequence in sorted(stored_versions.keys() & expected_versions.keys()):
+            expected = expected_versions[sequence]
+            different_fields = [field for field, actual in zip(version_fields, stored_versions[sequence])
+                                if actual != expected.get(field)]
+            if different_fields:
+                errors.append(f"SQLite 고시 정보가 정규화 문서와 다릅니다: {sequence} ({', '.join(different_fields)})")
         entry_count = con.execute("SELECT count(*) FROM entries").fetchone()[0]
         wrong_owner_count = con.execute(
             "SELECT count(*) FROM entries e JOIN attachments a ON a.attachment_id = e.attachment_id "
