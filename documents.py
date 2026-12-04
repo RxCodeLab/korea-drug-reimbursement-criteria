@@ -3,42 +3,62 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 # 환경 문제(pypdf 미설치)는 문서 오류로 위장되지 않고 import 시점에 그대로 터져야 한다.
 from pypdf import PdfReader
 
-PARSER_VERSION = "documents-24-notice-rows-rhwp-0.8.4"
+from tables import (
+    _comparison_columns, _dehyphenate_cell_text, _render_table_grid, _table_is_criterion,
+    _table_lines, criterion_body_column, structure_table, table_grid,
+)
+from text_normalization import normalize_punctuation
+
+PARSER_VERSION = "documents-26-inline-table-views-rhwp-0.8.4"
+RHWP_VERSION = "0.8.4"
 _MAX_RHWP_OUTPUT = 128 * 1024 * 1024
 _MAX_STDERR = 8 * 1024
 _HEADER = re.compile(r"^\[(?:\d{3}|일반원칙)\](?:\s+\S.*)?$")
 _ACTION = re.compile(r"\[\s*(신\s*설|변\s*경|삭\s*제)\s*\]")
-# 고시 원문은 같은 구분 기호를 전각·유사 문자로 섮어 쓴다(예: `(품명∶`, `[222］`).
-# 구조 파싱은 이 표로 정규화한 텍스트만 다룬다. NFKC는 ∶(U+2236)를 바꾸지 않고
-# 본문의 로마숫자·단위 기호까지 바꾸므로 쓰지 않는다.
-_PUNCTUATION_MAP = str.maketrans({
-    "∶": ":", "：": ":",
-    "［": "[", "］": "]",
-    "（": "(", "）": ")",
-})
-
-
-def normalize_punctuation(text: str) -> str:
-    """전각·유사 구분 기호를 ASCII로 맞춘다. 항목 경계 판정은 이 결과만 본다."""
-    return text.translate(_PUNCTUATION_MAP)
-
-
 def _is_class_header(line: str) -> bool:
     return _HEADER.fullmatch(normalize_punctuation(line.strip())) is not None
 
 
 class ExtractionError(RuntimeError):
     pass
+
+
+class RhwpVersionError(ExtractionError):
+    pass
+
+
+@lru_cache(maxsize=None)
+def _check_rhwp_version(executable: str | None) -> str:
+    detected = "확인 불가"
+    if executable is not None:
+        try:
+            result = subprocess.run([executable, "--version"], check=True, stdin=subprocess.DEVNULL,
+                                    capture_output=True, timeout=10)
+            version = re.fullmatch(r"rhwp v?(\S+)", result.stdout.decode("utf-8").strip())
+            if version:
+                detected = version[1]
+                if detected == RHWP_VERSION:
+                    return executable
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            pass
+    raise RhwpVersionError(f"rhwp 버전이 일치하지 않거나 확인할 수 없습니다 (기대 버전 {RHWP_VERSION}, 감지된 버전 {detected})")
+
+
+def _rhwp_executable() -> str:
+    path = shutil.which(os.environ.get("RHWP_BIN", "rhwp"))
+    return _check_rhwp_version(os.path.abspath(path) if path else None)
 
 
 def _bounded_stderr(stderr: bytes | str | None) -> str:
@@ -50,7 +70,7 @@ def _bounded_stderr(stderr: bytes | str | None) -> str:
 
 
 def _rhwp_json(path: Path, command: str) -> dict[str, object]:
-    executable = os.environ.get("RHWP_BIN", "rhwp")
+    executable = _rhwp_executable()
     arguments = [executable, command, str(path), "--json"]
     if command == "export-text":
         arguments.extend(["--max-chars", "32000000"])
@@ -64,7 +84,7 @@ def _rhwp_json(path: Path, command: str) -> dict[str, object]:
             timeout=120,
         )
     except FileNotFoundError as exc:
-        raise ExtractionError("HWP/HWPX를 처리하려면 rhwp 0.8.4 명령이 설치되어 있어야 합니다") from exc
+        raise ExtractionError(f"HWP/HWPX를 처리하려면 rhwp {RHWP_VERSION} 명령이 설치되어 있어야 합니다") from exc
     except subprocess.TimeoutExpired as exc:
         raise ExtractionError(f"rhwp {command} 시간이 초과되었습니다: {path.name}: {_bounded_stderr(exc.stderr)}") from exc
 
@@ -110,294 +130,6 @@ def _extract_text_payload(path: Path) -> str:
     if not output:
         raise ExtractionError("rhwp가 빈 텍스트를 반환했습니다")
     return output
-
-
-_MATRIX_MARKS = frozenset({"인정", "불인정", "○", "◯", "×", "O", "X", "✓", "●", "△", "-"})
-_HYPHEN_LINEBREAK = re.compile(r"([A-Za-z])-\s*\n\s*(?=[a-z])")
-
-
-def _joined_label(parts: list[str]) -> str:
-    unique: list[str] = []
-    for part in parts:
-        if part and (not unique or unique[-1] != part):
-            unique.append(part)
-    return " ".join(unique)
-
-
-def _dehyphenate_cell_text(text: str) -> str:
-    return re.sub(r"\s+", " ", _HYPHEN_LINEBREAK.sub(r"\1", text)).strip()
-
-
-def table_grid(table: dict) -> tuple[list[list[int | None]], list[str]]:
-    rows, cols = table.get("rows"), table.get("cols")
-    if type(rows) is not int or type(cols) is not int or min(rows, cols) < 1 or rows * cols > 1_000_000:
-        return [], ["표의 행·열 수가 잘못되었습니다"]
-    grid = [[None for _ in range(cols)] for _ in range(rows)]
-    errors = []
-    for index, cell in enumerate(table["cells"]):
-        row, col, height, width = (cell.get(key) for key in ("row", "col", "rowSpan", "colSpan"))
-        if (any(type(value) is not int for value in (row, col, height, width))
-                or min(row, col) < 0 or min(height, width) < 1
-                or row + height > rows or col + width > cols):
-            errors.append(f"표 셀 좌표 또는 병합 범위가 잘못되었습니다 ({row}, {col})")
-            continue
-        for y in range(row, row + height):
-            for x in range(col, col + width):
-                if grid[y][x] is not None:
-                    errors.append(f"표 셀 병합이 겹칩니다 ({y}, {x})")
-                else:
-                    grid[y][x] = index
-    missing = sum(index is None for row in grid for index in row)
-    if missing:
-        errors.append(f"병합 후 표 격자에 비어 있는 좌표가 {missing}개 있습니다")
-    return grid, errors
-
-
-def _repair_labels(rows: list[str], columns: list[str]) -> tuple[list[str], list[str]]:
-    def repair(label: str, opposite: list[str]) -> str:
-        if label in opposite:
-            return label
-        compact = re.sub(r"\s+", "", label).casefold()
-        matches = {other for other in opposite if re.sub(r"\s+", "", other).casefold() == compact}
-        if len(matches) == 1:
-            other = matches.pop()
-            return min((label, other), key=lambda value: (value.count(" "), value.casefold(), value))
-        return label
-
-    return [repair(label, columns) for label in rows], [repair(label, rows) for label in columns]
-
-
-def _matrix(grid: list[list[str]], headers: int, label_cols: int) -> dict:
-    if not 0 < headers < len(grid) or not 0 < label_cols < len(grid[0]):
-        return {}
-    values = [row[label_cols:] for row in grid[headers:]]
-    marks = {mark for row in values for mark in row if mark}
-    if not marks <= _MATRIX_MARKS:
-        return {}
-    rows = [_joined_label(row[:label_cols]) for row in grid[headers:]]
-    columns = [
-        _joined_label([grid[row][col] for row in range(headers)])
-        for col in range(label_cols, len(grid[0]))
-    ]
-    rows, columns = _repair_labels(rows, columns)
-    if not marks and (len(rows) < 2 or len(rows) != len(columns) or set(rows) != set(columns) or "" in rows):
-        return {}
-    pairs = [
-        {"row_label": row_label, "column_label": column_label, "mark": mark}
-        for row_label, row in zip(rows, values, strict=True)
-        for column_label, mark in zip(columns, row, strict=True)
-        if mark
-    ]
-    return {"row_labels": rows, "column_labels": columns, "pairs": pairs}
-
-
-def structure_table(table: dict) -> dict:
-    cells = table.get("cells")
-    if not isinstance(cells, list) or table.get("cellCount") != len(cells) or any(
-        not isinstance(cell, dict) or not isinstance(cell.get("text"), str)
-        or not isinstance(cell.get("isHeader"), bool) or not isinstance(cell.get("nested", []), list)
-        for cell in cells
-    ):
-        return {**table, "fallback": "rhwp JSON 표의 셀 목록 또는 필드가 잘못되었습니다"}
-    cells = [
-        {**cell, "text": normalize_punctuation(cell["text"]),
-         "nested": [structure_table(child) for child in cell.get("nested", [])]}
-        for cell in cells
-    ]
-    structured = {**table, "cells": cells}
-    grid, errors = table_grid(structured)
-    header_rows = 0
-    while header_rows < len(grid) and any(
-        index is not None and cells[index]["isHeader"] for index in grid[header_rows]
-    ):
-        header_rows += 1
-    corner = grid[0][0] if grid else None
-    label_cols = cells[corner]["colSpan"] if corner is not None else 0
-    values = [
-        [_dehyphenate_cell_text(cells[index]["text"]) if index is not None else "" for index in row]
-        for row in grid
-    ]
-    matrix = _matrix(values, header_rows, label_cols)
-    shape = "matrix" if matrix else "key-value" if table["cols"] == 2 and not header_rows else "record"
-    return {**structured, "header_rows": list(range(header_rows)), "shape": shape, **matrix,
-            **({"grid_errors": errors} if errors else {})}
-
-
-def _legacy_matrix(values: list[list[str]], headers: int) -> list[str]:
-    if not 0 < headers < len(values):
-        return []
-    columns = [
-        _joined_label([row[col] for row in values[:headers]]) for col in range(len(values[0]))
-    ]
-    lines = []
-    all_marks = set()
-    for row in values[headers:]:
-        marks = [(col, value) for col, value in enumerate(row)
-                 if 0 < len(value) <= 4 and not any(char.isdigit() for char in value)]
-        mark_columns = {col for col, _ in marks}
-        label = _joined_label([value for col, value in enumerate(row) if col not in mark_columns])
-        if not label or not marks or any(not columns[col] for col, _ in marks):
-            return []
-        all_marks.update(value for _, value in marks)
-        lines.extend(f"{label} + {columns[col]}: {value}" for col, value in marks)
-    return lines if len(all_marks) <= 2 else []
-
-
-def _render_table_grid(table: dict, *, legacy_labels: bool = False) -> str:
-    if "shape" not in table and not table.get("fallback"):
-        table = structure_table(table)
-    if table.get("fallback"):
-        return "[표]\n" + "\n".join(cell["text"] for cell in table.get("cells", [])
-                                    if isinstance(cell, dict) and isinstance(cell.get("text"), str))
-    cells = table["cells"]
-    grid, _ = table_grid(table)
-    if legacy_labels:
-        values = [
-            [_dehyphenate_cell_text(cells[index]["text"]) if index is not None else "" for index in row]
-            for row in grid
-        ]
-        legacy = _legacy_matrix(values, len(table["header_rows"]))
-        if legacy:
-            return "[표]\n" + "\n".join(legacy)
-    if table["shape"] == "matrix":
-        return "[표]\n" + "\n".join(
-            f"{pair['row_label']} + {pair['column_label']}: {pair['mark']}" for pair in table["pairs"]
-        )
-    rendered = []
-    for row in grid:
-        values = []
-        for col, index in enumerate(row):
-            if col and index == row[col - 1]:
-                continue
-            if index is None:
-                values.append("")
-                continue
-            cell = cells[index]
-            nested = cell.get("nested", [])
-            value = _dehyphenate_cell_text(cell["text"])
-            if nested and not legacy_labels and len(rendered) == cell["row"]:
-                value = "\n".join([value, *(_render_table_grid(child) for child in nested)]).strip()
-            values.append(value)
-        rendered.append(" | ".join(values).rstrip(" |"))
-    return "[표]\n" + "\n".join(line for line in rendered if line.strip(" |"))
-
-
-def _nested_anchor(item: dict) -> int | None:
-    """중첩 표가 놓였던 셀 내 문단 번호(containerPath 마지막 요소)를 돌려준다."""
-    path = item.get("containerPath")
-    if isinstance(path, list) and path and isinstance(path[-1], dict):
-        anchor = path[-1].get("paragraph")
-        if not isinstance(anchor, bool) and isinstance(anchor, int) and anchor >= 0:
-            return anchor
-    return None
-
-
-def _nested_cell_lines(text: str, nested: list[dict], *, legacy_labels: bool = False) -> list[str]:
-    """셀 문단 흐름의 원래 자리에 그 셀의 중첩 표를 되살린다.
-
-    rhwp의 containerPath가 표가 차지하던 문단 번호를 주므로 그 위치(빈 줄)에
-    표를 넣는다. 앵커가 없거나 범위를 벗어나면 셀 뒤에 잇는다. 표가 놓인 셀에서
-    바로 렌더링해 다른 셀로 옮겨 붙지 않게 한다.
-    """
-    paragraphs = text.split("\n")
-    anchored: dict[int, list[str]] = {}
-    pending: list[str] = []
-    for item in nested:
-        rendered = _render_table_grid(item, legacy_labels=legacy_labels)
-        anchor = _nested_anchor(item)
-        if anchor is not None and anchor < len(paragraphs):
-            anchored.setdefault(anchor, []).append(rendered)
-        else:
-            pending.append(rendered)
-    if anchored:
-        pieces: list[str] = []
-        for index, paragraph in enumerate(paragraphs):
-            tables = anchored.get(index)
-            if tables is None:
-                pieces.append(paragraph)
-                continue
-            if paragraph.strip():
-                pieces.append(paragraph)
-            pieces.extend(tables)
-        body = "\n".join(pieces).strip()
-    else:
-        body = text.strip()
-    return [line for line in [body, *pending] if line]
-
-
-def _table_lines(
-    table: object, *, legacy_labels: bool = False, criterion_rows: list[tuple[int, int, int]] | None = None,
-) -> list[str]:
-    if not isinstance(table, dict):
-        raise ExtractionError("rhwp JSON 표 항목이 잘못되었습니다")
-    rows = table.get("rows")
-    cols = table.get("cols")
-    cells = table.get("cells")
-    cell_count = table.get("cellCount")
-    if (isinstance(rows, bool) or not isinstance(rows, int) or rows < 0
-            or isinstance(cols, bool) or not isinstance(cols, int) or cols < 0
-            or not isinstance(cells, list) or cell_count != len(cells)):
-        raise ExtractionError("rhwp JSON 표 구조가 잘못되었습니다")
-    grouped: dict[int, list[tuple[int, bool, str, int, list[dict]]]] = {}
-    seen: set[tuple[int, int]] = set()
-    for cell in cells:
-        if not isinstance(cell, dict):
-            raise ExtractionError("rhwp JSON 표 셀이 잘못되었습니다")
-        row, column, text, is_header = cell.get("row"), cell.get("col"), cell.get("text"), cell.get("isHeader")
-        row_span, col_span = cell.get("rowSpan"), cell.get("colSpan")
-        if (isinstance(row, bool) or not isinstance(row, int) or not 0 <= row < rows
-                or isinstance(column, bool) or not isinstance(column, int) or not 0 <= column < cols
-                or isinstance(row_span, bool) or not isinstance(row_span, int) or row_span < 1
-                or isinstance(col_span, bool) or not isinstance(col_span, int) or col_span < 1
-                or not isinstance(is_header, bool) or not isinstance(text, str)
-                or (row, column) in seen):
-            raise ExtractionError("rhwp JSON 표 셀 필드가 잘못되었습니다")
-        seen.add((row, column))
-        nested = cell.get("nested", [])
-        if not isinstance(nested, list) or not all(isinstance(item, dict) for item in nested):
-            raise ExtractionError("rhwp JSON 중첩 표 구조가 잘못되었습니다")
-        grouped.setdefault(row, []).append((column, is_header, text, col_span, nested))
-
-    selected_columns = _comparison_columns(table)
-
-    lines: list[str] = []
-    position = 0
-    for _, row_cells in sorted(grouped.items()):
-        if all(is_header for _, is_header, _, _, _ in row_cells):
-            continue
-        start = position
-        body_start = None
-        for column, _, text, col_span, nested in sorted(row_cells):
-            if selected_columns is not None and (column not in selected_columns or col_span == cols):
-                continue
-            if text.strip() or nested:
-                if column == 1 and cols == 2:
-                    body_start = position
-                segments = _nested_cell_lines(text, nested, legacy_labels=legacy_labels)
-                lines.extend(segments)
-                position += sum(segment.count("\n") + 1 for segment in segments)
-        if criterion_rows is not None and body_start is not None and start < body_start < position:
-            criterion_rows.append((start, body_start, position))
-    return lines
-
-
-def _comparison_columns(table: dict) -> set[int] | None:
-    headers = [
-        (cell["col"], re.sub(r"\s+", "", cell["text"]), cell["colSpan"])
-        for cell in table["cells"] if cell["isHeader"]
-    ]
-    current = any(text.startswith("현행") for _, text, _ in headers)
-    reason = any(text == "사유" for _, text, _ in headers)
-    revision = next(((col, span) for col, text, span in headers if text.startswith("개정")), None)
-    if not (current and reason and revision):
-        return None
-    column, width = revision
-    selected = set(range(column, column + width))
-    if width == 1:
-        division = [col for col, text, _ in headers if text == "구분"]
-        if division:
-            selected.add(min(division))
-    return selected
 
 
 @dataclass
@@ -455,7 +187,7 @@ def _document_events(path: Path) -> list[tuple[tuple[int, int, int] | None, str]
         return _paragraph_events(path)
     with tempfile.TemporaryDirectory() as directory:
         converted = Path(directory) / "source.hwpx"
-        executable = os.environ.get("RHWP_BIN", "rhwp")
+        executable = _rhwp_executable()
         try:
             subprocess.run([executable, "export-hwpx", str(path), str(converted)],
                            check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
@@ -466,11 +198,6 @@ def _document_events(path: Path) -> list[tuple[tuple[int, int, int] | None, str]
 
 def _table_position(table: dict) -> tuple[int, int, int]:
     return table["section"], table["paragraph"], table["control"]
-
-
-def _table_is_criterion(table: dict) -> bool:
-    headings = {re.sub(r"\s+", "", cell["text"]) for cell in table["cells"] if cell["row"] == 0}
-    return "구분" in headings and any(heading.startswith("세부인정기준") for heading in headings)
 
 
 def _tables_at_positions(tables: list[dict]) -> dict[tuple[int, int, int], dict]:
@@ -517,9 +244,7 @@ def _reconstruct_tables(
                 comparison = True
             table_rows = []
             is_criterion = _table_is_criterion(table)
-            has_body_column = any(cell["row"] == 0 and cell["col"] == 1
-                                  and re.sub(r"\s+", "", cell["text"]).startswith("세부인정기준")
-                                  for cell in table["cells"])
+            has_body_column = criterion_body_column(table)
             if is_criterion or is_comparison:
                 rendered = _table_lines(table, legacy_labels=not preserve_prose,
                                         criterion_rows=table_rows if has_body_column and not is_comparison else None)

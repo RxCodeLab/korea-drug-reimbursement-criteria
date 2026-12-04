@@ -531,7 +531,7 @@ def matching_mohw_copies(row, by_identity):
         return
     for version, entry in by_identity[identity]:
         if (version["발령번호"] == row["notice_no"] and version["시행일자"] == row["effective"]
-                and hira_body == body_key(entry["body"])):
+                and hira_body == body_key(entry.get("source_body", entry["body"]))):
             yield mohw_copy_evidence(version, entry)
 
 
@@ -540,7 +540,7 @@ def mohw_copy_evidence(version, entry):
         "item_id": entry["block_identity"],
         "notice_no": version["발령번호"],
         "effective": version["시행일자"],
-        "body_sha256": hashlib.sha256(body_key(entry["body"]).encode()).hexdigest(),
+        "body_sha256": hashlib.sha256(body_key(entry.get("source_body", entry["body"])).encode()).hexdigest(),
     }
 
 
@@ -633,7 +633,7 @@ def mohw_index(documents):
                 by_identity[entry["block_identity"]].append(record)
                 if entry.get("title"):
                     by_stem[criterion_label(entry["title"])[0]].append(record)
-                body = normalize_punctuation(entry["body"])
+                body = normalize_punctuation(entry.get("source_body", entry["body"]))
                 for marker in PREVIOUS_NOTICE.finditer(body):
                     effective = previous_notice_date(body, marker.end())
                     by_predecessor[marker["notice"], effective].append(record)

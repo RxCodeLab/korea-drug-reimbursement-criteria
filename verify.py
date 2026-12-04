@@ -7,7 +7,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable
@@ -17,9 +17,10 @@ from common import (
     DATA, DB_PATH, RAW, has_credential_query, is_official_https_url, validate_credential_fields,
     validate_mfds_source, validate_notice_dates,
 )
-from documents import PARSER_VERSION, normalize_punctuation, table_grid
+from documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document, normalize_punctuation
+from tables import llm_view, round_trip_error, table_grid, view_ranges, walk_tables as _walk_tables
 from fetch_mfds import CAUTIONS_PATH, EE, SCHEMA_VERSION, UD, DocSpec
-from ingest import FTS_TABLE_SQL, RE_PUMMYEONG, _SCHEMA_VERSION, _fingerprint, norm_title, select_renditions
+from ingest import FTS_TABLE_SQL, RE_PUMMYEONG, _SCHEMA_VERSION, _fingerprint, norm_title, parse_annex_entries, select_renditions
 from outline import entry_trees, render_text, walk_nodes
 
 NORMALIZED = DATA / "normalized"
@@ -90,7 +91,7 @@ def entry_boundary_errors(document: dict) -> list[str]:
             limit = MAX_PRODUCT_LIST_TITLE_CHARS
         if len(title) > limit:
             errors.append(f"항목 제목이 {limit}자를 넘습니다(본문이 제목에 섞임): {title[:60]}…")
-        for line in entry["body"].split("\n"):
+        for line in entry.get("source_body", entry["body"]).split("\n"):
             if RE_ITEM_HEADER_LINE.fullmatch(line.strip()) or RE_ANNEX_START.fullmatch(line.strip()):
                 errors.append(f"항목 본문에 다른 항목 헤더 {line.strip()}이 들어 있습니다: {title[:60]}")
                 break
@@ -126,17 +127,61 @@ def revision_title_errors(documents: Iterable[dict]) -> list[str]:
     return sorted(errors)
 
 
-def _walk_tables(tables: Iterable[dict]):
-    for table in tables:
-        yield table
-        if not table.get("fallback"):
-            for cell in table["cells"]:
-                yield from _walk_tables(cell.get("nested", ()))
-
-
 def table_errors(document: dict) -> list[str]:
     errors = []
     notice = document["version"]["발령번호"]
+    for entry in document["entries"]:
+        body = entry["body"]
+        source = entry.get("source_body", body)
+        last = last_source = 0
+        facts = {}
+        expected_facts = Counter()
+        roots = entry.get("tables", ())
+        for table in _walk_tables(roots):
+            if table.get("fallback") or table.get("grid_errors"):
+                continue
+            where = f"{notice}호 {entry['title']} 표 {table['index']}"
+            view = table.get("view")
+            if view is None:
+                errors.append(f"{where}: 표 보기 정보가 없습니다")
+                continue
+            try:
+                text = llm_view(table, entry["title"], view["heading"])
+            except ValueError as exc:
+                errors.append(f"{where}: 셀에서 사실 줄을 만들 수 없습니다 ({exc})")
+                continue
+            facts[text] = where
+            if view["inline"]:
+                expected_facts[text] += 1
+            else:
+                error = round_trip_error(table, text, entry["title"], view["heading"])
+                if error:
+                    errors.append(f"{where}: {error}")
+        for text, where in facts.items():
+            if text not in body:
+                continue
+            copies = sum(1 for _ in re.finditer(rf"^{re.escape(text)}$", body, re.MULTILINE))
+            if copies > expected_facts[text]:
+                errors.append(f"{where}: 같은 셀 내용의 사실 줄이 본문에 중복되었습니다")
+        for table in view_ranges(roots):
+            view = table["view"]
+            start, end = view["start"], view["end"]
+            where = f"{notice}호 {entry['title']} 표 {table['index']}"
+            if not last <= start < end <= len(body) or (start and body[start - 1] != "\n") or (
+                end < len(body) and body[end] != "\n"
+            ):
+                errors.append(f"{where}: LLM 표 범위가 잘못되었습니다")
+                continue
+            source_start, source_end = view.get("source_start", -1), view.get("source_end", -1)
+            if (not last_source <= source_start < source_end <= len(source)
+                    or source[last_source:source_start] != body[last:start]):
+                errors.append(f"{where}: 표를 치환한 위치 밖의 본문이 원문과 다릅니다")
+            last, last_source = end, source_end
+            error = round_trip_error(table, body[start:end], entry["title"], view["heading"])
+            if error:
+                errors.append(f"{where}: {error}")
+        if source[last_source:] != body[last:]:
+            errors.append(f"{notice}호 {entry['title']}: 마지막 표 이후의 본문이 원문과 다릅니다")
     for attachment in document["attachments"]:
         ordinal = attachment["ordinal"]
         tables = [table for entry in document["entries"] if entry["attachment_ordinal"] == ordinal
@@ -358,6 +403,7 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path) -> Non
         if (record.get("parser_version") != PARSER_VERSION or record.get("selected") is not selected
                 or record.get("parser_status") not in statuses):
             raise ValueError(f"첨부파일의 출처 파싱 정보가 올바르지 않습니다: {ordinal}")
+    entries_by_attachment = defaultdict(list)
     for entry in document["entries"]:
         ordinal = entry["attachment_ordinal"]
         if type(ordinal) is not int:
@@ -366,6 +412,34 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path) -> Non
         if (attachment is None or attachment["sha256"] != entry["attachment_sha256"]
                 or attachment["parser_status"] != "complete"):
             raise ValueError("항목의 출처 정보가 일치하지 않습니다")
+        entries_by_attachment[ordinal].append(entry)
+    for ordinal, attachment in source.items():
+        entries = entries_by_attachment[ordinal]
+        record = parsed[ordinal]
+        if ordinal in selected_ordinals and attachment["role"] == "annex":
+            _verify_table_attachment(version_dir, attachment, record, entries)
+        elif (record.get("table_count", 0) or record.get("unattached_tables")
+              or any(entry.get("tables") or "source_body" in entry for entry in entries)):
+            raise ValueError(f"선택된 별지 외 첨부에 정규화된 표 항목이 있습니다: 첨부 {ordinal}")
+
+
+def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, entries: list[dict]) -> None:
+    ordinal = attachment["ordinal"]
+    expected = {}
+    mismatch = f"첨부에서 다시 파싱한 별지 항목·본문·표가 정규화 자료와 다릅니다: 첨부 {ordinal}"
+    try:
+        text = extract_document(version_dir / attachment["stored_name"], attachment["format"], annex=True)
+        source_count = len(getattr(text, "tables", ()))
+        stored_count = record.get("table_count", 0)
+        if type(stored_count) is not int or stored_count != source_count:
+            raise ValueError(f"{mismatch} (원본 표 {source_count}개, 정규화 표 {stored_count}개)")
+        expected_entries = parse_annex_entries(text, attachment, expected)
+    except RhwpVersionError:
+        raise
+    except ExtractionError as exc:
+        raise ValueError(f"별지 원본 첨부를 다시 파싱하지 못했습니다: 첨부 {ordinal} ({exc})") from exc
+    if entries != expected_entries or record.get("unattached_tables", []) != expected.get("unattached_tables", []):
+        raise ValueError(mismatch)
 
 
 def read_mfds_cautions(path: Path) -> Iterable[dict]:
@@ -449,6 +523,8 @@ def validate(*, outline_warnings: list[str] | None = None) -> list[str]:
             if boundary_errors:
                 raise ValueError("; ".join(boundary_errors))
             normalized[sequence] = document
+        except RhwpVersionError as exc:
+            return [str(exc)]
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             errors.append(f"{path}: {exc}")
     if set(metas) != set(normalized):

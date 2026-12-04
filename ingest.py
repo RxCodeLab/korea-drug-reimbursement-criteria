@@ -17,7 +17,9 @@ from common import (
     DATA, DB_PATH, LAW_ATTACHMENT_FORMAT_RANK, RAW, has_credential_query,
     supported_attachment_type, validate_notice_dates,
 )
-from documents import PARSER_VERSION, ExtractedText, ExtractionError, _render_table_grid, extract_document, normalize_punctuation
+from documents import PARSER_VERSION, ExtractedText, ExtractionError, RhwpVersionError, extract_document, normalize_punctuation
+from outline import heading_path
+from tables import entry_views, matrix_tables, replace_flat_matrix
 
 NORMALIZED = DATA / "normalized"
 _SCHEMA_VERSION = 1
@@ -503,31 +505,6 @@ def split_annex(
     return result, other_sections
 
 
-def _matrix_tables(table: dict) -> Iterator[dict]:
-    if table.get("fallback"):
-        return
-    if table["shape"] == "matrix":
-        yield table
-    for cell in table["cells"]:
-        for child in cell["nested"]:
-            yield from _matrix_tables(child)
-
-
-def _replace_flat_matrix(body: str, table: dict) -> str | None:
-    chars = [(char, offset) for offset, char in enumerate(body) if not char.isspace() and char != "-"]
-    compact = "".join(char for char, _ in chars)
-    cells = sorted(table["cells"], key=lambda cell: (cell["row"], cell["col"]))
-    if cells and re.sub(r"\s+", "", cells[0]["text"]) == "구분":
-        cells = cells[1:]
-    label = "".join(cell["text"] for cell in cells)
-    target = re.sub(r"[\s-]+", "", label)
-    start = compact.find(target)
-    if not target or start < 0 or compact.find(target, start + 1) >= 0:
-        return None
-    first, last = chars[start][1], chars[start + len(target) - 1][1] + 1
-    return body[:first] + _render_table_grid(table) + body[last:]
-
-
 def _product_ranges(text: str) -> Iterator[tuple[int, int]]:
     last_end = 0
     for marker in RE_PUMMYEONG.finditer(text):
@@ -622,8 +599,8 @@ def _existing_annex_text(parsed: list[dict], page_text: str) -> tuple[list[dict]
             continue
         entry.setdefault("tables", []).extend(tables)
         for table in tables:
-            for matrix in _matrix_tables(table):
-                body = _replace_flat_matrix(entry["body"], matrix)
+            for matrix in matrix_tables(table):
+                body = replace_flat_matrix(entry["body"], matrix)
                 if body is None:
                     entry["body"] = positioned["body"]
                     break
@@ -742,6 +719,54 @@ def _attachment_path(version_dir: Path, attachment: dict[str, Any]) -> Path:
     return path
 
 
+def parse_annex_entries(text: str, attachment: dict, record: dict) -> list[dict]:
+    entries = []
+    parsed, sections = split_annex(text, include_matching_title=True)
+    if page_text := getattr(text, "page_text", ""):
+        parsed, old_sections = _existing_annex_text(parsed, normalize_punctuation(page_text))
+        for section in sections:
+            if not section.get("tables"):
+                continue
+            previous = next((item for item in old_sections if item["title"] == section["title"]), None)
+            if previous is None:
+                old_sections.append(section)
+            else:
+                previous["tables"] = section["tables"]
+        sections = old_sections
+    placements = getattr(text, "tables", ())
+    if placements:
+        attached = {table["index"] for entry in [*parsed, *sections] for table in entry.get("tables", ())}
+        record["table_count"] = len(placements)
+        record["unattached_tables"] = [
+            item.table for item in placements if item.table["index"] not in attached
+        ]
+    if not parsed:
+        raise ExtractionError("별지에서 유효한 기준 블록을 찾지 못했습니다")
+    for entry in [*parsed, *sections]:
+        if tables := entry.get("tables"):
+            source_body = entry["body"]
+            entry["body"], entry["tables"] = entry_views(source_body, entry["title"], tables, heading_path)
+            if entry["body"] != source_body:
+                entry["source_body"] = source_body
+    row_counts: Counter[tuple[str, str]] = Counter()
+    for block in parsed:
+        key = norm_title(block["class_no"], block["title"])
+        identity = _PUBLISHED_IDENTITIES.get((attachment["sha256"], key), key)
+        block_key = identity, block["action"]
+        row_counts[block_key] += 1
+        row = row_counts[block_key]
+        entries.append({**block, "attachment_ordinal": attachment["ordinal"],
+                        "attachment_sha256": attachment["sha256"], "block_identity": identity,
+                        **({"row_ordinal": row} if row > 1 else {})})
+    for number, section in enumerate(sections, 1):
+        entries.append({"action": "annex", "class_no": "", "class_header": "",
+                        "title": section["title"], "body": section["body"],
+                        "attachment_ordinal": attachment["ordinal"], "attachment_sha256": attachment["sha256"],
+                        "block_identity": f"__annex__{attachment['sha256']}__{number}",
+                        **({key: section[key] for key in ("tables", "source_body") if key in section})})
+    return entries
+
+
 def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
     fingerprint = _fingerprint(meta)
     output_path = NORMALIZED / f"{meta['version']['행정규칙일련번호']}.json"
@@ -793,50 +818,15 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
                 raise ExtractionError("문서에서 텍스트를 추출하지 못했습니다")
             record["parser_status"] = "complete"
             if attachment["role"] == "annex":
-                parsed, sections = split_annex(text, include_matching_title=True)
-                if page_text := getattr(text, "page_text", ""):
-                    parsed, old_sections = _existing_annex_text(parsed, normalize_punctuation(page_text))
-                    for section in sections:
-                        if not section.get("tables"):
-                            continue
-                        previous = next((item for item in old_sections if item["title"] == section["title"]), None)
-                        if previous is None:
-                            old_sections.append(section)
-                        else:
-                            previous["tables"] = section["tables"]
-                    sections = old_sections
-                placements = getattr(text, "tables", ())
-                if placements:
-                    attached = {table["index"] for entry in [*parsed, *sections] for table in entry.get("tables", ())}
-                    record["table_count"] = len(placements)
-                    record["unattached_tables"] = [
-                        item.table for item in placements if item.table["index"] not in attached
-                    ]
-                if not parsed:
-                    raise ExtractionError("별지에서 유효한 기준 블록을 찾지 못했습니다")
-                row_counts: Counter[tuple[str, str]] = Counter()
-                for block in parsed:
-                    key = norm_title(block["class_no"], block["title"])
-                    identity = _PUBLISHED_IDENTITIES.get((attachment["sha256"], key), key)
-                    block_key = identity, block["action"]
-                    row_counts[block_key] += 1
-                    row = row_counts[block_key]
-                    entries.append({**block, "attachment_ordinal": attachment["ordinal"],
-                                    "attachment_sha256": attachment["sha256"], "block_identity": identity,
-                                    **({"row_ordinal": row} if row > 1 else {})})
-                # Non-criteria annexes are kept as documents, like notices and Q&A files.
-                for number, section in enumerate(sections, 1):
-                    entries.append({"action": "annex", "class_no": "", "class_header": "",
-                                    "title": section["title"], "body": section["body"],
-                                    "attachment_ordinal": attachment["ordinal"], "attachment_sha256": attachment["sha256"],
-                                    "block_identity": f"__annex__{attachment['sha256']}__{number}",
-                                    **({"tables": section["tables"]} if "tables" in section else {})})
+                entries.extend(parse_annex_entries(text, attachment, record))
             else:
                 identity = f"__{attachment['role']}__{attachment['sha256']}"
                 entries.append({"action": attachment["role"], "class_no": "", "class_header": "",
                                 "title": attachment["original_name"], "body": text,
                                 "attachment_ordinal": attachment["ordinal"], "attachment_sha256": attachment["sha256"],
                                 "block_identity": identity})
+        except RhwpVersionError:
+            raise
         except (ExtractionError, RuntimeError) as exc:
             record["parser_status"] = "failed"
             record["parser_error"] = str(exc)
@@ -923,4 +913,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RhwpVersionError as exc:
+        raise SystemExit(str(exc)) from None

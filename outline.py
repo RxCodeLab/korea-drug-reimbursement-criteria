@@ -1,5 +1,7 @@
 from collections import Counter
 
+from tables import llm_view, view_ranges
+
 
 KOREAN_MARKERS = "가나다라마바사아자차카타파하"
 SPECIAL_MARKERS = "□○-ㆍ·※"
@@ -48,8 +50,29 @@ def _marker(line):
     return line[:end + 1 + opening], rank, index
 
 
-def table_block(lines):
-    return {"kind": "table", "text": "\n".join(lines)}
+def heading_path(body):
+    stack = []
+    note = ""
+    bracket = ""
+    for line in body.split("\n"):
+        label = line.strip()
+        marker = _marker(label)
+        if marker and marker[1] is not None:
+            _, rank, _ = marker
+            while stack and stack[-1][0] >= rank:
+                stack.pop()
+            stack.append((rank, label))
+            note = bracket = ""
+        elif label.startswith("※") and len(label) < 45:
+            note, bracket = label, ""
+        elif label.startswith("[") and label.endswith("]") and label != "[표]" and len(label) < 60:
+            bracket = label
+    return " > ".join([label for _, label in stack] + [label for label in (note, bracket) if label])
+
+
+def table_block(lines, table=None, title=""):
+    text = llm_view(table, title, table["view"]["heading"]) if table else "\n".join(lines)
+    return {"kind": "table", "text": text}
 
 
 def _node_id(parent_id, segment):
@@ -63,6 +86,15 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None):
     lines = body.split("\n") if body else []
     stripped = [line.strip() for line in lines]
     markers = [_marker(line) for line in stripped]
+    offset = 0
+    line_numbers = {}
+    for index, line in enumerate(lines):
+        line_numbers[offset] = index
+        line_numbers[offset + len(line)] = index + 1
+        offset += len(line) + 1
+    structured = {line_numbers[view["start"]]: (line_numbers[view["end"]], table)
+                  for table in view_ranges(tables or ())
+                  if (view := table["view"])["start"] in line_numbers and view["end"] in line_numbers}
     stack = []
     sibling_counts = {}
     last_numbers = {}
@@ -86,12 +118,16 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None):
             kind = "item" if rank is not None else "special"
             node = {"kind": kind, "text": lines[start]}
             segment = marker
-        elif line == "[표]":
+        elif start in structured or line == "[표]":
             if special is not None:
                 parent = special
-            while position < len(lines) and stripped[position] and markers[position] is None:
-                position += 1
-            node = table_block(lines[start:position])
+            if start in structured:
+                position, table = structured[start]
+                node = table_block(lines[start:position], table, metadata.get("title", ""))
+            else:
+                while position < len(lines) and stripped[position] and markers[position] is None and position not in structured:
+                    position += 1
+                node = table_block(lines[start:position])
             segment = f"@table-{start + 1}"
         else:
             if not line or _is_separator(line):
@@ -191,4 +227,4 @@ def entry_trees(document):
             "attachment_ordinal": ordinal,
             "attachment_sha256": entry["attachment_sha256"],
         }
-        yield entry, parse(entry["body"], front_matter=metadata, entry_id=entry_id)
+        yield entry, parse(entry["body"], entry.get("tables"), front_matter=metadata, entry_id=entry_id)

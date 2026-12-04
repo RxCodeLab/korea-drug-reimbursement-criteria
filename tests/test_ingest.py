@@ -49,16 +49,27 @@ def test_select_renditions_prefers_hwpx_per_role_and_stem() -> None:
     assert [item["ordinal"] for item in ingest.select_renditions(attachments)] == [2, 1]
 
 
-def test_rhwp_extracts_ordered_pages_for_hwp_and_hwpx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def fake_rhwp_binary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    binary = tmp_path / "rhwp"
+    binary.touch(mode=0o755)
+    monkeypatch.setenv("RHWP_BIN", str(binary))
+    return str(binary)
+
+
+def test_rhwp_extracts_ordered_pages_for_hwp_and_hwpx(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_rhwp_binary: str,
+) -> None:
     source = tmp_path / "source.hwp"
     source.write_bytes(b"fixture")
-    binary = str(tmp_path / "rhwp")
-    monkeypatch.setenv("RHWP_BIN", binary)
+    binary = fake_rhwp_binary
     calls: list[list[str]] = []
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
         calls.append(command)
-        if command[1] == "export-tables":
+        if command[1] == "--version":
+            output = b"rhwp v0.8.4\n"
+        elif command[1] == "export-tables":
             output = _tables_payload([])
         else:
             output = _rhwp_payload([{"page": 1, "text": "first"}, {"page": 2, "text": "second"}])
@@ -69,10 +80,35 @@ def test_rhwp_extracts_ordered_pages_for_hwp_and_hwpx(tmp_path: Path, monkeypatc
     monkeypatch.setattr(documents.subprocess, "run", fake_run)
     assert documents.extract_document(source, "hwp") == "first\nsecond"
     assert documents.extract_document(source, "hwpx") == "first\nsecond"
-    assert calls == [
+    assert calls == [[binary, "--version"]] + [
         [binary, "export-tables", str(source), "--json"],
         [binary, "export-text", str(source), "--json", "--max-chars", "32000000"],
     ] * 2
+
+
+@pytest.mark.parametrize(("version_output", "detected"), [
+    (b"rhwp v0.8.5\n", "0.8.5"),
+    (b"unknown\n", "확인 불가"),
+    (b"\xff\n", "확인 불가"),
+])
+def test_rhwp_checks_the_selected_binary_before_parsing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version_output: bytes, detected: str,
+) -> None:
+    binary = tmp_path / "rhwp"
+    binary.touch(mode=0o755)
+    monkeypatch.delenv("RHWP_BIN", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        payload = version_output if command[1] == "--version" else _rhwp_payload([{"page": 1, "text": "정상"}])
+        return subprocess.CompletedProcess(command, 0, payload, b"")
+
+    monkeypatch.setattr(documents.subprocess, "run", fake_run)
+    with pytest.raises(documents.ExtractionError, match=f"기대 버전 0.8.4.*감지된 버전 {detected}"):
+        documents.extract_document(tmp_path / "source.hwp", "hwp", annex=False)
+    assert calls == [[str(binary), "--version"]]
 
 
 @pytest.mark.parametrize(
@@ -84,20 +120,23 @@ def test_rhwp_extracts_ordered_pages_for_hwp_and_hwpx(tmp_path: Path, monkeypatc
     ],
 )
 def test_rhwp_rejects_malformed_truncated_or_unordered_json(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stdout: bytes
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stdout: bytes, fake_rhwp_binary: str,
 ) -> None:
     source = tmp_path / "source.hwpx"
     source.write_bytes(b"fixture")
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.CompletedProcess(command, 0, stdout, b"")
+        output = b"rhwp v0.8.4\n" if command[1] == "--version" else stdout
+        return subprocess.CompletedProcess(command, 0, output, b"")
 
     monkeypatch.setattr(documents.subprocess, "run", fake_run)
     with pytest.raises(documents.ExtractionError):
         documents.extract_document(source, "hwpx")
 
 
-def test_rhwp_reconstructs_structured_tables_in_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rhwp_reconstructs_structured_tables_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_rhwp_binary: str,
+) -> None:
     source = tmp_path / "source.hwpx"
     source.write_bytes(b"fixture")
     tables = [
@@ -118,7 +157,8 @@ def test_rhwp_reconstructs_structured_tables_in_order(tmp_path: Path, monkeypatc
     monkeypatch.setattr(documents, "_table_is_criterion", lambda _: True)
 
     def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.CompletedProcess(command, 0, _tables_payload(tables), b"")
+        output = b"rhwp v0.8.4\n" if command[1] == "--version" else _tables_payload(tables)
+        return subprocess.CompletedProcess(command, 0, output, b"")
 
     monkeypatch.setattr(documents.subprocess, "run", fake_run)
     blocks = ingest.split_blocks(documents.extract_document(source, "hwpx"))
@@ -1046,8 +1086,8 @@ def test_real_rhwp_normalizes_tracked_hwpx_annex(tmp_path: Path, monkeypatch: py
         "222", "신설",
         "Budesonide + Formoterol fumarate + Glycopyrronium bromide 흡입제 (품명:브레즈트리에어로스피어흡입제 160/7.2/5.0마이크로그램)",
     )
-    assert hashlib.sha256(sirolimus["body"].encode()).hexdigest() == "618cdadb184dbb3d8006251729874b1842f76dd8469d9faf2bf74b780f19d117"
-    assert hashlib.sha256(inhaler["body"].encode()).hexdigest() == "0c57798e4ec5ebdc0cd300fbe8381369bd9ec7f26282a45d5b98e7ba9523f695"
+    assert hashlib.sha256(sirolimus.get("source_body", sirolimus["body"]).encode()).hexdigest() == "618cdadb184dbb3d8006251729874b1842f76dd8469d9faf2bf74b780f19d117"
+    assert hashlib.sha256(inhaler.get("source_body", inhaler["body"]).encode()).hexdigest() == "0c57798e4ec5ebdc0cd300fbe8381369bd9ec7f26282a45d5b98e7ba9523f695"
 
 
 def test_real_rhwp_restores_only_product_spaces_absent_from_source(
