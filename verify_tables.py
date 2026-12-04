@@ -10,7 +10,6 @@ from typing import Iterable
 from criteria_annex import parse_annex_entries
 from criteria_constants import RE_PUMMYEONG
 from documents import ExtractionError, PositionedTable, RhwpVersionError, extract_document
-from shared_qa import apply_records, record_warnings
 from tables import llm_view, round_trip_error, table_grid, view_ranges
 from tables import walk_tables as _walk_tables
 
@@ -73,7 +72,7 @@ def table_errors(document: dict) -> list[str]:
     for attachment in document["attachments"]:
         ordinal = attachment["ordinal"]
         tables = [table for entry in document["entries"] if entry["attachment_ordinal"] == ordinal
-                  for table in _owned_tables(entry, entry)]
+                  for table in _owned_tables(entry)]
         unattached = attachment.get("unattached_tables", [])
         for table in unattached:
             errors.append(f"{notice}호 첨부 {ordinal}: 표 {table['index']}의 소속 항목을 찾지 못했습니다")
@@ -109,10 +108,8 @@ def table_errors(document: dict) -> list[str]:
     return errors
 
 
-def _owned_tables(entry, expected):
-    count = sum("source_title" in table.get("view", {}) for table in expected.get("tables", ()))
-    tables = entry.get("tables", ())
-    return tables[:-count] if count else tables
+def _owned_tables(entry):
+    return (table for table in entry.get("tables", ()) if "source_title" not in table.get("view", {}))
 
 
 def _distinct_source_rows(tables: list[dict]) -> bool:
@@ -230,12 +227,11 @@ def verify_attachment_cells(version_dir: Path, attachment: dict, record: dict, e
 
 
 def _row_ownership_errors(
-    source_tables: Iterable[PositionedTable], entries: list[dict], ownership: dict, expected_entries: list[dict],
+    source_tables: Iterable[PositionedTable], entries: list[dict], ownership: dict,
 ) -> list[str]:
     by_index = defaultdict(list)
     for owner, entry in enumerate(entries):
-        expected = expected_entries[owner] if owner < len(expected_entries) else {}
-        for table in _owned_tables(entry, expected):
+        for table in _owned_tables(entry):
             by_index[table["index"]].append((owner, table))
     errors = []
     for item in source_tables:
@@ -294,7 +290,6 @@ def _row_ownership_errors(
 def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, entries: list[dict], *,
                              extract=extract_document, qa_records=(), qa_warnings=None, notice="") -> None:
     ordinal = attachment["ordinal"]
-    expected = {}
     mismatch = f"첨부에서 다시 파싱한 별지 항목·본문·표가 정규화 자료와 다릅니다: 첨부 {ordinal}"
     try:
         text = extract(version_dir / attachment["stored_name"], attachment["format"], annex=True)
@@ -302,15 +297,12 @@ def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, 
         stored_count = record.get("table_count", 0)
         if type(stored_count) is not int or stored_count != source_count:
             raise ValueError(f"{mismatch} (원본 표 {source_count}개, 정규화 표 {stored_count}개)")
-        ownership = {}
-        ranges = {} if qa_records else None
-        expected_entries = parse_annex_entries(text, attachment, expected, source_ownership=ownership, source_ranges=ranges)
-        original = [dict(entry) for entry in expected_entries] if qa_records and qa_warnings is not None else ()
-        failures = apply_records(expected_entries, qa_records, text=text, source_ranges=ranges)
+        expected_entries, expected, ownership, warnings = parse_annex_entries(
+            text, attachment, qa_records, notice=notice, inspect=True,
+        )
         if qa_warnings is not None:
-            qa_warnings.extend(record_warnings(text, qa_records, failures, notice, attachment,
-                                               entries=original, source_ranges=ranges))
-        ownership_errors = _row_ownership_errors(getattr(text, "tables", ()), entries, ownership, expected_entries)
+            qa_warnings.extend(warnings)
+        ownership_errors = _row_ownership_errors(getattr(text, "tables", ()), entries, ownership)
         if ownership_errors:
             raise ValueError(f"첨부 {ordinal} 원본 표 행 귀속 오류: " + " / ".join(ownership_errors))
     except RhwpVersionError:

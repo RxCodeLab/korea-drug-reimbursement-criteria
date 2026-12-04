@@ -690,27 +690,32 @@ def _placements(tables, headings, parent_heading=""):
                 yield from _placements([child], headings, heading or parent_heading)
 
 
-def entry_views(body: str, title: str, tables: list[dict], headings, *, paths=None) -> tuple[str, list[dict]]:
+def resolve_entry_views(body, tables, headings):
     tables = deepcopy(tables)
     placed = []
-    paths = paths or {}
     for table, heading in _placements(tables, headings):
         table.pop("view", None)
         if table.get("grid_errors"):
             continue
-        override = paths.get(table["index"])
         span = _table_span(body, table)
         if span is None or any(span[0] < end and start < span[1] for start, end, *_ in placed):
-            table["view"] = {"heading": override or heading, "inline": False}
+            table["view"] = {"heading": heading, "inline": False}
             continue
         start, end = span
-        path = override or headings(body[:start]) or heading
+        path = headings(body[:start]) or heading
         placed.append((start, end, table, path))
 
+    return tables, sorted(placed)
+
+
+def entry_views(body: str, title: str, tables: list[dict], headings, *, paths=None, resolved=None) -> tuple[str, list[dict]]:
+    tables, placed = resolved if resolved is not None else resolve_entry_views(body, tables, headings)
+    paths = paths or {}
     pieces = []
     offset = 0
     length = 0
-    for start, end, table, heading in sorted(placed):
+    for start, end, table, heading in placed:
+        heading = paths.get(table["index"], heading)
         before = body[offset:start]
         pieces.append(before)
         length += len(before)

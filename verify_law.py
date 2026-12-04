@@ -12,7 +12,7 @@ from common import has_credential_query, is_official_https_url, validate_notice_
 from criteria_constants import CRITERIA_SCHEMA_VERSION, RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from criteria_source import _fingerprint, select_renditions
 from documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
-from shared_qa import apply_records, attachment_records, load_records, record_warnings
+from shared_qa import attachment_records, load_records, plan_blocks
 from text_normalization import normalize_punctuation
 from verify_outline import outline_checks
 from verify_tables import _verify_table_attachment, table_errors, verify_attachment_cells, verify_line_cells
@@ -203,7 +203,7 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path, *, ext
             except ExtractionError as exc:
                 text = ""
                 qa_warnings.append(f"{notice}호 첨부 {ordinal} ({attachment['stored_name']}): 질의응답을 확인할 수 없습니다 ({exc})")
-            qa_warnings.extend(record_warnings(text, matches, apply_records([], matches), notice, attachment))
+            plan_blocks(text, (), matches, {}, {}, notice, attachment, qa_warnings)
         verify_line_cells(record, entries)
 
 

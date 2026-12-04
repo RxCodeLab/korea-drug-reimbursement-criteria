@@ -19,7 +19,7 @@ from criteria_constants import CRITERIA_SCHEMA_VERSION as _SCHEMA_VERSION
 from criteria_constants import FTS_TABLE_SQL, RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from criteria_source import NORMALIZED, _attachment_path, _canonical, _fingerprint, select_renditions
 from documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
-from shared_qa import apply_records, attachment_records, load_records
+from shared_qa import attachment_records, load_records
 from text_normalization import normalize_punctuation
 
 _REQUIRED_ROLES = {"annex", "notice"}
@@ -115,11 +115,9 @@ def _prepare_version(version_dir: Path, meta: dict[str, Any], qa_records=None) -
                 raise ExtractionError("문서에서 텍스트를 추출하지 못했습니다")
             record["parser_status"] = "complete"
             if attachment["role"] == "annex":
-                matches = confirmed.get(attachment["ordinal"], ())
-                ranges = {} if matches else None
-                annex_entries = parse_annex_entries(text, attachment, record, source_ranges=ranges)
-                apply_records(annex_entries, matches, text=text, source_ranges=ranges)
-                entries.extend(annex_entries)
+                annex, details, _, _ = parse_annex_entries(text, attachment, confirmed.get(attachment["ordinal"], ()))
+                record.update(details)
+                entries.extend(annex)
             else:
                 identity = f"__{attachment['role']}__{attachment['sha256']}"
                 entries.append({"action": attachment["role"], "class_no": "", "class_header": "",

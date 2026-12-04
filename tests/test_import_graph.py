@@ -34,7 +34,7 @@ ALLOWED_IMPORTS = {
     "build_site": {"class_names", "common", "criteria_source", "hira_drug_site", "site_data", "site_indexes", "site_pages"},
     "class_names": {"common"},
     "common": set(),
-    "criteria_annex": {"criteria_constants", "documents", "outline", "tables", "text_normalization"},
+    "criteria_annex": {"criteria_constants", "documents", "outline", "shared_qa", "tables", "text_normalization"},
     "criteria_constants": set(),
     "criteria_source": {"common"},
     "documents": {"tables", "text_normalization"},
@@ -61,7 +61,7 @@ ALLOWED_IMPORTS = {
                    "shared_qa", "text_normalization", "verify_outline", "verify_tables"},
     "verify_mfds": {"common", "criteria_constants", "mfds_storage"},
     "verify_outline": {"outline"},
-    "verify_tables": {"criteria_annex", "criteria_constants", "documents", "shared_qa", "tables"},
+    "verify_tables": {"criteria_annex", "criteria_constants", "documents", "tables"},
 }
 
 

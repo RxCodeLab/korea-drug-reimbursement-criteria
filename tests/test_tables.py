@@ -195,8 +195,7 @@ def test_comparison_footer_retains_only_applicable_owners(footer, owners):
     cell = next(cell for cell in table["cells"] if (cell["row"], cell["col"]) == (6, 0))
     cell["text"] = footer
     text = documents._reconstruct_tables([table], [(documents._table_position(table), "")])
-    record = {"ordinal": 2}
-    entries = criteria_annex.parse_annex_entries(text, attachment, record)
+    entries, record, _, _ = criteria_annex.parse_annex_entries(text, attachment)
     assert [entry["title"].split()[0] for entry in entries] == ["Guselkumab", "Ixekizumab", "Secukinumab"]
     assert {entry["title"].split()[0] for entry in entries
             if any(cell["text"] == footer for cell in entry["tables"][0]["cells"])} == owners
@@ -220,8 +219,7 @@ def test_untitled_table_position_is_checked_independently_of_attachment(monkeypa
         neighbor.setdefault("tables", []).append(table)
 
     monkeypatch.setattr(criteria_annex, "_attach_tables", move_table)
-    record = {"ordinal": 1}
-    entries = criteria_annex.parse_annex_entries(text, attachment, record)
+    entries, record, _, _ = criteria_annex.parse_annex_entries(text, attachment)
     with pytest.raises(ValueError, match=r"표 3: 원본 문단 위치가 Remdesivir"):
         _verify_table_attachment(manifest.parent, attachment, record, entries, extract=lambda *_args, **_kwargs: text)
 
@@ -249,13 +247,12 @@ def test_comparison_table_with_symbol_only_revision_passes_table_gate():
     cell = next(cell for cell in table["cells"] if (cell["row"], cell["col"]) == (3, 2))
     cell["text"] = "○"
     text = documents._reconstruct_tables([table], [(documents._table_position(table), "")])
-    record = {"ordinal": 2}
-    entries = criteria_annex.parse_annex_entries(text, attachment, record)
+    entries, record, _, _ = criteria_annex.parse_annex_entries(text, attachment)
     [entry] = entries
     assert entry["title"].startswith("Sirolimus")
     assert entry["body"] == "○"
     _verify_table_attachment(manifest.parent, attachment, record, entries, extract=lambda *_args, **_kwargs: text)
-    assert not verify.table_errors({"version": {"발령번호": "2022-111"}, "attachments": [record], "entries": entries})
+    assert not verify.table_errors({"version": {"발령번호": "2022-111"}, "attachments": [{**attachment, **record}], "entries": entries})
 
 
 def test_table_gate_reports_grid_missing_labels_and_directed_marks(parsed_notice):
