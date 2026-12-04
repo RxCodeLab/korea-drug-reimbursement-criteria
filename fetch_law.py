@@ -120,7 +120,11 @@ def list_versions() -> list[dict]:
             page_items = body.get("admrul", [])
             if isinstance(page_items, dict):
                 page_items = [page_items]
-            total = int(body["totalCnt"])
+            total = body["totalCnt"]
+            if isinstance(total, str) and re.fullmatch(r"[0-9]+", total):
+                total = int(total)
+            if type(total) is not int or total < 0:
+                raise ValueError("법제처 고시 목록의 전체 건수는 음이 아닌 정수여야 합니다")
             if expected_total is None:
                 expected_total = total
             expected_page_size = min(100, total - (page - 1) * 100)
@@ -222,11 +226,9 @@ def fetch_version(it: dict, reconcile: bool = False) -> None:
         j = api_json(SVC_URL, {"OC": oc, "target": "admrul", "ID": seq, "type": "JSON"})
     finally:
         time.sleep(0.2)
-    svc = j.get("AdmRulService")
+    svc = j.get("AdmRulService") if isinstance(j, dict) else None
     if not isinstance(svc, dict):
-        encoded_account = json.dumps(oc, ensure_ascii=False)[1:-1]
-        detail = redact_text(json.dumps(j, ensure_ascii=False), secret=encoded_account)[:200]
-        raise RuntimeError(f"법제처 응답에 AdmRulService가 없습니다: {detail}")
+        raise RuntimeError("법제처 상세 응답에 유효한 AdmRulService 정보가 없습니다")
     att = svc.get("첨부파일", {}) or {}
     pairs = attachment_pairs(att.get("첨부파일링크", []), att.get("첨부파일명", []))
     if not pairs:

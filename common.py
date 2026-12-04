@@ -36,7 +36,9 @@ _URL_ATTRIBUTE = re.compile(
 _HTML_ENTITY = re.compile(r"&(?:#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[^\t\n\f <&#;]{1,32};?)")
 _URL_CONTROLS = str.maketrans("", "", "\t\n\r")
 _URL_LIST_ATTRIBUTES = {"srcset", "imagesrcset", "ping", "archive", "itemtype"}
-_URL_ENTITY = re.compile(r"&(?:#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[a-zA-Z][a-zA-Z0-9]*;)")
+_URL_ENTITY = re.compile(
+    r"&(?:#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[a-zA-Z][a-zA-Z0-9]*;|(?:amp|AMP)(?![a-zA-Z0-9=]))"
+)
 _CREDENTIAL_KEYS = "|".join(sorted(CREDENTIAL_QUERY_KEYS))
 _JSON_CREDENTIAL = re.compile(
     rf'("(?:{_CREDENTIAL_KEYS})"\s*:\s*)("(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)',

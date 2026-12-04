@@ -1,5 +1,6 @@
 import hashlib
 import json
+import urllib.parse
 
 import pytest
 
@@ -290,6 +291,21 @@ def test_list_versions_rejects_repeated_serial_across_pages(monkeypatch):
         fetch_law.list_versions()
 
 
+@pytest.mark.parametrize("total", [1.8, True, -1, "１", " 1", "+1"])
+def test_list_versions_rejects_non_integer_total_with_one_row(monkeypatch, total):
+    row = dict(_version_with_effective("20260101"), 행정규칙ID=fetch_law.RULE_ID)
+    monkeypatch.setattr(fetch_law, "require_oc", lambda: "unused")
+
+    def response(url, params):
+        if params["nw"] == 2:
+            return {"AdmRulSearch": {"totalCnt": 0}}
+        return {"AdmRulSearch": {"totalCnt": total, "admrul": [row]}}
+
+    monkeypatch.setattr(fetch_law, "api_json", response)
+    with pytest.raises(ValueError, match="전체 건수"):
+        fetch_law.list_versions()
+
+
 def test_empty_attachments_do_not_replace_manifest(law_fetch, monkeypatch):
     raw, version, _ = law_fetch
     fetch_law.fetch_version(version)
@@ -313,6 +329,7 @@ def test_completed_meta_rejects_empty_attachments(law_fetch):
 
 @pytest.mark.parametrize("url", [
     "https://www.law.go.kr/file?safe=1&amp;serviceKey=fixture-query",
+    "https://www.law.go.kr/file?safe=1&amp%74oken=fixture",
     "https://fixture-user:fixture-pass@www.law.go.kr/file?safe=1",
     "//fixture-user@www.law.go.kr/file?safe=1",
 ])
@@ -344,30 +361,34 @@ def test_attachment_request_strips_userinfo_and_decodes_html_query_separator():
     ]
 
 
-def test_service_error_redacts_json_credentials_before_truncation(law_fetch, monkeypatch):
+def test_service_error_omits_remote_json(law_fetch, monkeypatch):
     _, version, _ = law_fetch
     monkeypatch.setattr(fetch_law, "api_json", lambda *args: {
         "error": "x" * 165, "OC": 'fixture-"quoted"\\secret' * 2,
     })
-    with pytest.raises(RuntimeError, match=r"AdmRulService.*\[REDACTED\]") as exc:
+    with pytest.raises(RuntimeError, match="유효한 AdmRulService 정보가 없습니다") as exc:
         fetch_law.fetch_version(version)
-    assert "fixture" not in str(exc.value)
+    assert "fixture" not in str(exc.value) and "xxxxx" not in str(exc.value)
 
 
-@pytest.mark.parametrize("account", ["fixture-account", 'fixture-"quoted"\\account'])
-def test_service_error_does_not_log_account_in_message(law_fetch, monkeypatch, capsys, account):
+@pytest.mark.parametrize(("account", "encode"), [
+    ("fixture-account", str),
+    ('fixture-"quoted"\\account', str),
+    ("fixture+account@example.test", urllib.parse.quote_plus),
+])
+def test_service_error_does_not_log_account_in_message(law_fetch, monkeypatch, capsys, account, encode):
     _, version, _ = law_fetch
     monkeypatch.setattr(fetch_law, "require_oc", lambda: account)
     monkeypatch.setattr(fetch_law, "list_versions", lambda: [version])
     monkeypatch.setattr(fetch_law, "api_json", lambda url, params: {
-        "error": {"message": "요청 계정 " + params["OC"] + " 인증 실패"},
+        "error": {"message": "요청 계정 " + encode(params["OC"]) + " 인증 실패"},
     })
     monkeypatch.setattr("sys.argv", ["fetch_law.py"])
     with pytest.raises(SystemExit, match="1개 버전을 처리하지 못했습니다"):
         fetch_law.main()
     stderr = capsys.readouterr().err
     assert "AdmRulService" in stderr
-    assert "fixture-" not in stderr
+    assert "fixture-" not in stderr and encode(account) not in stderr
 
 
 def test_fetch_waits_for_requests_and_failures_but_not_cache_hits(law_fetch, monkeypatch):

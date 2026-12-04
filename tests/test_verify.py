@@ -310,6 +310,48 @@ def test_database_check_rejects_empty_standalone_fts(built_database):
     assert any("FTS" in error for error in verify.validate_database(normalized))
 
 
+def test_database_check_accepts_extra_space_between_fts_columns(built_database):
+    database, normalized = built_database
+    with sqlite3.connect(database) as con:
+        con.execute("DROP TABLE fts")
+        con.execute(ingest.FTS_TABLE_SQL.replace("title, body", "title,  body"))
+        con.execute("INSERT INTO fts(fts) VALUES ('rebuild')")
+        con.execute("INSERT INTO fts(fts, rank) VALUES ('integrity-check', 1)")
+    assert verify.validate_database(normalized) == []
+
+
+def test_database_check_rejects_different_fts_tokenizer_settings(built_database):
+    database, normalized = built_database
+    with sqlite3.connect(database) as con:
+        con.execute("DROP TABLE fts")
+        con.execute(ingest.FTS_TABLE_SQL.replace("remove_diacritics 2", "remove_diacritics 0"))
+        con.execute("INSERT INTO fts(fts) VALUES ('rebuild')")
+        con.execute("INSERT INTO fts(fts, rank) VALUES ('integrity-check', 1)")
+    assert any("FTS 스키마" in error for error in verify.validate_database(normalized))
+
+
+def test_database_check_rejects_extra_entry_using_another_version_attachment(built_database):
+    database, normalized = built_database
+    other = _document([])
+    other["version"]["행정규칙일련번호"] = "2"
+    normalized["2"] = other
+    ingest._rebuild_database(list(normalized.values()))
+    assert verify.validate_database(normalized) == []
+    with sqlite3.connect(database) as con:
+        con.execute("PRAGMA foreign_keys = ON")
+        con.execute(
+            "INSERT INTO entries(ver_id, attachment_id, action, class_no, class_header, title, norm_key, body, "
+            "block_identity) SELECT e.ver_id, a.attachment_id, e.action, e.class_no, e.class_header, "
+            "'Example', e.norm_key, 'Synthetic text', 'extra-entry' "
+            "FROM entries e JOIN attachments a ON a.ver_id <> e.ver_id WHERE e.id = 1"
+        )
+        con.execute("INSERT INTO fts(fts) VALUES ('rebuild')")
+        assert con.execute("PRAGMA foreign_key_check").fetchall() == []
+    errors = verify.validate_database(normalized)
+    assert any("SQLite 항목 3개" in error for error in errors)
+    assert any("첨부파일의 고시" in error for error in errors)
+
+
 def test_database_check_rejects_partially_missing_fts(built_database):
     database, normalized = built_database
     with sqlite3.connect(database) as con:

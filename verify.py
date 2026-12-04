@@ -304,6 +304,30 @@ def validate_database(normalized: dict[str, dict]) -> list[str]:
     return errors
 
 
+def _fts_definition(sql: str) -> tuple[list[str], dict[str, str]] | None:
+    match = re.fullmatch(
+        r'CREATE\s+VIRTUAL\s+TABLE\s+(?:fts|"fts"|`fts`|\[fts\])\s+USING\s+fts5\s*\((.*)\)',
+        sql, re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return None
+    columns: list[str] = []
+    options: dict[str, str] = {}
+    for argument in match[1].split(","):
+        name, equals, value = argument.partition("=")
+        name = name.strip().casefold()
+        if not equals:
+            columns.append(name)
+            continue
+        if name in options:
+            return None
+        value = value.strip()
+        if value.startswith(("'", '"')) and value.endswith(value[0]):
+            value = value[1:-1]
+        options[name] = " ".join(value.split()) if name == "tokenize" else value
+    return columns, options
+
+
 def _check_database_copy(
     path: Path, expected_versions: int, expected_rows: dict[tuple[str, int, str], tuple[str, ...]],
     entry_fields: tuple[str, ...],
@@ -320,6 +344,13 @@ def _check_database_copy(
         versions = con.execute("SELECT count(*) FROM versions").fetchone()[0]
         if versions != expected_versions:
             errors.append(f"SQLite 버전 수 {versions}개가 정규화 문서 수 {expected_versions}개와 다릅니다")
+        entry_count = con.execute("SELECT count(*) FROM entries").fetchone()[0]
+        wrong_owner_count = con.execute(
+            "SELECT count(*) FROM entries e JOIN attachments a ON a.attachment_id = e.attachment_id "
+            "WHERE a.ver_id <> e.ver_id"
+        ).fetchone()[0]
+        if wrong_owner_count:
+            errors.append(f"SQLite 항목 {wrong_owner_count}개의 고시와 첨부파일의 고시가 다릅니다")
         rows = con.execute(
             "SELECT v.일련번호, a.ordinal, e.block_identity, e.body, e.action, e.title FROM entries e "
             "JOIN versions v ON v.ver_id = e.ver_id "
@@ -327,11 +358,12 @@ def _check_database_copy(
         ).fetchall()
         stored_rows = {(sequence, ordinal, identity): (body, action, title)
                        for sequence, ordinal, identity, body, action, title in rows}
-        if len(rows) != len(stored_rows) or stored_rows.keys() != expected_rows.keys():
+        if (entry_count != len(expected_rows) or len(rows) != len(stored_rows)
+                or stored_rows.keys() != expected_rows.keys()):
             missing = sorted(expected_rows.keys() - stored_rows.keys())[:3]
             extra = sorted(stored_rows.keys() - expected_rows.keys())[:3]
             errors.append(
-                f"SQLite 항목 {len(rows)}개가 정규화 항목 {len(expected_rows)}개와 일치하지 않습니다"
+                f"SQLite 항목 {entry_count}개가 정규화 항목 {len(expected_rows)}개와 일치하지 않습니다"
                 f" (누락 예={missing} 추가 예={extra})"
             )
         for key in sorted(stored_rows.keys() & expected_rows.keys()):
@@ -340,7 +372,7 @@ def _check_database_copy(
             if different_fields:
                 errors.append(f"SQLite 항목의 내용이 정규화 문서와 다릅니다: {key} ({', '.join(different_fields)})")
         fts_schema = con.execute("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'fts'").fetchone()
-        if fts_schema != (FTS_TABLE_SQL,):
+        if not fts_schema or not fts_schema[0] or _fts_definition(fts_schema[0]) != _fts_definition(FTS_TABLE_SQL):
             errors.append("FTS 스키마가 게시용 외부 콘텐츠 색인 정의와 일치하지 않습니다")
         else:
             try:
