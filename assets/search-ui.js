@@ -32,13 +32,50 @@ const noticeHeading=/(?:^|(?<=[\r\n]))([ \t]{0,2}(?:[가나다라마바사아자
 const noticeLineBreak=/(?:\r\n|\r(?!\n)|\n)/;
 const hiraBodyParts=new RegExp(`${noticeHeading.source}|${noticeLineBreak.source}(?:[ \t]*${noticeLineBreak.source})+`,'g');
 const sentenceEnd=/(?:[.!?。！？]|함|됨|임|있음|없음|한다|된다|있다|없다)[ \t]*$/;
-function noticeBody(record){
-  const text=bodyText(record),body=el('pre',undefined,'notice-body');
-  const hira=Boolean(record.hira_url);
-  const parts=[...record.body.matchAll(hira?hiraBodyParts:noticeHeading)];
-  const hasSections=parts.filter(match=>match[1]).length>=2;
+function renderTable(view,text){
+  const section=el('div',undefined,'notice-table');
+  const toggle=el('details',undefined,'table-toggle'),summary=el('summary');
+  summary.append(el('span','조합 목록으로 보기','table-to-list'),el('span','표로 보기','table-to-grid'));
+  toggle.append(summary,el('pre',text,'notice-body'));
+  const scroll=el('div',undefined,'table-scroll'),table=el('table');
+  scroll.tabIndex=0;
+  scroll.setAttribute('role','region');
+  scroll.setAttribute('aria-label','표');
+  table.append(el('caption',view.caption));
+  for(const [tag,rows] of [['thead',view.rows.slice(0,view.headers)],['tbody',view.rows.slice(view.headers)]]){
+    if(!rows.length)continue;
+    const group=el(tag);
+    for(const cells of rows){
+      const row=el('tr');
+      for(const cell of cells){
+        const node=el(cell.scope?'th':'td');
+        node.rowSpan=cell.rowSpan;
+        node.colSpan=cell.colSpan;
+        if(cell.scope)node.scope=cell.scope;
+        if(cell.first)node.dataset.first='';
+        if(cell.check){
+          const mark=el('span','✓ ','table-check');
+          mark.setAttribute('aria-hidden','true');
+          node.append(mark);
+        }
+        node.append(cell.text);
+        row.append(node);
+      }
+      group.append(row);
+    }
+    table.append(group);
+  }
+  scroll.append(table);
+  section.append(toggle,scroll);
+  if(!view.layout)return section;
+  const source=el('details',undefined,'table-source');
+  source.append(el('summary','고시 원문 표'),section);
+  return source;
+}
+function styledProse(text,hira,hasSections,style){
+  const body=el('pre',undefined,'notice-body');
   let start=0;
-  for(const match of parts){
+  for(const match of style?text.matchAll(hira?hiraBodyParts:noticeHeading):[]){
     const [part,marker]=match;
     if(marker&&!hira&&!hasSections)continue;
     const styled=marker&&hira&&sentenceEnd.test(part)?marker:part;
@@ -46,6 +83,24 @@ function noticeBody(record){
     start=match.index+styled.length;
   }
   body.append(text.slice(start));
+  return body;
+}
+function noticeBody(record,style=true){
+  const hira=Boolean(record.hira_url);
+  const parts=[];
+  let offset=0;
+  for(const view of record.table_views??[]){
+    parts.push(record.body.slice(offset,view.start),view);
+    offset=view.end;
+  }
+  parts.push(bodyText(record).slice(offset));
+  const hasSections=style&&parts.reduce((count,part)=>count+(typeof part==='string'?[...part.matchAll(noticeHeading)].length:0),0)>=2;
+  if(!record.table_views?.length)return {body:styledProse(parts[0],hira,hasSections,style),hasSections};
+  const body=el('div',undefined,'notice-content');
+  for(const part of parts){
+    if(typeof part!=='string')body.append(renderTable(part,record.body.slice(part.start,part.end)));
+    else if(part)body.append(styledProse(part,hira,hasSections,style));
+  }
   return {body,hasSections};
 }
 let revisionId=0;
@@ -145,7 +200,7 @@ function appendDocuments(groups,container){
     section.append(head);
     for(const record of items){
       const summary=el('summary');summary.append(badge(actionLabel(record.role),'role'),` ${record.title}`);
-      section.append(lazyDetails(summary,details=>details.append(el('pre',bodyText(record),'notice-body')),'rev'));
+      section.append(lazyDetails(summary,details=>details.append(noticeBody(record,false).body),'rev'));
     }
     container.append(section);
   }

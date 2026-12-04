@@ -17,7 +17,9 @@ from common import (
     DATA, DB_PATH, LAW_ATTACHMENT_FORMAT_RANK, RAW, has_credential_query,
     supported_attachment_type, validate_notice_dates,
 )
-from documents import PARSER_VERSION, ExtractedText, ExtractionError, _render_table_grid, extract_document, normalize_punctuation
+from documents import PARSER_VERSION, ExtractedText, ExtractionError, extract_document, normalize_punctuation
+from outline import heading_path
+from tables import entry_views, matrix_tables, replace_flat_matrix
 
 NORMALIZED = DATA / "normalized"
 _SCHEMA_VERSION = 1
@@ -503,31 +505,6 @@ def split_annex(
     return result, other_sections
 
 
-def _matrix_tables(table: dict) -> Iterator[dict]:
-    if table.get("fallback"):
-        return
-    if table["shape"] == "matrix":
-        yield table
-    for cell in table["cells"]:
-        for child in cell["nested"]:
-            yield from _matrix_tables(child)
-
-
-def _replace_flat_matrix(body: str, table: dict) -> str | None:
-    chars = [(char, offset) for offset, char in enumerate(body) if not char.isspace() and char != "-"]
-    compact = "".join(char for char, _ in chars)
-    cells = sorted(table["cells"], key=lambda cell: (cell["row"], cell["col"]))
-    if cells and re.sub(r"\s+", "", cells[0]["text"]) == "구분":
-        cells = cells[1:]
-    label = "".join(cell["text"] for cell in cells)
-    target = re.sub(r"[\s-]+", "", label)
-    start = compact.find(target)
-    if not target or start < 0 or compact.find(target, start + 1) >= 0:
-        return None
-    first, last = chars[start][1], chars[start + len(target) - 1][1] + 1
-    return body[:first] + _render_table_grid(table) + body[last:]
-
-
 def _product_ranges(text: str) -> Iterator[tuple[int, int]]:
     last_end = 0
     for marker in RE_PUMMYEONG.finditer(text):
@@ -622,8 +599,8 @@ def _existing_annex_text(parsed: list[dict], page_text: str) -> tuple[list[dict]
             continue
         entry.setdefault("tables", []).extend(tables)
         for table in tables:
-            for matrix in _matrix_tables(table):
-                body = _replace_flat_matrix(entry["body"], matrix)
+            for matrix in matrix_tables(table):
+                body = replace_flat_matrix(entry["body"], matrix)
                 if body is None:
                     entry["body"] = positioned["body"]
                     break
@@ -814,6 +791,10 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
                     ]
                 if not parsed:
                     raise ExtractionError("별지에서 유효한 기준 블록을 찾지 못했습니다")
+                for entry in [*parsed, *sections]:
+                    if tables := entry.get("tables"):
+                        entry["source_body"] = entry["body"]
+                        entry["body"], entry["tables"] = entry_views(entry["body"], entry["title"], tables, heading_path)
                 row_counts: Counter[tuple[str, str]] = Counter()
                 for block in parsed:
                     key = norm_title(block["class_no"], block["title"])
@@ -830,7 +811,7 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
                                     "title": section["title"], "body": section["body"],
                                     "attachment_ordinal": attachment["ordinal"], "attachment_sha256": attachment["sha256"],
                                     "block_identity": f"__annex__{attachment['sha256']}__{number}",
-                                    **({"tables": section["tables"]} if "tables" in section else {})})
+                                    **({key: section[key] for key in ("tables", "source_body") if key in section})})
             else:
                 identity = f"__{attachment['role']}__{attachment['sha256']}"
                 entries.append({"action": attachment["role"], "class_no": "", "class_header": "",

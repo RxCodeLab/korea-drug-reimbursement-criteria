@@ -1046,8 +1046,8 @@ def test_real_rhwp_normalizes_tracked_hwpx_annex(tmp_path: Path, monkeypatch: py
         "222", "신설",
         "Budesonide + Formoterol fumarate + Glycopyrronium bromide 흡입제 (품명:브레즈트리에어로스피어흡입제 160/7.2/5.0마이크로그램)",
     )
-    assert hashlib.sha256(sirolimus["body"].encode()).hexdigest() == "618cdadb184dbb3d8006251729874b1842f76dd8469d9faf2bf74b780f19d117"
-    assert hashlib.sha256(inhaler["body"].encode()).hexdigest() == "0c57798e4ec5ebdc0cd300fbe8381369bd9ec7f26282a45d5b98e7ba9523f695"
+    assert hashlib.sha256(sirolimus.get("source_body", sirolimus["body"]).encode()).hexdigest() == "618cdadb184dbb3d8006251729874b1842f76dd8469d9faf2bf74b780f19d117"
+    assert hashlib.sha256(inhaler.get("source_body", inhaler["body"]).encode()).hexdigest() == "0c57798e4ec5ebdc0cd300fbe8381369bd9ec7f26282a45d5b98e7ba9523f695"
 
 
 def test_real_rhwp_restores_only_product_spaces_absent_from_source(

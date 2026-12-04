@@ -366,3 +366,39 @@ test('home chips search by their ingredient or effective date', () => {
   assert.deepEqual(urls, ['?q=Marstacimab', '?q=2026-12-01']);
   assert.equal(intro.hidden, true);
 });
+
+test('renders semantic table spans and both views between intact notice text', () => {
+  const {run}=page();
+  const result=run(`{
+    const before='📋 앞 문단\\n', text='[표] 2제 요법\\nA + B: 인정', after='\\n뒤 문단';
+    noticeBody({body: before+text+after, table_views:[{
+    caption:'2제 요법',start:before.length,end:before.length+text.length,headers:1,rows:[
+      [{text:'구분',rowSpan:1,colSpan:2,scope:'colgroup',first:true}],
+      [{text:'A',rowSpan:2,colSpan:1,scope:'rowgroup',first:true},{text:'인정',rowSpan:1,colSpan:1,check:true}],
+      [{text:'',rowSpan:1,colSpan:1}]
+    ]
+  }]})}`);
+  const [before,section,after]=result.body.children;
+  assert.deepEqual(before.children,['📋 앞 문단\n']);
+  assert.deepEqual(after.children,['\n뒤 문단']);
+  const [toggle,scroll]=section.children;
+  assert.equal(toggle.tagName,'DETAILS');
+  assert.deepEqual(toggle.children[0].children.map(node=>node.textContent),['조합 목록으로 보기','표로 보기']);
+  assert.equal(toggle.children[1].textContent,'[표] 2제 요법\nA + B: 인정');
+  assert.equal(scroll.tabIndex,0);
+  const [table]=scroll.children;
+  const [caption,thead,tbody]=table.children;
+  assert.equal(table.tagName,'TABLE');
+  assert.equal(caption.textContent,'2제 요법');
+  const [header]=thead.children[0].children;
+  assert.equal(header.tagName,'TH');
+  assert.equal(header.scope,'colgroup');
+  assert.equal(header.colSpan,2);
+  const [label,mark]=tbody.children[0].children;
+  assert.equal(label.rowSpan,2);
+  assert.equal(label.scope,'rowgroup');
+  assert.equal(label.dataset.first,'');
+  assert.equal(mark.children[0].textContent,'✓ ');
+  assert.equal(mark.children[1],'인정');
+  assert.deepEqual(tbody.children[1].children[0].children,['']);
+});

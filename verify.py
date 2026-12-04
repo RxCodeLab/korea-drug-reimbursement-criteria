@@ -17,7 +17,8 @@ from common import (
     DATA, DB_PATH, RAW, has_credential_query, is_official_https_url, validate_credential_fields,
     validate_mfds_source, validate_notice_dates,
 )
-from documents import PARSER_VERSION, normalize_punctuation, table_grid
+from documents import PARSER_VERSION, normalize_punctuation
+from tables import round_trip_error, table_grid, view_ranges, walk_tables as _walk_tables
 from fetch_mfds import CAUTIONS_PATH, EE, SCHEMA_VERSION, UD, DocSpec
 from ingest import FTS_TABLE_SQL, RE_PUMMYEONG, _SCHEMA_VERSION, _fingerprint, norm_title, select_renditions
 from outline import entry_trees, render_text, walk_nodes
@@ -90,7 +91,7 @@ def entry_boundary_errors(document: dict) -> list[str]:
             limit = MAX_PRODUCT_LIST_TITLE_CHARS
         if len(title) > limit:
             errors.append(f"항목 제목이 {limit}자를 넘습니다(본문이 제목에 섞임): {title[:60]}…")
-        for line in entry["body"].split("\n"):
+        for line in entry.get("source_body", entry["body"]).split("\n"):
             if RE_ITEM_HEADER_LINE.fullmatch(line.strip()) or RE_ANNEX_START.fullmatch(line.strip()):
                 errors.append(f"항목 본문에 다른 항목 헤더 {line.strip()}이 들어 있습니다: {title[:60]}")
                 break
@@ -126,17 +127,29 @@ def revision_title_errors(documents: Iterable[dict]) -> list[str]:
     return sorted(errors)
 
 
-def _walk_tables(tables: Iterable[dict]):
-    for table in tables:
-        yield table
-        if not table.get("fallback"):
-            for cell in table["cells"]:
-                yield from _walk_tables(cell.get("nested", ()))
-
-
 def table_errors(document: dict) -> list[str]:
     errors = []
     notice = document["version"]["발령번호"]
+    for entry in document["entries"]:
+        body = entry["body"]
+        last = 0
+        roots = entry.get("tables", ())
+        for table in _walk_tables(roots):
+            if not table.get("fallback") and not table.get("grid_errors") and "view" not in table:
+                errors.append(f"{notice}호 {entry['title']} 표 {table['index']}: LLM 표 범위가 없습니다")
+        for table in view_ranges(roots):
+            view = table["view"]
+            start, end = view["start"], view["end"]
+            where = f"{notice}호 {entry['title']} 표 {table['index']}"
+            if not last <= start < end <= len(body) or (start and body[start - 1] != "\n") or (
+                end < len(body) and body[end] != "\n"
+            ):
+                errors.append(f"{where}: LLM 표 범위가 잘못되었습니다")
+                continue
+            last = end
+            error = round_trip_error(table, body[start:end], entry["title"], view["heading"])
+            if error:
+                errors.append(f"{where}: {error}")
     for attachment in document["attachments"]:
         ordinal = attachment["ordinal"]
         tables = [table for entry in document["entries"] if entry["attachment_ordinal"] == ordinal

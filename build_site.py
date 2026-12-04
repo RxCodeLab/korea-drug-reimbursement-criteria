@@ -19,6 +19,7 @@ from class_names import CLASS_NAMES_PATH, resolve_class_headings
 from common import BASE, DATA, validate_mfds_source
 from fetch_mfds import CLASS_HEADER, FORM_SUFFIX, term_groups_from_titles
 from search import ACTION_LABELS, ROLE_ORDER
+from tables import body_views, browser_table_views
 
 ASSETS = BASE / "assets"
 # Static files deployed as-is (e.g. search-engine verification files).
@@ -85,8 +86,9 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
             records.append({
                 "key": entry["block_identity"],
                 "title": entry["title"],
-                "body": body[:MAX_BODY_CHARS],
-                "truncated": len(body) > MAX_BODY_CHARS,
+                "body": body if entry.get("tables") else body[:MAX_BODY_CHARS],
+                **({"table_views": browser_table_views(body, entry["tables"], entry["title"])} if entry.get("tables") else {}),
+                "truncated": not entry.get("tables") and len(body) > MAX_BODY_CHARS,
                 "action": entry["action"],
                 "class_no": class_no,
                 "class_header": class_header,
@@ -107,8 +109,8 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
 
 # Fields the search page reads. Hashes and the other bookkeeping fields stay in the SQLite snapshot.
 CRITERIA_INDEX_FIELDS = ("key", "title", "body", "action", "class_header", "effective_date", "notice_number",
-                         "sequence", "source_name", "aliases", "hira_url")
-DOCUMENT_INDEX_FIELDS = ("title", "body", "role", "ordinal", "effective_date", "notice_number", "sequence")
+                         "sequence", "source_name", "aliases", "hira_url", "table_views")
+DOCUMENT_INDEX_FIELDS = ("title", "body", "role", "ordinal", "effective_date", "notice_number", "sequence", "table_views")
 
 
 def browser_record(record: dict, fields: tuple[str, ...]) -> dict:
@@ -456,6 +458,22 @@ BASE_CSS = (
     ".badge{display:inline-block;padding:0 .5rem;border-radius:999px;font-size:.8rem;font-weight:600;line-height:1.7;color:var(--muted);background:var(--soft)}"
     '.badge[data-kind="신설"]{color:var(--new);background:var(--new-bg)}.badge[data-kind="변경"]{color:var(--chg);background:var(--chg-bg)}'
     '.badge[data-kind="삭제"]{color:var(--del);background:var(--del-bg)}.badge[data-kind="latest"]{color:var(--bg);background:var(--accent)}'
+    ".notice-content{background:var(--soft);padding:.8rem;border-radius:4px;min-width:0;max-width:100%;box-sizing:border-box}"
+    ".notice-content>.notice-body{padding:0;margin:0}"
+    ".notice-table{margin:.65rem 0;scroll-margin-top:1rem;min-width:0}"
+    ".table-scroll{overflow:auto;max-height:28rem;isolation:isolate;background:var(--bg);border:1px solid var(--line)}"
+    ".table-scroll table{width:100%;border-collapse:separate;border-spacing:0;font-size:.875rem;line-height:1.5}"
+    ".table-scroll caption{text-align:start;padding:.5rem .65rem;font-weight:600;background:var(--soft)}"
+    ".table-scroll td,.table-scroll th{min-width:5rem;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;"
+    "vertical-align:top;padding:.4rem .6rem;border-inline-end:1px solid var(--line);border-bottom:1px solid var(--line);"
+    "background:var(--bg)}"
+    ".table-scroll thead{position:sticky;top:0;z-index:2}"
+    ".table-scroll th,.table-scroll [data-first]{background:var(--soft)}"
+    ".table-scroll [data-first]{position:sticky;inset-inline-start:0;z-index:1}"
+    ".table-scroll thead [data-first]{z-index:3}"
+    ".table-check{color:var(--new);font-weight:700}"
+    ".table-toggle>summary,.table-source>summary{cursor:pointer;padding:.3rem .2rem}"
+    ".table-toggle[open] .table-to-list,.table-toggle:not([open]) .table-to-grid,.table-toggle[open]+.table-scroll{display:none}"
     "footer{margin-top:2.5rem;padding-top:.8rem;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}"
 )
 
@@ -585,6 +603,7 @@ def criteria_groups(documents: list[dict]) -> list[list[dict]]:
                 "class_header": entry["class_header"],
                 "action": entry["action"],
                 "body": entry["body"],
+                **({"tables": entry["tables"]} if entry.get("tables") else {}),
                 "effective_date": version["시행일자"],
                 "notice_date": str(version.get("발령일자") or ""),
                 "notice_number": version["발령번호"],
@@ -660,9 +679,10 @@ HIRA_BODY_PARTS = rf"{NOTICE_HEADING}|{NOTICE_LINE_BREAK}(?:[ \t]*{NOTICE_LINE_B
 SENTENCE_END = r"(?:[.!?。！？]|함|됨|임|있음|없음|한다|된다|있다|없다)[ \t]*$"
 
 
-def notice_body_html(body: str, hira: bool) -> tuple[str, bool]:
+def notice_body_html(body: str, hira: bool, has_sections: bool | None = None) -> tuple[str, bool]:
     matches = list(re.finditer(HIRA_BODY_PARTS if hira else NOTICE_HEADING, body))
-    has_sections = sum(match[1] is not None for match in matches) >= 2
+    if has_sections is None:
+        has_sections = sum(match[1] is not None for match in matches) >= 2
     parts = []
     start = 0
     for match in matches:
@@ -676,6 +696,56 @@ def notice_body_html(body: str, hira: bool) -> tuple[str, bool]:
         start = match.start() + len(styled)
     parts.append(html_escape(body[start:]))
     return "".join(parts).replace("\r", "&#13;"), has_sections
+
+
+def table_html(view: dict, anchor: str) -> str:
+    parts = [
+        f'<div class="notice-table" id="{anchor}">',
+        '<details class="table-toggle"><summary><span class="table-to-list">조합 목록으로 보기</span>'
+        '<span class="table-to-grid">표로 보기</span></summary>',
+        f'<pre class="notice-body">{html_escape(view["text"])}</pre></details>',
+        '<div class="table-scroll" tabindex="0" role="region" aria-label="표">',
+        f'<table><caption>{html_escape(view["caption"])}</caption>',
+    ]
+    for tag, rows in (("thead", view["rows"][:view["headers"]]), ("tbody", view["rows"][view["headers"]:])):
+        if not rows:
+            continue
+        parts.append(f"<{tag}>")
+        for row in rows:
+            parts.append("<tr>")
+            for cell in row:
+                element = "th" if cell["scope"] else "td"
+                scope = f' scope="{cell["scope"]}"' if cell["scope"] else ""
+                first = " data-first" if cell["first"] else ""
+                check = '<span class="table-check" aria-hidden="true">✓ </span>' if cell["check"] else ""
+                parts.append(f'<{element}{scope}{first} rowspan="{cell["rowSpan"]}" colspan="{cell["colSpan"]}">'
+                             f'{check}{html_escape(cell["text"]).replace(chr(13), "&#13;")}</{element}>')
+            parts.append("</tr>")
+        parts.append(f"</{tag}>")
+    parts.append("</table></div></div>")
+    html = "".join(parts)
+    if view["layout"]:
+        return f'<details class="table-source"><summary>고시 원문 표</summary>{html}</details>'
+    return html
+
+
+def criterion_body_html(record: dict, hira: bool, revision_id: str) -> tuple[str, bool]:
+    if not record.get("tables"):
+        body, has_sections = notice_body_html(record["body"], hira)
+        return f'<pre class="notice-body">\n{body}</pre>', has_sections
+    sections = body_views(record["body"], record["tables"], record["title"])
+    has_sections = sum(len(re.findall(NOTICE_HEADING, part)) for part in sections if isinstance(part, str)) >= 2
+    html = []
+    number = 0
+    for part in sections:
+        if isinstance(part, str):
+            if part:
+                prose, _ = notice_body_html(part, hira, has_sections)
+                html.append(f'<pre class="notice-body">\n{prose}</pre>')
+        else:
+            number += 1
+            html.append(table_html(part, f"{revision_id}-table-{number}"))
+    return f'<div class="notice-content">{"".join(html)}</div>', has_sections
 
 
 def official_hira_url(url: str) -> str:
@@ -758,7 +828,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                   if notice_url else source_label)
         revision_id = f"revision-{number}"
         raw_body = record["body"]
-        body, has_sections = notice_body_html(raw_body, hira)
+        body, has_sections = criterion_body_html(record, hira, revision_id)
         back_link = ""
         if has_sections or len(raw_body) >= 600:
             back_link = f'<a href="#{revision_id}">시행일·원문 링크로 돌아가기</a>'
@@ -775,7 +845,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             f'<span class="revision-date">{notice_prefix}고시 제{html_escape(record["notice_number"])}호</span> '
             f'<span class="revision-badges">{badge}</span></h2>'
             f'<p class="meta">{source_prefix}{source}</p>'
-            f'<pre class="notice-body">\n{body}</pre>{back_link}</article>'
+            f'{body}{back_link}</article>'
         )
     if siblings:
         links = "".join(f'<li><a href="{path}">{html_escape(label)}</a></li>' for label, path in siblings)

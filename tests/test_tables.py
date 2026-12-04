@@ -2,9 +2,12 @@ from copy import deepcopy
 
 import pytest
 
+import build_site
 import documents
 import ingest
 import verify
+from outline import entry_trees, walk_nodes
+from tables import llm_view, parse_llm_view, table_grid, view_ranges
 
 
 DRUGS = (
@@ -66,10 +69,22 @@ def test_diabetes_matrix_golden(parsed_notice, number):
     cells = {(cell["row"], cell["col"]): cell for cell in matrix["cells"]}
     assert cells[0, 0]["rowSpan"] == cells[0, 0]["colSpan"] == 2
     assert cells[2, 2]["text"] == ""
-    section = criterion["body"].split("(3) 인정 가능 2제 요법")[1].split("(4)")[0]
-    assert section.count(": 인정") == len(EXPECTED_PAIRS)
-    if number != "2026-117":
-        assert "Metformin + SGLT-2 inhibitor dapagliflozin: 인정" in section
+    view = matrix["view"]
+    text = criterion["body"][view["start"]:view["end"]]
+    header, shape, *facts = text.splitlines()
+    assert header.startswith("[표] 당뇨병용제 · ")
+    assert header.endswith("2) 병용요법 > 가) 2제요법 > (3) 인정 가능 2제 요법")
+    assert shape == "형태: 교차표 (행 약제 × 열 약제 → 표시), 빈칸은 표시 없음"
+    expected = [
+        f"{row} + {column}: {'인정' if x in COVERED[y] else '(빈칸)'}"
+        for y, row in enumerate(DRUGS) for x, column in enumerate(DRUGS)
+    ]
+    assert facts == expected
+    tree = next(tree for entry, tree in entry_trees(notice) if entry is criterion)
+    assert any(node["kind"] == "table" and node["text"] == text for node in walk_nodes(tree))
+    html, _ = build_site.criterion_body_html(criterion, False, "revision-1")
+    assert '<th scope="colgroup" data-first rowspan="2" colspan="2">' in html
+    assert html.count('class="table-check"') == len(EXPECTED_PAIRS)
     assert not verify.table_errors(notice)
 
 
@@ -90,7 +105,7 @@ def test_real_tables_keep_owner_and_grid(parsed_notice, number, title, index, ge
     assert table["shape"] == "record"
     assert (table["rows"], table["cols"]) == geometry
     assert table["cells"][0]["text"].startswith(first_cell)
-    assert not documents.table_grid(table)[1]
+    assert not table_grid(table)[1]
     assert not verify.table_errors(notice)
 
 
@@ -136,3 +151,70 @@ def test_revision_gate_checks_official_notice_text(parsed_notice):
             entry["body"] = entry["body"].replace("당뇨병용제", "다른 기준")
     [error] = verify.revision_matrix_errors([earlier, later])
     assert "2026-117호 → 2026-242호 당뇨병용제" in error
+
+def test_merged_record_golden(parsed_notice):
+    notice = parsed_notice("2019-171")
+    entry = next(entry for entry in notice["entries"] if entry["title"].startswith("Ledipasvir + Sofosbuvir"))
+    table = next(table for table in view_ranges(entry["tables"])
+                 if table.get("containerPath") and table["index"] == 1)
+    assert table["shape"] == "record"
+    view = table["view"]
+    text = entry["body"][view["start"]:view["end"]]
+    assert text.splitlines()[1:4] == [
+        "형태: 목록표 (열: 환자군, 환자군, 환자군, 투여 방법·기간)",
+        "환자군: 유전자형 1형; 환자군: 이전 치료 경험이 없는 환자; 환자군: 간경변 없거나 대상성 간경변 있음; 투여 방법·기간: 이 약 12주",
+        "환자군: 유전자형 1형; 환자군: 이전 치료 경험이 있는 환자; 환자군: 간경변 없음; 투여 방법·기간: 이 약 12주",
+    ]
+    grid = parse_llm_view(table, text, entry["title"], view["heading"])
+    assert grid[1][0] == grid[2][0] == "유전자형 1형"
+    html, _ = build_site.criterion_body_html(entry, False, "revision-1")
+    assert 'data-first rowspan="2" colspan="1">유전자형' in html
+    assert not verify.table_errors(notice)
+
+
+def test_key_value_golden(parsed_notice):
+    notice = parsed_notice("2022-56")
+    entry = next(entry for entry in notice["entries"] if entry["title"].startswith("메르스 코로나바이러스"))
+    table = next(table for table in view_ranges(entry["tables"]) if table["shape"] == "key-value")
+    view = table["view"]
+    text = entry["body"][view["start"]:view["end"]]
+    assert text.splitlines()[1:] == [
+        "형태: 항목표",
+        "몸무게가 30kg 미만인 환자: 12mg/kg",
+        "몸무게가 30kg 이상인 환자: 8mg/kg",
+    ]
+    assert parse_llm_view(table, text, entry["title"], view["heading"]) == [
+        ["몸무게가 30kg 미만인 환자", "12mg/kg"],
+        ["몸무게가 30kg 이상인 환자", "8mg/kg"],
+    ]
+    assert not verify.table_errors(notice)
+
+
+def test_table_gate_uses_facts_in_the_published_body(parsed_notice):
+    notice = deepcopy(parsed_notice("2026-242"))
+    entry = next(entry for entry in notice["entries"] if entry["title"] == "당뇨병용제")
+    entry["body"] = entry["body"].replace("Metformin + Metformin: (빈칸)", "Metformin + Metformin: (인정)", 1)
+    assert any("LLM 표 왕복 검증 셀 불일치 (2, 2)" in error for error in verify.table_errors(notice))
+
+
+def test_multilevel_headers_and_literal_field_separators():
+    from tables import structure_table
+
+    cells = [
+        (0, 0, 1, 2, "평가", True),
+        (1, 0, 1, 1, "항목", True),
+        (1, 1, 1, 1, "기준", True),
+        (2, 0, 1, 1, "X; 평가 > 기준: Y", False),
+        (2, 1, 1, 1, "A：B\n①  항목\n② 하위", False),
+    ]
+    table = structure_table({"rows": 3, "cols": 2, "cellCount": len(cells), "cells": [
+        dict(row=row, col=col, rowSpan=height, colSpan=width, text=text, isHeader=header)
+        for row, col, height, width, text, header in cells
+    ]})
+    text = llm_view(table, "평가표")
+    assert text.splitlines() == [
+        "[표] 평가표",
+        "형태: 목록표 (열: 평가 > 항목, 평가 > 기준)",
+        "평가 > 항목: X; 평가 > 기준: Y; 평가 > 기준: A：B / ①  항목 / ② 하위",
+    ]
+    assert parse_llm_view(table, text, "평가표")[-1] == ["X; 평가 > 기준: Y", "A：B / ①  항목 / ② 하위"]
