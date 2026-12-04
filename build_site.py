@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -87,10 +88,9 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
     )
 
 
-def build_output(public: Path, include_hira: bool) -> tuple[int, int, int, int]:
+def build_output(public: Path, include_hira: bool, documents: list[dict]) -> tuple[int, int, int, int]:
     from hira_drug_site import ingest_site_baselines
 
-    documents = load_normalized()
     table_names = json.loads(CLASS_NAMES_PATH.read_text(encoding="utf-8"))["names"]
     class_headings = resolve_class_headings(documents, table_names)
     criteria_documents = documents + ingest_site_baselines(documents, NORMALIZED.parent, required=include_hira)
@@ -150,32 +150,48 @@ def main(*, include_hira: bool = False, replace_output: bool = True) -> None:
         staging = Path(tempfile.mkdtemp(prefix=f".{PUBLIC.name}-", dir=PUBLIC.parent))
         staged = staging / "site"
         previous = staging / "previous"
+        published = False
         try:
             snapshot = database_snapshot() if replace_output else None
-            records, items, pages, named_pages = build_output(staged, include_hira)
-            if snapshot is not None and snapshot == database_snapshot():
-                build = {
-                    "db_sha256": snapshot,
-                    "index_sha256": {name: file_sha256(staged / name)
-                                     for name in ("search-index.json", "documents-index.json")},
-                }
-            else:
-                build = None
+            documents = load_normalized()
+            records, items, pages, named_pages = build_output(staged, include_hira, documents)
+            build = None
+            if snapshot is not None:
+                from verify_db import validate_database
+
+                normalized = {document["version"]["행정규칙일련번호"]: document for document in documents}
+                if (len(normalized) == len(documents)
+                        and not validate_database(normalized, DB_PATH)
+                        and snapshot == database_snapshot()):
+                    build = {
+                        "db_sha256": snapshot,
+                        "index_sha256": {name: file_sha256(staged / name)
+                                         for name in ("search-index.json", "documents-index.json")},
+                    }
+            fingerprint = DB_PATH.with_name("site-build.json")
             try:
                 if PUBLIC.exists():
                     PUBLIC.rename(previous)
                 staged.rename(PUBLIC)
+                if build is not None:
+                    atomic_json(fingerprint, build)
+                elif replace_output:
+                    fingerprint.unlink(missing_ok=True)
+                published = True
             except BaseException as error:
-                if previous.exists() and not PUBLIC.exists():
-                    try:
+                try:
+                    if not staged.exists():
+                        PUBLIC.rename(staged)
+                    if previous.exists():
                         previous.rename(PUBLIC)
-                    except BaseException as restore_error:
-                        raise RuntimeError(f"게시 실패: {error}. 백업 복원 실패: {restore_error}. 백업: {previous}") from error
+                except BaseException as restore_error:
+                    raise RuntimeError(f"게시 실패: {error}. 백업 복원 실패: {restore_error}. 백업: {previous}") from error
                 raise
-            if build is not None:
-                atomic_json(DB_PATH.with_name("site-build.json"), build)
+            if snapshot is not None and build is None:
+                print("경고: 정규화 문서와 검색 DB의 일치를 확인할 수 없어 게시 색인 지문을 기록하지 않았습니다.",
+                      file=sys.stderr)
         finally:
-            if PUBLIC.is_dir() or not previous.exists():
+            if published or not previous.exists():
                 shutil.rmtree(staging)
     finally:
         os.close(parent_fd)

@@ -186,10 +186,16 @@ def search_records() -> tuple[str, list[dict]]:
             with closing(sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True)) as con:
                 con.execute("SELECT 1 FROM versions LIMIT 1").fetchone()
             return "게시 색인", records
-        return "SQLite 검색 DB", read_database()
+        database_records = read_database()
     except (OSError, sqlite3.DatabaseError, RuntimeError):
         print("경고: 검색 DB를 읽을 수 없어 게시 색인을 사용합니다.", file=sys.stderr)
         return "게시 색인", records
+    print(
+        "경고: 게시 색인과 검색 DB의 일치를 확인할 수 없어 제품명 별칭과 HIRA 이력을 검색에 포함하지 않습니다. "
+        "`python build_site.py`를 실행하면 복원됩니다.",
+        file=sys.stderr,
+    )
+    return "SQLite 검색 DB", database_records
 
 
 def query(terms: list[str], records: list[dict] | None = None) -> list[dict]:

@@ -20,15 +20,16 @@ def isolated_mfds_items(monkeypatch, tmp_path):
     monkeypatch.setattr(search, "PUBLIC", tmp_path / "public")
 
 
-def publish_search_indexes(monkeypatch, documents, names=None):
-    def build(public, include_hira):
+def publish_search_indexes(monkeypatch, documents, names=None, *, hira_documents=()):
+    def build(public, include_hira, normalized):
         public.mkdir()
-        index = build_site.build_index(documents, names)
+        index = build_site.build_index([*normalized, *hira_documents], names)
         build_site.site_indexes.write_search_indexes(public, index)
         return len(index), 0, 0, 0
 
     with monkeypatch.context() as patch:
         patch.setattr(build_site, "PUBLIC", search.PUBLIC)
+        patch.setattr(build_site, "load_normalized", lambda: documents)
         patch.setattr(build_site, "build_output", build)
         build_site.main()
 
@@ -230,7 +231,7 @@ def test_search_snapshot_keeps_aliases_after_identical_rebuild_and_detects_corre
     key = document["entries"][0]["block_identity"]
     names = {key: {"ingredient": "다파글리플로진", "brands": [("포시가정", "")]}}
     ingest._rebuild_database([document])
-    publish_search_indexes(monkeypatch, [document, hira_document], names)
+    publish_search_indexes(monkeypatch, [document], names, hira_documents=[hira_document])
 
     def assert_published_aliases():
         source, rows = search.search_records()
@@ -250,6 +251,41 @@ def test_search_snapshot_keeps_aliases_after_identical_rebuild_and_detects_corre
     assert source == "SQLite 검색 DB"
     assert [row["key"] for row in search.query(["2026-04-02"], rows)] == [key]
     assert search.query(["2026-04-01"], rows) == []
+
+
+def test_search_warns_once_on_stderr_when_fingerprint_is_missing_or_stale(tmp_path, monkeypatch, capsys):
+    import ingest
+
+    database = tmp_path / "criteria.db"
+    monkeypatch.setattr(ingest, "DB_PATH", database)
+    monkeypatch.setattr(search, "DB_PATH", database)
+    monkeypatch.setattr(search, "DATA", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["search.py", "다포진정", "--no-open"])
+    document = _search_db_document()
+    key = document["entries"][0]["block_identity"]
+    ingest._rebuild_database([document])
+    publish_search_indexes(monkeypatch, [document], {key: {"ingredient": "다파글리플로진", "brands": [("다포진정", "")]}})
+    search.main()
+    assert "급여기준 1개 · 개정 이력 1건" in capsys.readouterr().out
+
+    fingerprint = database.with_name("site-build.json")
+    fingerprint.unlink()
+    search.main()
+    missing = capsys.readouterr()
+    fingerprint.write_text("{}", encoding="utf-8")
+    search.main()
+    stale = capsys.readouterr()
+
+    assert missing == stale
+    assert missing.out.startswith("검색 출처: SQLite 검색 DB\n")
+    assert missing.err.splitlines() == [
+        "경고: 게시 색인과 검색 DB의 일치를 확인할 수 없어 제품명 별칭과 HIRA 이력을 검색에 포함하지 않습니다. "
+        "`python build_site.py`를 실행하면 복원됩니다."
+    ]
+    for index in search.PUBLIC.glob("*-index.json"):
+        index.unlink()
+    search.main()
+    assert capsys.readouterr() == (missing.out, "")
 
 
 @pytest.mark.parametrize("failure", ["corrupt", "unreadable"])
@@ -1253,6 +1289,64 @@ def test_failed_build_keeps_live_output_and_success_replaces_it(redirect_build, 
     assert not (public / "retired.html").exists()
 
 
+def test_build_removes_fingerprint_when_normalized_has_notice_missing_from_db(
+    redirect_build, monkeypatch, capsys,
+):
+    import ingest
+
+    public, _ = redirect_build
+    database = build_site.DB_PATH
+    monkeypatch.setattr(ingest, "DB_PATH", database)
+    monkeypatch.setattr(search, "DB_PATH", database)
+    (build_site.NORMALIZED / "seq-1.json").unlink()
+    document = _search_db_document()
+    document["complete"] = True
+    normalized = build_site.NORMALIZED / "9000000000001.json"
+    normalized.write_text(json.dumps(document), encoding="utf-8")
+    ingest._rebuild_database([document])
+    build_site.main()
+    fingerprint = database.with_name("site-build.json")
+    assert fingerprint.is_file()
+    capsys.readouterr()
+
+    document["version"].update({
+        "행정규칙일련번호": "9000000000002", "시행일자": "20260602", "발령번호": "2026-117",
+    })
+    normalized.with_name("9000000000002.json").write_text(json.dumps(document), encoding="utf-8")
+    build_site.main()
+
+    assert not fingerprint.exists()
+    assert "정규화 문서와 검색 DB의 일치를 확인할 수 없어" in capsys.readouterr().err
+    index = json.loads((public / "search-index.json").read_text(encoding="utf-8"))
+    assert {row["sequence"] for row in index} == {"9000000000001", "9000000000002"}
+    assert search.query(["2026-06-02"]) == []
+
+
+def test_fingerprint_directory_keeps_live_output_when_publish_fails(tmp_path, monkeypatch):
+    import ingest
+
+    monkeypatch.setattr(ingest, "DB_PATH", build_site.DB_PATH)
+    document = _search_db_document()
+    ingest._rebuild_database([document])
+    publish_search_indexes(monkeypatch, [document])
+    public = search.PUBLIC
+    live_inode = public.stat().st_ino
+    live = {path.name: path.read_bytes() for path in public.iterdir()}
+    fingerprint = build_site.DB_PATH.with_name("site-build.json")
+    fingerprint.unlink()
+    fingerprint.mkdir()
+    key = document["entries"][0]["block_identity"]
+    names = {key: {"ingredient": "다파글리플로진", "brands": [("다포진정", "")]}}
+
+    with pytest.raises(IsADirectoryError):
+        publish_search_indexes(monkeypatch, [document], names)
+
+    assert public.stat().st_ino == live_inode
+    assert {path.name: path.read_bytes() for path in public.iterdir()} == live
+    assert fingerprint.is_dir()
+    assert not list(tmp_path.glob(".public-*/previous"))
+
+
 def test_historical_mfds_detail_edits_change_the_indexed_version(tmp_path, monkeypatch):
     source = tmp_path / "items"
     source.mkdir()
@@ -1450,7 +1544,7 @@ def publish_rename(source, target):
         os._exit(71)
     return result
 
-def build(staged, include_hira):
+def build(staged, include_hira, documents):
     if stop == "check":
         assert (public / "index.html").read_text() == "installed"
     staged.mkdir()
