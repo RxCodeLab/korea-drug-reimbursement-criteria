@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import unicodedata
+from collections import defaultdict
 from copy import deepcopy
 
 from text_normalization import normalize_punctuation
@@ -116,7 +118,7 @@ def _explicit_record_headers(grid, cells):
     return 0
 
 
-def structure_table(table: dict) -> dict:
+def structure_table(table: dict, *, shared_header_rows: int | None = None) -> dict:
     cells = table.get("cells")
     if not isinstance(cells, list) or table.get("cellCount") != len(cells) or any(
         not isinstance(cell, dict) or not isinstance(cell.get("text"), str)
@@ -133,9 +135,11 @@ def structure_table(table: dict) -> dict:
     grid, errors = table_grid(structured)
     if not errors and (_table_is_criterion(structured) or _comparison_columns(structured) is not None):
         structured["layout"] = True
-    header_rows = _marked_header_rows(grid, cells)
-    if not header_rows and not errors:
-        header_rows = _explicit_record_headers(grid, cells)
+    header_rows = shared_header_rows
+    if header_rows is None:
+        header_rows = _marked_header_rows(grid, cells)
+        if not header_rows and not errors:
+            header_rows = _explicit_record_headers(grid, cells)
     corner = grid[0][0] if grid else None
     label_cols = cells[corner]["colSpan"] if corner is not None else 0
     values = [
@@ -253,6 +257,7 @@ def _nested_cell_lines(
 def _table_lines(
     table: object, *, legacy_labels: bool = False, criterion_rows: list[tuple[int, int, int]] | None = None,
     line_cells: list[tuple[int, int] | None] | None = None,
+    cell_lines: dict[tuple[int, int], tuple[int, int]] | None = None,
 ) -> list[str]:
     if not isinstance(table, dict):
         raise TableStructureError("rhwp JSON 표 항목이 잘못되었습니다")
@@ -304,7 +309,10 @@ def _table_lines(
                 lines.extend(segments)
                 if line_cells is not None:
                     line_cells.extend((row, column) if flag else None for flag in flags)
+                cell_start = position
                 position += sum(segment.count("\n") + 1 for segment in segments)
+                if cell_lines is not None:
+                    cell_lines[row, column] = cell_start, position
         if criterion_rows is not None and body_start is not None and start < body_start < position:
             criterion_rows.append((start, body_start, position))
     return lines
@@ -329,15 +337,138 @@ def _comparison_columns(table: dict) -> set[int] | None:
     return selected
 
 
+def _criterion_headings(table: dict) -> list[tuple[dict, dict]]:
+    headings = [(cell, re.sub(r"\s+", "", cell["text"])) for cell in table["cells"]]
+    divisions = [cell for cell, text in headings if text == "구분"]
+    details = [cell for cell, text in headings if text.startswith("세부인정기준")]
+    return [(division, detail) for division in divisions for detail in details
+            if division["row"] < detail["row"] + detail["rowSpan"]
+            and detail["row"] < division["row"] + division["rowSpan"]]
+
+
 def _table_is_criterion(table: dict) -> bool:
-    headings = {re.sub(r"\s+", "", cell["text"]) for cell in table["cells"] if cell["row"] == 0}
-    return "구분" in headings and any(heading.startswith("세부인정기준") for heading in headings)
+    return bool(_criterion_headings(table))
 
 
 def criterion_body_column(table: dict) -> bool:
-    return any(cell["row"] == 0 and cell["col"] == 1
-               and re.sub(r"\s+", "", cell["text"]).startswith("세부인정기준")
-               for cell in table["cells"])
+    return any(detail["col"] == 1 for _, detail in _criterion_headings(table))
+
+
+_ROW_CLASS = re.compile(r"^\s*\[\s*(\d{3}|일반\s*원칙)\s*\]")
+_ROW_BODY_START = re.compile(r"^(?:\d+[.)]|허가사항|식품의약품안전처장|각\s*약제|동\s*약제|약값|아래와|[○※●□■-])")
+_ROW_DOSAGE_TITLE = re.compile(r"^[A-Za-z가-힣][^\n]{0,100}?(?:경구제|주사제|흡입제|외용제|패취제|제제)(?:\s*\(|\s*$)")
+
+
+def _row_title_key(text: str) -> str:
+    return "".join(char for char in unicodedata.normalize("NFKC", text).casefold() if char.isalnum())
+
+
+def criterion_row_owners(
+    table: dict, entries: list[dict | None], local: range = range(0),
+    cell_titles: dict[tuple[int, int], tuple[int, int]] | None = None,
+) -> dict[int, int | None]:
+    if not table.get("layout") or table.get("fallback") or table.get("grid_errors"):
+        return {}
+    divisions = {division["col"] for division, _ in _criterion_headings(table)}
+    revised = set()
+    if _comparison_columns(table) is not None:
+        for cell in table["cells"]:
+            if not cell["isHeader"]:
+                continue
+            heading = re.sub(r"\s+", "", cell["text"])
+            if heading == "구분":
+                divisions.add(cell["col"])
+            elif heading.startswith("개정"):
+                revised.update(range(cell["col"], cell["col"] + cell["colSpan"]))
+    titles = defaultdict(set)
+    for index, entry in enumerate(entries):
+        if not entry or not entry.get("class_no"):
+            continue
+        for title in (entry["title"], entry.get("matching_title", "")):
+            key = _row_title_key(title)
+            if len(key) >= 3:
+                titles[key].add(index)
+
+    title_columns = divisions | revised
+    division_matches = defaultdict(set)
+    revision_matches = defaultdict(set)
+    trailing_candidates = {}
+    trailing = set(criterion_footer_rows(table, {}))
+    for cell in table["cells"]:
+        column = cell["col"]
+        full_width = cell["colSpan"] == table["cols"]
+        if cell["isHeader"] or (column not in title_columns and not full_width):
+            continue
+        candidate = normalize_punctuation(cell["text"]).strip()
+        cell_title = (cell_titles or {}).get((cell["row"], column))
+        class_no = _ROW_CLASS.match(candidate)
+        in_division = column in divisions
+        if cell_title and not in_division:
+            candidate = "\n".join(candidate.splitlines()[:cell_title[1]])
+        if class_no:
+            candidate = candidate[class_no.end():]
+        lines = [line.strip() for line in candidate.splitlines() if line.strip()]
+        prefixes = [candidate] if lines and in_division and not full_width else []
+        if not prefixes:
+            for line in lines[:8]:
+                if _ROW_BODY_START.match(line) or _ROW_CLASS.match(line):
+                    break
+                prefixes.append(f"{prefixes[-1]} {line}" if prefixes else line)
+        owners = set()
+        for prefix in reversed(prefixes):
+            key = _row_title_key(prefix)
+            matched = titles.get(key, set())
+            if not matched:
+                name, product, _ = key.partition("품명")
+                if product and len(name) >= 6:
+                    matched = titles.get(name, set())
+            if class_no:
+                number = _row_title_key(class_no[1])
+                matched = {index for index in matched if entries[index]["class_no"] == number}
+            if matched:
+                owners = {cell_title[0]} if cell_title and cell_title[0] in matched else (
+                    matched.intersection(local) or matched
+                )
+                break
+        matches = division_matches if in_division else revision_matches
+        row = cell["row"]
+        resembles_title = bool((class_no or cell_title) and prefixes) or any(
+            _ROW_DOSAGE_TITLE.match(prefix) for prefix in prefixes
+        )
+        if not owners and row in trailing:
+            number = _row_title_key(class_no[1]) if class_no else ""
+            trailing_candidates[row] = number, resembles_title, matches
+        elif owners or resembles_title:
+            matches[row].update(owners)
+
+    criterion_classes = {entries[owner]["class_no"]
+                         for matches in (division_matches, revision_matches)
+                         for owners in matches.values() for owner in owners}
+    last_criterion = max((*division_matches, *revision_matches), default=-1)
+    for row, (class_no, resembles_title, matches) in trailing_candidates.items():
+        if class_no in criterion_classes or (row < last_criterion and resembles_title):
+            matches.setdefault(row, set())
+
+    matches = {**revision_matches, **division_matches}
+    footer = criterion_footer_rows(table, matches)
+    rows = {}
+    owner = None
+    for row in range(min(matches, default=table["rows"]), table["rows"] - len(footer)):
+        if row in matches:
+            candidates = matches[row]
+            owner = next(iter(candidates)) if len(candidates) == 1 else None
+        rows[row] = owner
+    return rows
+
+
+def criterion_footer_rows(table: dict, row_owners: dict) -> list[int]:
+    full_width = {cell["row"] for cell in table["cells"]
+                  if cell["colSpan"] == table["cols"] and cell["rowSpan"] == 1}
+    start = table["rows"]
+    last_criterion = max(row_owners, default=-1)
+    while start - 1 > last_criterion and start - 1 in full_width:
+        start -= 1
+    return list(range(start, table["rows"]))
 
 
 _BLANK = "(빈칸)"
@@ -474,7 +605,7 @@ def tables_with_paths(tables, parent_path=(), parent_cell=None):
     for table in tables:
         position = {"table_index": table["index"]}
         if parent_cell is not None:
-            position.update(row=parent_cell["row"], column=parent_cell["col"])
+            position.update(row=parent_cell.get("source_row", parent_cell["row"]), column=parent_cell["col"])
         path = (*parent_path, position)
         yield table, path
         if not table.get("fallback"):

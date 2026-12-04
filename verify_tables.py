@@ -8,8 +8,9 @@ from typing import Iterable
 
 from criteria_annex import parse_annex_entries
 from criteria_constants import RE_PUMMYEONG
-from documents import ExtractionError, RhwpVersionError, extract_document
-from tables import llm_view, round_trip_error, table_grid, view_ranges, walk_tables as _walk_tables
+from documents import ExtractionError, PositionedTable, RhwpVersionError, extract_document
+from tables import llm_view, round_trip_error, table_grid, view_ranges
+from tables import walk_tables as _walk_tables
 
 
 def table_errors(document: dict) -> list[str]:
@@ -75,8 +76,12 @@ def table_errors(document: dict) -> list[str]:
         for table in unattached:
             errors.append(f"{notice}호 첨부 {ordinal}: 표 {table['index']}의 소속 항목을 찾지 못했습니다")
         tables.extend(unattached)
-        ids = {table["index"] for table in tables}
-        if len(tables) != len(ids) or len(tables) != attachment.get("table_count", 0):
+        by_index = defaultdict(list)
+        for table in tables:
+            by_index[table["index"]].append(table)
+        if len(by_index) != attachment.get("table_count", 0) or any(
+            not _distinct_source_rows(group) for group in by_index.values() if len(group) > 1
+        ):
             errors.append(f"{notice}호 첨부 {ordinal}: 원본 표 수와 정규화 표 수가 다릅니다")
         for table in _walk_tables(tables):
             where = f"{notice}호 첨부 {ordinal} 구역 {table['section']} 문단 {table['paragraph']} 표 {table['index']}"
@@ -100,6 +105,16 @@ def table_errors(document: dict) -> list[str]:
                 if left != right:
                     errors.append(f"{where}: 비대칭 2제 셀 {row} + {column} ({left or '공란'} / {right or '공란'})")
     return errors
+
+
+def _distinct_source_rows(tables: list[dict]) -> bool:
+    rows = set()
+    for table in tables:
+        source_rows = table.get("source_rows")
+        if not table.get("layout") or not source_rows or rows.intersection(source_rows):
+            return False
+        rows.update(source_rows)
+    return True
 
 
 def _matrix_signature(entry: dict) -> tuple:
@@ -206,6 +221,67 @@ def verify_attachment_cells(version_dir: Path, attachment: dict, record: dict, e
             raise ValueError(f"{mismatch}, 본문 {line}행")
 
 
+def _row_ownership_errors(
+    source_tables: Iterable[PositionedTable], entries: list[dict], ownership: dict,
+) -> list[str]:
+    by_index = defaultdict(list)
+    for owner, entry in enumerate(entries):
+        for table in entry.get("tables", ()):
+            by_index[table["index"]].append((owner, table))
+    errors = []
+    for item in source_tables:
+        source = item.table
+        parts = by_index[source["index"]]
+        expected, footer, position_owner = ownership[source["index"]]
+        where = f"표 {source['index']}"
+        if not expected:
+            for owner, _ in parts:
+                if item.start >= 0 and owner != position_owner:
+                    errors.append(f"{where}: 원본 문단 위치가 {entries[owner]['title']}의 원본 줄 범위에 없습니다")
+            if len(parts) > 1 or any("source_rows" in table for _, table in parts):
+                errors.append(f"{where}: 기준 행이 없는 원본 표가 중복되거나 분할되었습니다")
+            continue
+        header = list(range(min(expected, default=0)))
+        owners = set(expected.values())
+        coverage = Counter()
+        for owner, table in parts:
+            if "source_rows" not in table:
+                rows = list(expected)
+            else:
+                rows = table["source_rows"]
+                if not isinstance(rows, list) or not rows or any(type(row) is not int for row in rows):
+                    errors.append(f"{where}: 분할본의 원본 행 목록이 잘못되었습니다")
+                    continue
+                shared_footer = sorted(row for row, indices in footer.items() if indices == owners)
+                criterion_footer = sorted(row for row, indices in footer.items() if owner in indices and row not in shared_footer)
+                source_rows = header + rows + sorted(shared_footer + criterion_footer)
+                coordinates = sorted((cell["row"], cell["col"], cell.get("source_row", -1),
+                                      cell["rowSpan"], cell["colSpan"], cell["text"]) for cell in table["cells"])
+                positions = {row: index for index, row in enumerate(source_rows)}
+                source_coordinates = sorted((positions[cell["row"]], cell["col"], cell["row"],
+                                             cell["rowSpan"], cell["colSpan"], cell["text"])
+                                            for cell in source["cells"] if cell["row"] in positions)
+                if (rows != sorted(set(rows)) or table["rows"] != len(source_rows)
+                        or table["header_rows"] != header or table.get("shared_footer_rows", []) != shared_footer
+                        or table.get("criterion_footer_rows", []) != criterion_footer
+                        or coordinates != source_coordinates):
+                    errors.append(f"{where}: 분할본의 셀 또는 헤더가 원본 행과 다릅니다")
+            coverage.update(rows)
+            wrong = [row for row in rows if row in expected and expected[row] is not None and expected[row] != owner]
+            if wrong:
+                errors.append(f"{where}: {entries[owner]['title']}에 다른 기준의 원본 행이 있습니다 {wrong}")
+        unresolved = [row for row, owner in expected.items() if owner is None]
+        if unresolved:
+            errors.append(f"{where}: 원본 행의 기준 제목을 확인할 수 없습니다 {unresolved}")
+        missing = sorted(expected.keys() - coverage.keys())
+        extra = sorted(coverage.keys() - expected.keys())
+        duplicates = sorted(row for row, copies in coverage.items() if copies > 1)
+        if missing or extra or duplicates:
+            errors.append(f"{where}: 원본 본문 행의 분할 범위가 다릅니다 "
+                          f"(누락={missing}, 추가={extra}, 중복={duplicates})")
+    return errors
+
+
 def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, entries: list[dict], *, extract=extract_document) -> None:
     ordinal = attachment["ordinal"]
     expected = {}
@@ -216,7 +292,11 @@ def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, 
         stored_count = record.get("table_count", 0)
         if type(stored_count) is not int or stored_count != source_count:
             raise ValueError(f"{mismatch} (원본 표 {source_count}개, 정규화 표 {stored_count}개)")
-        expected_entries = parse_annex_entries(text, attachment, expected)
+        ownership = {}
+        expected_entries = parse_annex_entries(text, attachment, expected, source_ownership=ownership)
+        ownership_errors = _row_ownership_errors(getattr(text, "tables", ()), entries, ownership)
+        if ownership_errors:
+            raise ValueError(f"첨부 {ordinal} 원본 표 행 귀속 오류: " + " / ".join(ownership_errors))
     except RhwpVersionError:
         raise
     except ExtractionError as exc:

@@ -5,10 +5,13 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from typing import Iterator
 
-from criteria_constants import RE_ANNEX_START, RE_PUMMYEONG, norm_title
-from documents import ExtractionError, align_line_cells
+from criteria_constants import FORM_SUFFIX, RE_ANNEX_START, RE_PUMMYEONG, norm_title
+from documents import ExtractedText, ExtractionError, PositionedTable, align_line_cells
 from outline import heading_path
-from tables import entry_views, matrix_tables, replace_flat_matrix, view_ranges
+from tables import (
+    criterion_footer_rows, criterion_row_owners, entry_views, matrix_tables,
+    replace_flat_matrix, structure_table, view_ranges,
+)
 from text_normalization import normalize_punctuation
 
 
@@ -176,6 +179,7 @@ def split_blocks(text: str) -> list[dict[str, str]]:
 
 def split_annex(
     text: str, *, include_matching_title: bool = False, keep_wrap_spacing: bool = True,
+    source_ownership: dict | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Criteria blocks, and the other annex sections that follow a '[별지 N]' marker (title, body)."""
     lines = normalize_punctuation(text).split("\n")
@@ -321,7 +325,7 @@ def split_annex(
                                 or RE_ANNEX_START.fullmatch(continuation)
                                 or (RE_BODY_START.match(continuation) and not open_paren)):
                             break
-                        if not (open_paren or continuation.startswith("(")
+                        if not (i in title_positions or open_paren or continuation.startswith("(")
                                 or len(continuation) <= GENERAL_TITLE_LINE_MAX):
                             break
                         title_lines.append(lines[j])
@@ -339,7 +343,7 @@ def split_annex(
                 # Only a header with the item's own class number; another class's header would mislabel it.
                 item_header = steroid_header or class_headers.get(number, "")
             current = {"action": action, "class_no": number, "class_header": item_header,
-                       "title": title, "body_lines": displaced, "start": i}
+                       "title": title, "body_lines": displaced, "start": i, "title_end": j}
             i = j
             continue
         if current is not None:
@@ -351,6 +355,7 @@ def split_annex(
                     current["title"] = _join_title_lines(
                         [current["title"], *title_lines],
                     )
+                    current["title_end"] = i
                     continue
             current["body_lines"].append(lines[i])
         elif section is not None:
@@ -374,7 +379,8 @@ def split_annex(
         if keep_wrap_spacing:
             body = "\n".join(line.rstrip() for line in body.split("\n"))
         entry = {"action": block["action"], "class_no": block["class_no"],
-                 "class_header": block["class_header"], "title": restored_title, "body": body}
+                 "class_header": block["class_header"], "title": restored_title, "body": body,
+                 "title_end": block["title_end"]}
         if include_matching_title and title != restored_title:
             entry["matching_title"] = title
         result.append(entry)
@@ -386,12 +392,137 @@ def split_annex(
         if section:
             other_sections.append(section)
     owners.sort(key=lambda item: item[0])
-    starts = [start for start, _ in owners]
-    for item in getattr(text, "tables", ()):
-        index = bisect_right(starts, item.end - 1) - 1
-        if index >= 0 and owners[index][1] is not None:
-            owners[index][1].setdefault("tables", []).append(item.table)
+    if source_ownership is not None:
+        ends = [start for start, _ in owners[1:]] + [text.count("\n") + 1]
+        for item, _, rows, footer in table_ownership(text, owners):
+            position_owner = next((entry for (start, entry), end in zip(owners, ends)
+                                   if start <= item.start < end), None)
+            source_ownership[item.table["index"]] = (
+                {row: owners[owner][1] if owner is not None else None for row, owner in rows.items()},
+                {row: [owners[owner][1] for owner in indices] for row, indices in footer.items()},
+                position_owner,
+            )
+    _attach_tables(text, owners)
+    for entry in result:
+        del entry["title_end"]
     return result, other_sections
+
+
+def _attach_tables(text: str, owners: list[tuple[int, dict | None]]) -> None:
+    for item, owner, row_owners, footer in table_ownership(text, owners):
+        table = item.table
+        distinct_owners = set(row_owners.values())
+        projections = _criterion_table_projections(table, row_owners, footer) if len(distinct_owners) > 1 else {}
+        if not projections and None not in distinct_owners and owner >= 0 and owners[owner][1] is not None:
+            projections[owner] = table
+        for index, projection in projections.items():
+            owners[index][1].setdefault("tables", []).append(projection)
+
+
+def _footer_owners(table: dict, rows: dict[int, int | None], entries: list[dict | None]) -> dict[int, set[int]]:
+    if not rows:
+        return {}
+    footer = criterion_footer_rows(table, rows)
+    if not footer:
+        return {}
+    names = defaultdict(set)
+    owners = set(rows.values()) - {None}
+    for owner in owners:
+        name = RE_PUMMYEONG.split(entries[owner]["title"])[0].strip()
+        for alias in {name, FORM_SUFFIX.sub("", name)}:
+            key = re.sub(r"\s+", " ", alias).casefold()
+            if key:
+                names[key].add(owner)
+    selected = {}
+    for cell in table["cells"]:
+        row = cell["row"]
+        if row in footer:
+            text = cell["text"].lstrip()
+            heading = text.partition("\n")[0]
+            if re.fullmatch(r"※\s*관련\s*근거\s*", heading):
+                text = heading
+            selected[row] = _named_owners(text, names) or owners
+    return selected
+
+
+def _named_owners(text: str, names: dict[str, set[int]]) -> set[int]:
+    text = re.sub(r"\s+", " ", text).casefold()
+    matches = []
+    for name, owners in names.items():
+        for mention in re.finditer(rf"(?<!\w){re.escape(name)}(?![a-z0-9_])", text):
+            matches.append((mention.start(), mention.end(), owners))
+    selected = set()
+    spans = []
+    for start, end, owners in sorted(matches, key=lambda match: match[0] - match[1]):
+        if any(start < previous_end and previous_start < end for previous_start, previous_end in spans):
+            continue
+        spans.append((start, end))
+        selected.update(owners)
+    return selected
+
+
+def table_ownership(
+    text: str, owners: list[tuple[int, dict | None]],
+) -> Iterator[tuple[PositionedTable, int, dict[int, int | None], dict[int, set[int]]]]:
+    starts = [start for start, _ in owners]
+    entries = [entry for _, entry in owners]
+    for item in getattr(text, "tables", ()):
+        stop = bisect_right(starts, item.end - 1)
+        owner = stop - 1
+        table = item.table
+        local = range(bisect_right(starts, item.start - 1), stop)
+        cell_titles = {}
+        for cell, (start, end) in item.cell_lines.items():
+            cell_start = item.start + start
+            cell_end = item.start + end
+            first = bisect_right(starts, cell_start - 1)
+            last = bisect_right(starts, cell_end - 1)
+            if last == first + 1 and entries[first] and "title_end" in entries[first]:
+                title_end = min(entries[first]["title_end"], cell_end)
+                if title_end > cell_start:
+                    cell_titles[cell] = first, title_end - cell_start
+        row_owners = criterion_row_owners(table, entries, local, cell_titles)
+        distinct_owners = set(row_owners.values())
+        if len(distinct_owners) == 1 and None not in distinct_owners:
+            owner = next(iter(distinct_owners))
+
+        yield item, owner, row_owners, _footer_owners(table, row_owners, entries)
+
+
+def _criterion_table_projections(
+    table: dict, row_owners: dict[int, int | None], footer: dict[int, set[int]],
+) -> dict[int, dict]:
+    by_owner: dict[int, list[int]] = defaultdict(list)
+    for row, owner in row_owners.items():
+        if owner is None:
+            return {}
+        by_owner[owner].append(row)
+    shared_rows = range(min(row_owners))
+    projections = {}
+    for owner, rows in by_owner.items():
+        shared_footer = sorted(row for row, indices in footer.items() if indices == by_owner.keys())
+        criterion_footer = sorted(row for row, indices in footer.items() if owner in indices and row not in shared_footer)
+        source_rows = [*shared_rows, *rows, *sorted(shared_footer + criterion_footer)]
+        row_indices = {row: index for index, row in enumerate(source_rows)}
+        cells = []
+        for cell in table["cells"]:
+            row = cell["row"]
+            covered = range(row, row + cell["rowSpan"])
+            if not any(position in row_indices for position in covered):
+                continue
+            if not all(position in row_indices for position in covered):
+                return {}
+            cells.append({**cell, "row": row_indices[row], "source_row": row})
+        projection = structure_table(
+            {**table, "rows": len(source_rows), "cellCount": len(cells), "cells": cells},
+            shared_header_rows=len(shared_rows),
+        )
+        if projection.get("grid_errors"):
+            return {}
+        projections[owner] = {**projection, "source_rows": rows,
+                              **({"shared_footer_rows": shared_footer} if shared_footer else {}),
+                              **({"criterion_footer_rows": criterion_footer} if criterion_footer else {})}
+    return projections
 
 
 def _product_ranges(text: str) -> Iterator[tuple[int, int]]:
@@ -429,7 +560,9 @@ def _source_product_spacing(title: str, source: str) -> str:
     return title
 
 
-def _existing_annex_text(parsed: list[dict], page_text: str) -> tuple[list[dict], list[dict]]:
+def _existing_annex_text(
+    parsed: list[dict], page_text: str, replacements: dict[int, dict] | None = None,
+) -> tuple[list[dict], list[dict]]:
     entries, sections = split_annex(page_text, include_matching_title=True, keep_wrap_spacing=False)
     paired: dict[int, int] = {}
     available = set(range(len(entries)))
@@ -479,6 +612,8 @@ def _existing_annex_text(parsed: list[dict], page_text: str) -> tuple[list[dict]
             insertions[following].append(positioned)
             continue
         entry = entries[paired[index]]
+        if replacements is not None:
+            replacements[id(positioned)] = entry
         title = positioned["title"]
         entry["title"] = _source_product_spacing(entry["title"], title)
         if "matching_title" in entry:
@@ -607,12 +742,16 @@ def _rendered_line_cells(entry, cells):
     return positions
 
 
-def parse_annex_entries(text: str, attachment: dict, record: dict) -> list[dict]:
+def parse_annex_entries(
+    text: str, attachment: dict, record: dict, *, source_ownership: dict | None = None,
+) -> list[dict]:
     entries = []
-    parsed, sections = split_annex(text, include_matching_title=True)
+    ownership_positions = {} if source_ownership is not None else None
+    parsed, sections = split_annex(text, include_matching_title=True, source_ownership=ownership_positions)
+    replacements = {}
     structural_entries = {(entry["title"], entry["body"]) for entry in [*parsed, *sections]}
     if page_text := getattr(text, "page_text", ""):
-        parsed, old_sections = _existing_annex_text(parsed, normalize_punctuation(page_text))
+        parsed, old_sections = _existing_annex_text(parsed, normalize_punctuation(page_text), replacements)
         for section in sections:
             if not section.get("tables"):
                 continue
@@ -621,7 +760,20 @@ def parse_annex_entries(text: str, attachment: dict, record: dict) -> list[dict]
                 old_sections.append(section)
             else:
                 previous["tables"] = section["tables"]
+                replacements[id(section)] = previous
         sections = old_sections
+    if ownership_positions is not None:
+        indices = {id(entry): i for i, entry in enumerate([*parsed, *sections])}
+
+        def source_index(entry):
+            return indices.get(id(replacements.get(id(entry), entry)))
+
+        for table_index, (rows, footer, position_owner) in ownership_positions.items():
+            source_ownership[table_index] = (
+                {row: source_index(owner) for row, owner in rows.items()},
+                {row: {source_index(owner) for owner in owners} for row, owners in footer.items()},
+                source_index(position_owner),
+            )
     placements = getattr(text, "tables", ())
     if placements:
         attached = {table["index"] for entry in [*parsed, *sections] for table in entry.get("tables", ())}

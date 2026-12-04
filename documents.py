@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from itertools import count, groupby
 from functools import lru_cache
@@ -24,7 +24,7 @@ from tables import (
 )
 from text_normalization import normalize_punctuation
 
-PARSER_VERSION = "documents-32-cell-positions-rhwp-0.8.4"
+PARSER_VERSION = "documents-32-cells-table-placement-rhwp-0.8.4"
 RHWP_VERSION = "0.8.4"
 _MAX_RHWP_OUTPUT = 128 * 1024 * 1024
 _MAX_STDERR = 8 * 1024
@@ -141,6 +141,8 @@ def _extract_text_payload(path: Path) -> str:
 class PositionedTable:
     end: int
     table: dict
+    start: int = -1
+    cell_lines: dict[tuple[int, int], tuple[int, int]] = field(default_factory=dict)
 
 
 class ExtractedText(str):
@@ -460,7 +462,9 @@ def _paragraph_events(path: Path) -> list[tuple[tuple[int, int, int] | None, str
                 if tag == "t":
                     parts.append(_inline_text(child))
                 elif tag == "tbl":
-                    tables.append(((section, paragraph, len(tables)), ""))
+                    caption = " ".join("".join(node.itertext())
+                                       for node in child.findall("./{*}caption//{*}t"))
+                    tables.append(((section, paragraph, len(tables)), caption))
             events.append((None, "".join(parts)))
             events.extend(tables)
     return events
@@ -531,12 +535,14 @@ def _reconstruct_tables(
                 positions.append(None)
                 comparison = True
             table_rows = []
+            cell_lines = {}
             is_criterion = _table_is_criterion(table)
             has_body_column = criterion_body_column(table)
             line_cells = [] if cells is not None else None
             if is_criterion or is_comparison:
                 rendered = _table_lines(table, legacy_labels=not preserve_prose, line_cells=line_cells,
-                                        criterion_rows=table_rows if has_body_column and not is_comparison else None)
+                                        criterion_rows=table_rows if has_body_column and not is_comparison else None,
+                                        cell_lines=cell_lines)
                 if is_comparison:
                     header = next((cell for cell in table["cells"]
                                    if cell["isHeader"] and _is_class_header(cell["text"])), None)
@@ -550,7 +556,8 @@ def _reconstruct_tables(
         except (ExtractionError, KeyError, TypeError, ValueError) as exc:
             deferred.append({**source, "fallback": f"표의 셀 구조를 읽지 못했습니다 ({exc})"})
             continue
-        criterion_rows.extend((len(lines) + start, len(lines) + body, len(lines) + end)
+        table_start = len(lines)
+        criterion_rows.extend((table_start + start, table_start + body, table_start + end)
                               for start, body, end in table_rows)
         for segment in rendered:
             lines.extend(segment.split("\n"))
@@ -558,7 +565,7 @@ def _reconstruct_tables(
             if not line_cells:
                 line_cells = [None] * sum(segment.count("\n") + 1 for segment in rendered)
             positions.extend(cells.get((table["index"], *cell), -1) if cell is not None else -1 for cell in line_cells)
-        placements.append(PositionedTable(len(lines), table))
+        placements.append(PositionedTable(len(lines), table, table_start, cell_lines))
     deferred.extend({**table, "fallback": "표의 본문 위치를 찾지 못했습니다"} for table in by_position.values())
     placements.extend(PositionedTable(-1, table) for table in deferred)
     result = ExtractedText("\n".join(lines), placements, criterion_rows=tuple(criterion_rows))
