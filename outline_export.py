@@ -20,7 +20,11 @@ def _table_fact_records(document, sequence):
     notice = document["version"]["발령번호"]
     source_url = "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=" + quote(str(sequence), safe="")
     for entry in document["entries"]:
-        if not entry["class_no"]:
+        if entry["class_no"]:
+            kind = "급여기준"
+        elif entry["action"] == "annex":
+            kind = "서식"
+        else:
             continue
         for table, path in tables_with_paths(entry.get("tables", ())):
             view = table.get("view")
@@ -36,6 +40,7 @@ def _table_fact_records(document, sequence):
                 "block_identity": entry["block_identity"],
                 "row_ordinal": entry.get("row_ordinal", 1),
                 "table_path": list(path),
+                "kind": kind,
                 "title": title.removeprefix("[표] "),
                 "shape": shape.removeprefix("형태: "),
                 "facts": facts,
@@ -43,13 +48,13 @@ def _table_fact_records(document, sequence):
 
 
 def _table_fact_markdown(records):
-    lines = ["", "## 별도 기준표"]
+    lines = ["", "## 별도 기준표 및 서식"]
     for record in records:
         root, *children = record["table_path"]
         path = [f'표 {root["table_index"]}']
         path.extend(f'셀 ({child["row"]}, {child["column"]})의 표 {child["table_index"]}' for child in children)
         lines.extend([
-            "", f'### {record["title"]}', "",
+            "", f'### {record["title"]} ({record["kind"]})', "",
             f'[고시 {record["notice_number"]}호]({record["source_url"]}) · 첨부 {record["attachment_ordinal"]} · '
             + " → ".join(path),
             "", record["shape"], "",

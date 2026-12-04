@@ -1,6 +1,7 @@
 import json
 import re
 import subprocess
+from collections import Counter
 from copy import deepcopy
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import ingest
 import verify
 from outline import entry_trees, render_text, walk_nodes
 from outline_export import export
-from tables import llm_view, parse_llm_view, table_grid, view_ranges
+from tables import llm_view, parse_llm_view, table_grid, tables_with_paths, view_ranges
 
 
 DRUGS = (
@@ -252,7 +253,7 @@ for (const {sequences, phrases} of fixture.groups) {
                    input=json.dumps(browser_rows, ensure_ascii=False).encode("utf-8"), check=True)
 
 
-@pytest.mark.parametrize("edit", ["both_bodies", "inside_source_range"])
+@pytest.mark.parametrize("edit", ["both_bodies", "inside_source_range", "all_table_fields"])
 def test_publication_rejects_table_source_tampering(parsed_notice, tmp_path, monkeypatch, edit):
     notice = deepcopy(parsed_notice("2026-242"))
     sequence = notice["version"]["행정규칙일련번호"]
@@ -282,10 +283,18 @@ def test_publication_rejects_table_source_tampering(parsed_notice, tmp_path, mon
     if edit == "both_bodies":
         for field in ("body", "source_body"):
             entry[field] = entry[field].replace("인정함", "제외함", 1)
-    else:
+    elif edit == "inside_source_range":
         matrix = next(table for table in view_ranges(entry["tables"]) if table["shape"] == "matrix")
         start, end = (matrix["view"][key] for key in ("source_start", "source_end"))
         entry["source_body"] = entry["source_body"][:start] + ("X" * (end - start)) + entry["source_body"][end:]
+    else:
+        ordinal = entry["attachment_ordinal"]
+        for item in notice["entries"]:
+            if item["attachment_ordinal"] == ordinal:
+                item.pop("tables", None)
+                item["body"] = item.pop("source_body", item["body"])
+        record = next(item for item in notice["attachments"] if item["ordinal"] == ordinal)
+        del record["table_count"], record["unattached_tables"]
     assert not verify.table_errors(notice)
     assert any("첨부에서 다시 파싱한 표 항목" in error for error in publish_errors())
 
@@ -323,6 +332,58 @@ def test_outline_exports_non_inline_criterion_facts_with_nested_cell_path(parsed
     tree = next(tree for tree in exported["entries"] if tree["front_matter"]["block_identity"] == record["block_identity"])
     assert render_text(tree) == entry["body"]
     assert "Item: Well; Score: 0" in (output / f"{sequence}.md").read_text()
+
+
+def test_outline_accounts_for_every_unplaced_criterion_and_form_table(tmp_path):
+    normalized = ingest.DATA / "normalized"
+    output = tmp_path / "outline"
+    export(normalized, output)
+    records_by_notice = {
+        path.stem: json.loads(path.read_text())["table_facts"]
+        for path in output.glob("*.json")
+    }
+    assert sum(map(len, records_by_notice.values())) == 61
+    counts = Counter()
+
+    def key(ordinal, digest, block, row, path):
+        return ordinal, digest, block, row, json.dumps(list(path), sort_keys=True)
+
+    for path in sorted(normalized.glob("*.json")):
+        notice = json.loads(path.read_text())
+        records = records_by_notice[path.stem]
+        markdown = (output / f"{path.stem}.md").read_text()
+        actual = {key(record["attachment_ordinal"], record["attachment_sha256"], record["block_identity"],
+                      record["row_ordinal"], record["table_path"]): record for record in records}
+        assert len(actual) == len(records)
+        for entry in notice["entries"]:
+            for table, table_path in tables_with_paths(entry.get("tables", ())):
+                if table["view"]["inline"]:
+                    continue
+                identity = key(entry["attachment_ordinal"], entry["attachment_sha256"], entry["block_identity"],
+                               entry.get("row_ordinal", 1), table_path)
+                if table.get("layout"):
+                    counts["layout_or_comparison"] += 1
+                    assert identity not in actual
+                    continue
+                record = actual.pop(identity)
+                kind = "급여기준" if entry["class_no"] else "서식"
+                counts[kind] += 1
+                counts["nested_forms"] += kind == "서식" and len(table_path) > 1
+                assert record["kind"] == kind
+                assert record["sequence"] == path.stem
+                assert record["notice_number"] == notice["version"]["발령번호"]
+                assert record["source_url"] == f"https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq={path.stem}"
+                assert record["source_url"] in markdown
+                assert f'### {record["title"]} ({kind})' in markdown
+                title, shape, *facts = llm_view(table, entry["title"], table["view"]["heading"]).splitlines()
+                assert (record["title"], record["shape"], record["facts"]) == (
+                    title.removeprefix("[표] "), shape.removeprefix("형태: "), facts,
+                )
+        assert not actual
+    assert counts["급여기준"] == 22
+    assert counts["서식"] == 39
+    assert counts["nested_forms"] > 0
+    assert counts["layout_or_comparison"] == 791
 
 
 def test_multilevel_headers_and_literal_field_separators():

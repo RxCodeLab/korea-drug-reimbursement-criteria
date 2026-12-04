@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -20,6 +22,7 @@ from tables import (
 from text_normalization import normalize_punctuation
 
 PARSER_VERSION = "documents-26-inline-table-views-rhwp-0.8.4"
+RHWP_VERSION = "0.8.4"
 _MAX_RHWP_OUTPUT = 128 * 1024 * 1024
 _MAX_STDERR = 8 * 1024
 _HEADER = re.compile(r"^\[(?:\d{3}|일반원칙)\](?:\s+\S.*)?$")
@@ -32,6 +35,32 @@ class ExtractionError(RuntimeError):
     pass
 
 
+class RhwpVersionError(ExtractionError):
+    pass
+
+
+@lru_cache(maxsize=None)
+def _check_rhwp_version(executable: str | None) -> str:
+    detected = "확인 불가"
+    if executable is not None:
+        try:
+            result = subprocess.run([executable, "--version"], check=True, stdin=subprocess.DEVNULL,
+                                    capture_output=True, timeout=10)
+            version = re.fullmatch(r"rhwp v?(\S+)", result.stdout.decode("utf-8").strip())
+            if version:
+                detected = version[1]
+                if detected == RHWP_VERSION:
+                    return executable
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            pass
+    raise RhwpVersionError(f"rhwp 버전이 일치하지 않거나 확인할 수 없습니다 (기대 버전 {RHWP_VERSION}, 감지된 버전 {detected})")
+
+
+def _rhwp_executable() -> str:
+    path = shutil.which(os.environ.get("RHWP_BIN", "rhwp"))
+    return _check_rhwp_version(os.path.abspath(path) if path else None)
+
+
 def _bounded_stderr(stderr: bytes | str | None) -> str:
     if isinstance(stderr, bytes):
         message = stderr.decode("utf-8", errors="replace")
@@ -41,7 +70,7 @@ def _bounded_stderr(stderr: bytes | str | None) -> str:
 
 
 def _rhwp_json(path: Path, command: str) -> dict[str, object]:
-    executable = os.environ.get("RHWP_BIN", "rhwp")
+    executable = _rhwp_executable()
     arguments = [executable, command, str(path), "--json"]
     if command == "export-text":
         arguments.extend(["--max-chars", "32000000"])
@@ -55,7 +84,7 @@ def _rhwp_json(path: Path, command: str) -> dict[str, object]:
             timeout=120,
         )
     except FileNotFoundError as exc:
-        raise ExtractionError("HWP/HWPX를 처리하려면 rhwp 0.8.4 명령이 설치되어 있어야 합니다") from exc
+        raise ExtractionError(f"HWP/HWPX를 처리하려면 rhwp {RHWP_VERSION} 명령이 설치되어 있어야 합니다") from exc
     except subprocess.TimeoutExpired as exc:
         raise ExtractionError(f"rhwp {command} 시간이 초과되었습니다: {path.name}: {_bounded_stderr(exc.stderr)}") from exc
 
@@ -158,7 +187,7 @@ def _document_events(path: Path) -> list[tuple[tuple[int, int, int] | None, str]
         return _paragraph_events(path)
     with tempfile.TemporaryDirectory() as directory:
         converted = Path(directory) / "source.hwpx"
-        executable = os.environ.get("RHWP_BIN", "rhwp")
+        executable = _rhwp_executable()
         try:
             subprocess.run([executable, "export-hwpx", str(path), str(converted)],
                            check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)

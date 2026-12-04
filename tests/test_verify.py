@@ -295,6 +295,7 @@ def test_validate_rechecks_normalized_links_despite_unchanged_fingerprint(
     monkeypatch.setattr(verify, "RAW", raw)
     monkeypatch.setattr(verify, "NORMALIZED", normalized)
     monkeypatch.setattr(verify, "validate_mfds_items", lambda: [])
+    monkeypatch.setattr(verify, "extract_document", lambda *args, **kwargs: "1. 기준")
     monkeypatch.setattr(verify, "DATA", class_names_table.parent)
     monkeypatch.setattr(ingest, "DB_PATH", tmp_path / "criteria.db")
     monkeypatch.setattr(verify, "DB_PATH", ingest.DB_PATH)
@@ -318,6 +319,7 @@ def publication(tmp_path, monkeypatch, class_names_table):
     monkeypatch.setattr(verify, "DATA", tmp_path)
     monkeypatch.setattr(verify, "NORMALIZED", normalized)
     monkeypatch.setattr(verify, "validate_mfds_items", lambda: [])
+    monkeypatch.setattr(verify, "extract_document", lambda *args, **kwargs: "Synthetic original text")
     monkeypatch.setattr(ingest, "DB_PATH", tmp_path / "criteria.db")
     monkeypatch.setattr(verify, "DB_PATH", tmp_path / "criteria.db")
     attachment = _attachment(1, "annex")
@@ -341,6 +343,19 @@ def publication(tmp_path, monkeypatch, class_names_table):
     ingest._rebuild_database([document])
     assert verify.validate() == []
     return document, normalized_path, manifest_path, versions_path
+
+
+def test_publication_reparses_selected_annex_with_zero_tables(publication, monkeypatch):
+    _, _, manifest_path, _ = publication
+    calls = []
+
+    def extract(path, document_format, *, annex):
+        calls.append((path, document_format, annex))
+        return "Synthetic original text"
+
+    monkeypatch.setattr(verify, "extract_document", extract)
+    assert verify.validate() == []
+    assert calls == [(manifest_path.with_name("annex.hwpx"), "hwpx", True)]
 
 
 def test_publication_rejects_notice_list_entry_missing_from_raw(publication):

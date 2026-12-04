@@ -17,7 +17,7 @@ from common import (
     DATA, DB_PATH, RAW, has_credential_query, is_official_https_url, validate_credential_fields,
     validate_mfds_source, validate_notice_dates,
 )
-from documents import PARSER_VERSION, ExtractionError, extract_document, normalize_punctuation
+from documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document, normalize_punctuation
 from tables import llm_view, round_trip_error, table_grid, view_ranges, walk_tables as _walk_tables
 from fetch_mfds import CAUTIONS_PATH, EE, SCHEMA_VERSION, UD, DocSpec
 from ingest import FTS_TABLE_SQL, RE_PUMMYEONG, _SCHEMA_VERSION, _fingerprint, norm_title, parse_annex_entries, select_renditions
@@ -416,24 +416,34 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path) -> Non
     for ordinal, attachment in source.items():
         entries = entries_by_attachment[ordinal]
         record = parsed[ordinal]
-        if (record.get("table_count", 0) or record.get("unattached_tables")
-                or any(entry.get("tables") or "source_body" in entry for entry in entries)):
+        if ordinal in selected_ordinals and attachment["role"] == "annex":
             _verify_table_attachment(version_dir, attachment, record, entries)
+        elif (record.get("table_count", 0) or record.get("unattached_tables")
+              or any(entry.get("tables") or "source_body" in entry for entry in entries)):
+            raise ValueError(f"선택된 별지 외 첨부에 정규화된 표 항목이 있습니다: 첨부 {ordinal}")
 
 
 def _verify_table_attachment(version_dir: Path, attachment: dict, record: dict, entries: list[dict]) -> None:
     ordinal = attachment["ordinal"]
-    if attachment["role"] != "annex":
-        raise ValueError(f"별지 외 첨부에 정규화된 표 항목이 있습니다: 첨부 {ordinal}")
     expected = {}
+    mismatch = f"첨부에서 다시 파싱한 표 항목 또는 본문·셀·치환 범위가 정규화 자료와 다릅니다: 첨부 {ordinal}"
     try:
         text = extract_document(version_dir / attachment["stored_name"], attachment["format"], annex=True)
+        source_count = len(getattr(text, "tables", ()))
+        stored_count = record.get("table_count", 0)
+        if type(stored_count) is not int or stored_count != source_count:
+            raise ValueError(f"{mismatch} (원본 표 {source_count}개, 정규화 표 {stored_count}개)")
+        if not source_count and not record.get("unattached_tables") and not any(
+            entry.get("tables") or "source_body" in entry for entry in entries
+        ):
+            return
         expected_entries = parse_annex_entries(text, attachment, expected)
+    except RhwpVersionError:
+        raise
     except ExtractionError as exc:
         raise ValueError(f"표 항목의 원본 첨부를 다시 파싱하지 못했습니다: 첨부 {ordinal} ({exc})") from exc
-    if (entries != expected_entries or record.get("table_count", 0) != expected.get("table_count", 0)
-            or record.get("unattached_tables", []) != expected.get("unattached_tables", [])):
-        raise ValueError(f"첨부에서 다시 파싱한 표 항목 또는 본문·셀·치환 범위가 정규화 자료와 다릅니다: 첨부 {ordinal}")
+    if entries != expected_entries or record.get("unattached_tables", []) != expected.get("unattached_tables", []):
+        raise ValueError(mismatch)
 
 
 def read_mfds_cautions(path: Path) -> Iterable[dict]:
@@ -516,6 +526,8 @@ def validate(*, outline_warnings: list[str] | None = None) -> list[str]:
             if boundary_errors:
                 raise ValueError("; ".join(boundary_errors))
             normalized[sequence] = document
+        except RhwpVersionError as exc:
+            return [str(exc)]
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             errors.append(f"{path}: {exc}")
     if set(metas) != set(normalized):

@@ -17,7 +17,7 @@ from common import (
     DATA, DB_PATH, LAW_ATTACHMENT_FORMAT_RANK, RAW, has_credential_query,
     supported_attachment_type, validate_notice_dates,
 )
-from documents import PARSER_VERSION, ExtractedText, ExtractionError, extract_document, normalize_punctuation
+from documents import PARSER_VERSION, ExtractedText, ExtractionError, RhwpVersionError, extract_document, normalize_punctuation
 from outline import heading_path
 from tables import entry_views, matrix_tables, replace_flat_matrix
 
@@ -825,6 +825,8 @@ def _parse_version(version_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
                                 "title": attachment["original_name"], "body": text,
                                 "attachment_ordinal": attachment["ordinal"], "attachment_sha256": attachment["sha256"],
                                 "block_identity": identity})
+        except RhwpVersionError:
+            raise
         except (ExtractionError, RuntimeError) as exc:
             record["parser_status"] = "failed"
             record["parser_error"] = str(exc)
@@ -911,4 +913,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RhwpVersionError as exc:
+        raise SystemExit(str(exc)) from None
