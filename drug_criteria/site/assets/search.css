@@ -63,7 +63,7 @@ h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
 .ingredient-group[open]+.ingredient-group{margin-block-start:.875rem}
 .ingredient-label{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem;font-size:1.125rem;line-height:1.4;margin:0}
 .ingredient-name{flex:1 1 max-content;min-inline-size:0;word-break:normal;overflow-wrap:normal}
-.ingredient-name>span{white-space:nowrap}
+.ingredient-name>span{display:inline-block;max-inline-size:100%;word-break:keep-all;overflow-wrap:anywhere}
 .ingredient-count{position:relative;margin-inline-start:auto;padding-inline-end:1.375rem;color:var(--muted);font-size:.875rem;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ingredient-summary{padding:.65rem .75rem;min-height:3rem;box-sizing:border-box}
 summary.ingredient-summary::after{display:none}
@@ -109,6 +109,8 @@ details[open]>summary::after{transform:translateY(-30%) rotate(225deg)}
 .document-match mark{color:var(--fg);background:var(--soft);font-weight:700}
 .related>.notice{margin-top:1rem}.related>.notice+.notice{margin-top:1.5rem}
 .related>summary h2 span{white-space:nowrap}
+.related:not(.documents-only)>summary h2{font-size:1rem;font-weight:600;line-height:1.5}
+.related:not(.documents-only)>summary h2 span{font-size:.875rem;font-weight:400;color:var(--muted)}
 .related.documents-only>summary h2{font-size:1.25rem;font-weight:700;line-height:1.35}
 .related.documents-only>summary{color:var(--accent)}
 .related.documents-only[open]>summary,.related.documents-only[open]>summary .hide-body{color:var(--muted)}
@@ -116,7 +118,7 @@ details[open]>summary::after{transform:translateY(-30%) rotate(225deg)}
 .related.documents-only[open]>summary .hide-body{font-size:1rem;font-weight:600}
 .rev:not([open])>summary .hide-body,.rev[open]>summary .show-body,
 .related:not([open])>summary .hide-body,.related[open]>summary .show-body{display:none}
-.empty{margin:2rem 0;color:var(--fg)}.empty h2{font-size:1.25rem;font-weight:700;margin:0 0 .5rem}.empty p{font-size:1rem;margin:0 0 .5rem}
+.empty{margin:2rem 0;color:var(--fg)}.empty h2{font-size:1.25rem;font-weight:700;margin:0 0 .5rem}.empty p{font-size:1rem;margin:0 0 .5rem;word-break:keep-all;overflow-wrap:anywhere}
 .empty .retry{min-height:44px;font-size:1.25rem;font-weight:700;line-height:1.35}
 .more{display:block;width:auto;max-width:100%;margin:.75rem 0 0;padding:.6rem .75rem;font:inherit;font-weight:600;color:var(--fg);background:var(--bg);border:1px solid var(--control-line);border-radius:.375rem;cursor:pointer}
 .more:hover,.examples button:hover{border-color:var(--muted)}

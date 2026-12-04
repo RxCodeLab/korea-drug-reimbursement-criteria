@@ -116,8 +116,9 @@ function stateNotes(empty,localFailures){
   if(empty)notes.push([`empty:${view.query}`,()=>{
     const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
     edit.type='button';edit.addEventListener('click',()=>{q.focus();q.select()});
-    empty.append(el('h2','일치 결과 0건'),
-      el('p','성분명이나 제품명, 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요. 급여 적용 여부는 공식 고시나 심평원에서 확인하세요.'),edit);
+    const note=el('p','성분명이나 제품명, 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요. 급여 적용 여부는 ');
+    note.append(officialDrugNoticeLink(),' 또는 심평원에서 확인하세요.');
+    empty.append(el('h2','일치 결과 0건'),note,edit);
     return empty;
   }]);
   return notes;
@@ -166,8 +167,8 @@ function renderStatus(){
     link.className=shortcut?'jump-link documents-shortcut':'jump-link';
     return [id,()=>link];
   };
-  const productName=view.products.productName;
-  const productLabel=productName&&(productCount===1?`${productName} 허가 정보`:`일치 품목 ${productCount.toLocaleString()}개 허가 정보`);
+  const {productName,productSummaryCount}=view.products;
+  const productLabel=productName&&(productSummaryCount===1?`${productName} 허가 정보`:`일치 품목 ${productSummaryCount.toLocaleString()}개 허가 정보`);
   const links=[
     count(view.criteria.length,'급여기준','개','sec-criteria'),
     count(productCount,'식약처 허가 품목','개',productName?'mfds-product':'sec-mfds',productLabel),

@@ -103,6 +103,7 @@ test('only a completed empty search shows one zero-result heading and an edit ac
   assert.equal(empty.className, 'empty');
   assert.equal(empty.firstElementChild.tagName, 'H2');
   assert.equal(empty.firstElementChild.textContent, '일치 결과 0건');
+  assert.equal(empty.children[1].children[1].href, run('officialDrugNoticeLink().href'));
   assert.equal(status.textContent.match(/0건/g).length, 1);
   assert.doesNotMatch(nodes.get('#results').textContent, /0건/);
   run('renderStatus()');

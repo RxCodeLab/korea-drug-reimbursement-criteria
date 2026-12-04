@@ -54,13 +54,17 @@ test('document headers identify duplicate files and show the matching text or me
     { ...criterion, title: '일부개정고시.hwpx', body: '시작\n   Beta Gamma 끝', role: 'notice', ordinal: 1 },
     { ...criterion, title: '일부개정고시.hwpx', role: 'notice', ordinal: 2 },
     { ...criterion, title: '일부개정고시.hwpx', notice_number: '2026-2', sequence: '2', role: 'notice', ordinal: 1 },
+    { ...criterion, title: '약제 고시 개정 주요내용.hwp', role: 'notice', ordinal: 3 },
   ];
   const container = run(`const container=el('div');
     appendDocuments(groupDocuments(${JSON.stringify(records)}),container,['beta gamma']);
     container`);
   const summaries = container.children.flatMap(notice => notice.children.slice(2).map(details => details.firstElementChild));
-  assert.equal(new Set(summaries.map(summary => summary.firstElementChild.textContent)).size, 3);
-  assert.ok(summaries.every(summary => summary.children[1].textContent === '일부개정고시.hwpx'));
+  const titles = summaries.map(summary => summary.firstElementChild.textContent);
+  assert.equal(new Set(titles).size, 4);
+  assert.equal(titles.filter(title => title.startsWith('일부개정고시')).length, 2);
+  assert.equal(titles.filter(title => title.startsWith('개정 주요내용')).length, 1);
+  assert.ok(summaries.every(summary => records.some(record => summary.children[1].textContent === record.title)));
   assert.ok(summaries.every(summary => summary.children[2].children.some(child => child.tagName === 'MARK'
     && child.textContent === 'Beta Gamma')));
   const indexed = JSON.stringify(records[0]);

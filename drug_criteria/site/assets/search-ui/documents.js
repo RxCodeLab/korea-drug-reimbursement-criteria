@@ -22,6 +22,7 @@ function documentMatch(record,terms){
     .map(([label,value])=>value?`${label} ${value}`:label);
   return labels.length?el('p',`${labels.join(' · ')} 일치`,'document-match'):null;
 }
+const attachmentName=title=>title.match(/개정\s*주요내용|일부\s*개정\s*고시/)?.[0]||title;
 function appendDocuments(groups,container,terms){
   for(const items of groups){
     const section=el('section',undefined,'notice'),head=el('h3',undefined,'revision');
@@ -31,8 +32,13 @@ function appendDocuments(groups,container,terms){
     section.append(head,source);
     for(const record of items){
       const summary=el('summary'),title=el('h4');
-      title.append(`제${record.notice_number}호 · ${actionLabel(record.role)}`);
-      const duplicate=items.some(other=>other!==record&&other.title===record.title&&other.role===record.role);
+      const peers=items.filter(other=>other!==record&&other.role===record.role);
+      const name=attachmentName(record.title);
+      const duplicate=peers.some(other=>other.title===record.title);
+      if(peers.length){
+        title.append(peers.some(other=>other.title!==record.title&&attachmentName(other.title)===name)?record.title:name);
+      }
+      title.append(`${peers.length?' · ':''}제${record.notice_number}호 · ${actionLabel(record.role)}`);
       if(duplicate)title.append(` · 첨부 ${record.ordinal}번`);
       summary.append(title,el('span',record.title,'document-filename'));
       const match=documentMatch(record,terms);

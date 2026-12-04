@@ -27,8 +27,11 @@ function paged(section,count,limit,drawOne,moreLabel,list=section){
   let drawn=0;
   const draw=(moveFocus=false)=>{
     const end=Math.min(drawn+limit,count),frag=document.createDocumentFragment();
-    for(;drawn<end;drawn++)drawOne(drawn,frag);
-    const first=frag.firstElementChild;
+    let first;
+    for(;drawn<end;drawn++){
+      const item=drawOne(drawn,frag);
+      first??=item||frag.firstElementChild;
+    }
     list.insertBefore(frag,list===section?more:null);
     if(moveFocus&&first){first.tabIndex=-1;first.focus()}
     const left=count-drawn;

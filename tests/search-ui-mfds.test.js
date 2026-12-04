@@ -146,6 +146,11 @@ test('closed combinations contain searchable product summaries while detail bodi
   const direct = directMatch.section.children.find(node => node.id === 'mfds-product');
   assert.match(direct.textContent, /나정허가 2020-01-01/);
   assert.equal(direct.children[1].firstElementChild.children[2].href, '#mfds-product-2');
+  const shared = run('index.group[2]=index.group[0]; mfdsNode(index,[[2,0],[2,2]],"정")');
+  const sharedRows = shared.section.children.find(node => node.id === 'mfds-product').children[1].children;
+  const links = sharedRows.map(row => row.children[2]);
+  assert.deepEqual(links.map(link => link.href), ['#mfds-product-1', '#mfds-product-1']);
+  assert.ok(links.every(link => link.textContent === '공통 효능·효과 보기'));
 });
 
 test('MFDS links to the single matching official notice or offers an official next step when there are no criteria', () => {
@@ -162,4 +167,31 @@ test('MFDS links to the single matching official notice or offers an official ne
   const empty = run("document.getElementById('sec-criteria')");
   assert.match(empty.textContent, /일치하는 급여기준 없음/);
   assert.equal(empty.children[1].children[1].href, official);
+});
+
+test('broad searches add 200 product summaries at a time across ingredient boundaries', () => {
+  const { run, calls } = page();
+  const { section, productSummaryCount } = run(`const rows=Array.from({length:401},(_,i)=>i);
+    const zeros=rows.map(()=>0);
+    const index=buildMfdsIndex({
+      item_seq:rows,item_name:rows.map(i=>'일치정'+i),entp_name:zeros,main_item_ingr:rows.map(i=>i<201?0:1),
+      main_item_ingr_eng:zeros,permit_date:zeros,revision_count:zeros,content_group:rows,
+      withdrawn:zeros,detail_version:zeros,
+      dicts:{entp_name:['제조사'],main_item_ingr:['성분가','성분나'],main_item_ingr_eng:[''],permit_date:[''],withdrawn:['']}
+    });
+    mfdsNode(index,rows.map(i=>[2,i]),'일치')`);
+  const list = section.children.find(node => node.className === 'ingredient-list');
+  const more = section.children.at(-1);
+  const counts = () => list.children.map(group => group.children[1].children.length);
+  assert.equal(productSummaryCount, 0);
+  assert.match(section.textContent, /401개.*성분 조합 2개/);
+  assert.deepEqual(counts(), [200]);
+  assert.match(more.textContent, /201개 더 보기/);
+  more.fire('click');
+  assert.deepEqual(counts(), [201, 199]);
+  more.fire('click');
+  assert.deepEqual(counts(), [201, 200]);
+  assert.ok(more.hidden);
+  assert.ok(list.children.every(group => !group.open));
+  assert.ok(!calls.some(call => call.url.startsWith('mfds/items/')));
 });
