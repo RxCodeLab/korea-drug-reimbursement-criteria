@@ -1,5 +1,6 @@
 const {MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,indicationGroups,productTerms,productResults,searchTerms,groupRepresentative,shortProductName,numberedLines,ingredientLabel}=SearchCore;
 const q=document.querySelector('#q'),bar=document.querySelector('.bar'),counts=document.querySelector('#result-counts'),status=document.querySelector('#status'),root=document.querySelector('#results'),intro=document.querySelector('#intro');
+const recovery=document.querySelector('#search-recovery'),sectionRecovery=document.querySelector('#section-recovery'),catalogStats=document.querySelector('#catalog-stats');
 const pageTitle=document.title;
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const actionLabels=__ACTION_LABELS__;
@@ -56,15 +57,16 @@ function officialHiraUrl(url){
   }
   return '';
 }
-function revisionNode(record,latest){
+function revisionNode(record,latest,primary=false,recent=null){
   const hira=Boolean(record.hira_url);
-  const revision=el('div',undefined,'criterion-revision');
+  const revision=el('div',undefined,primary?'criterion-revision is-primary':'criterion-revision');
   const head=el('h4',undefined,'revision');
   const badges=el('span',undefined,'revision-badges');
   if(hira)badges.append(badge('수록 기준'));
   else if(latest)badges.append(badge('최신','latest'));
   if(!hira||record.action!=='기준')badges.append(badge(actionLabel(record.action),record.action));
   head.append(versionHeader(record,''),badges);
+  if(recent)head.append(el('span',`최근 개정 ${dateLabel(recent.effective_date)} 시행`,'recent-revision'));
   head.id=`revision-${++revisionId}`;head.tabIndex=-1;
   const source=el('p',undefined,'meta revision-source');
   if(hira){
@@ -77,7 +79,8 @@ function revisionNode(record,latest){
     }else source.append(label);
   }else source.append(noticeLink(record.sequence,'보건복지부 고시 원문'));
   const summary=el('summary');
-  summary.append(el('span','기준 본문 펼치기','show-body'),el('span','기준 본문 접기','hide-body'));
+  const openLabel=primary?(latest?'최신 기준 본문 보기':'일치 개정 본문 보기'):'기준 본문 펼치기';
+  summary.append(el('span',openLabel,'show-body'),el('span','기준 본문 접기','hide-body'));
   revision.append(head,source,lazyDetails(summary,details=>{
     const {body,hasSections}=noticeBody(record);
     if(!hira)details.append(el('p',`첨부 자료: ${record.source_name}`,'meta attachment'));
@@ -106,20 +109,19 @@ function paged(section,count,limit,drawOne,moreLabel,list=section){
 function criterionNode(items){
   const article=el('article',undefined,'criterion'),newest=items[0],latest=data.criteria.latest.get(newest.key);
   article.append(el('h3',newest.title));
+  article.append(revisionNode(newest,latest===newest,true,latest!==newest?latest:null));
+  if(items.length>1){
+    const older=items.slice(1);
+    article.append(lazyDetails(el('summary',`이전 개정 ${older.length.toLocaleString()}건`),details=>{for(const record of older)details.append(revisionNode(record,false))},'older'));
+  }
   const meta=[];
   if(distinctClassHeader(newest))meta.push(newest.class_header);
-  if(latest&&latest!==newest)meta.push(`최근 개정 ${dateLabel(latest.effective_date)} 시행`);
   const revisionCount=data.criteria.revisionsOf.get(newest.key)||items.length;
   meta.push(newest.hira_url&&revisionCount===1?'기준 1건 수록':`개정 이력 ${revisionCount.toLocaleString()}건`);
   article.append(el('p',meta.join(' · '),'meta'));
   if(newest.aliases){
     const[ingredient,brands]=newest.aliases.split('\n');
     article.append(el('p',`식약처 허가 성분명: ${ingredient}`+(brands?` · 허가 품목: ${brands} 등`:''),'meta names'));
-  }
-  article.append(revisionNode(newest,latest===newest));
-  if(items.length>1){
-    const older=items.slice(1);
-    article.append(lazyDetails(el('summary',`이전 개정 ${older.length.toLocaleString()}건`),details=>{for(const record of older)details.append(revisionNode(record,false))},'older'));
   }
   return article;
 }
@@ -183,18 +185,19 @@ const revisionDate=revision=>revision.official_revision_date?`허가사항 변�
 const eeText=text=>el('div',numberedLines(text),'ee');
 function currentNode(revision){
   const box=el('div',undefined,'current'),head=el('h5',undefined,'revision');
-  head.append(badge('최신','latest'),' ',revisionDate(revision));
+  head.append(`효능·효과 · ${revisionDate(revision)}`,badge('최신','latest'));
   box.append(head,eeText(revision.ee_text));
   return box;
 }
-function olderNode(count,note,loadDoc){
+function olderNode(count,sourceName,loadDoc){
   const older=el('details',undefined,'older'),heading=el('summary');
   heading.append(el('h5',`이전 효능·효과 ${count.toLocaleString()}건`));older.append(heading);
   loadOnOpen(older,older,'이전 효능·효과',loadDoc,doc=>{
-    if(note)older.append(el('p',note,'meta'));
+    if(sourceName)older.append(el('p',`같은 효능·효과를 가진 ${sourceName}의 변경 이력입니다.`,'meta'));
     for(const revision of(doc.revisions||[]).slice(1)){
       const node=el('details',undefined,'rev'),summary=el('summary');
-      summary.append(badge('이전'),' ',revisionDate(revision));
+      summary.append(revisionDate(revision));
+      if(sourceName)summary.append(el('span',`이력 출처 품목: ${sourceName}`,'meta history-source'));
       node.append(summary,eeText(revision.ee_text));older.append(node);
     }
   });
@@ -209,21 +212,12 @@ function mfdsGroupNode(index,bucket){
   const summary=el('summary'),title=el('h4',shortProductName(representative.item_name,representative.main_item_ingr));
   summary.append(title);
   const productInfo=[];
-  if(representative.withdrawn)productInfo.push(representative.withdrawn);
+  if(representative.withdrawn)title.append(el('span',representative.withdrawn,'product-status'));
   const totalWithdrawn=withdrawn+Number(Boolean(representative.withdrawn));
   if(bucket.length>1)productInfo.push(`같은 효능·효과 품목 ${bucket.length.toLocaleString()}개`+(totalWithdrawn?` (허가 종료 ${totalWithdrawn.toLocaleString()}개 포함)`:''));
   if(productInfo.length)title.append(el('span',productInfo.join(' · '),'product-info'));
-  const group=lazyDetails(summary,()=>{
-    if(bucket.length<2)return;
-    const members=el('section',undefined,'group-members'),entries=el('ul');
-    members.append(el('h5','묶음에 포함된 품목'),entries);
-    paged(members,bucket.length,MFDS_GROUP_LIMIT,(i,frag)=>{
-      const[tier,row]=bucket[i];
-      const item=materializeMfds(index,row,tier);
-      frag.append(el('li',item.item_name+(item.withdrawn?` · ${item.withdrawn}`:'')));
-    },left=>`남은 묶음 품목 ${left}개 더 보기`,entries);
-    content.prepend(members);
-  },'product');
+  const group=el('details',undefined,'product');
+  group.append(summary);
   const permit=representative.permit_date?`허가 ${dateLabel(representative.permit_date)}`:'허가일 미상';
   const meta=el('p',[`대표 품목: ${representative.item_name}`,representative.entp_name,permit,representative.withdrawn].filter(Boolean).join(' · '),'meta group-meta');
   const source=el('a','식약처 원문');
@@ -238,10 +232,22 @@ function mfdsGroupNode(index,bucket){
     body.append(revisions.length?currentNode(revisions[0]):el('p','효능·효과 정보가 없습니다.','meta'));
     if(historyProduct.revision_count>1){
       const same=historyProduct===representative;
-      body.append(olderNode(historyProduct.revision_count-1,same?'':`같은 효능·효과를 가진 ${historyProduct.item_name}의 변경 이력입니다.`,
+      body.append(olderNode(historyProduct.revision_count-1,same?'':historyProduct.item_name,
         same?()=>Promise.resolve(doc):()=>loadItem(historyProduct)));
     }
   });
+  if(bucket.length>1){
+    const heading=el('summary',`포함 품목 ${bucket.length.toLocaleString()}개`);
+    content.append(lazyDetails(heading,members=>{
+      const entries=el('ul');
+      members.append(entries);
+      paged(members,bucket.length,MFDS_GROUP_LIMIT,(i,frag)=>{
+        const[tier,row]=bucket[i];
+        const item=materializeMfds(index,row,tier);
+        frag.append(el('li',item.item_name+(item.withdrawn?` · ${item.withdrawn}`:'')));
+      },left=>`남은 묶음 품목 ${left}개 더 보기`,entries);
+    },'group-members'));
+  }
   return group;
 }
 function mfdsNode(index,matches){
@@ -286,11 +292,24 @@ function updateRows(container,rows,entries){
     rows.set(key,node);
   });
 }
-const countRows=new Map(),statusRows=new Map();
+const countRows=new Map(),statusRows=new Map(),recoveryRows=new Map(),sectionRecoveryRows=new Map();
 if(status.firstElementChild)statusRows.set('criteria-loading',status.firstElementChild);
-function setStatus(links=[],empty=false,documentsOnly=false){
+function setStatus(links=[],empty=false){
   updateRows(counts,countRows,links);
-  updateRows(status,statusRows,stateNotes(empty,documentsOnly));
+  const failures=sourceFailures();
+  const criteriaFailure=failures.find(failure=>failure.id==='criteria');
+  const allFailed=Boolean(view&&criteriaFailure)&&data.documents.state==='failed'&&view.products.state!=='loading'&&view.products.state!=='ready';
+  const top=allFailed?failures:criteriaFailure?[criteriaFailure]:[];
+  const local=allFailed?[]:failures.filter(failure=>failure!==criteriaFailure);
+  updateRows(status,statusRows,stateNotes(empty,local));
+  const hasDocuments=Boolean(view?.documents.length);
+  updateRows(recovery,recoveryRows,top.length?[[`${top.map(failure=>failure.id+failure.message).join('|')}:${hasDocuments}:${view?.query}`,()=>{
+    const panel=failurePanel(allFailed?'검색 자료를 불러오지 못했습니다':criteriaFailure.message,top);
+    if(hasDocuments)panel.append(jump('관련 고시문 및 첨부자료 보기','sec-docs'));
+    return panel;
+  }]]:[]);
+  updateRows(sectionRecovery,sectionRecoveryRows,local.map(failure=>[`${view?.query}:${failure.id}:${failure.message}`,
+    ()=>failurePanel(failure.label,[failure])]));
 }
 const data={criteria:{rows:null,latest:new Map(),revisionsOf:new Map(),state:'loading'},mfds:{full:null,promise:null,state:'idle'},documents:{rows:null,state:'idle'}};
 const PRODUCT_NOTES={short:'식약처 허가 품목은 검색어를 두 글자 이상 입력하세요.',loading:'식약처 허가 품목 검색 자료를 불러오는 중…'};
@@ -304,45 +323,52 @@ function retryNote(label,message,retry){
   note.append(retryButton(label,retry));
   return note;
 }
-function failurePanel(title,message,label,retry){
-  const panel=el('div',undefined,'search-failure');
-  panel.append(el('strong',title),el('p',message),retryButton(label,retry));
+function failurePanel(title,failures){
+  const panel=el('section',undefined,'search-failure');
+  panel.append(el('h2',title));
+  for(const {label,message,retry} of failures){
+    const row=el('div',undefined,'failure-source');
+    if(message!==title)row.append(el('p',message));
+    row.append(retryButton(label,retry));
+    panel.append(row);
+  }
   return panel;
 }
-function stateNotes(empty,documentsOnly){
+function retryDocuments(){
+  data.documents.state='idle';
+  ensureDocuments();
+}
+function sourceFailures(){
+  const failures=[];
+  if(data.criteria.state==='failed')failures.push({id:'criteria',label:'급여기준',
+    message:'급여기준을 불러오지 못했습니다',retry:loadCriteria});
+  const current=view;
+  if(['failed','stale'].includes(current?.products.state))failures.push({id:'mfds',label:'식약처 허가 품목',
+    message:'식약처 허가 품목을 불러오지 못했습니다.'+(current.products.state==='stale'
+      ?' 사이트가 갱신되었습니다. 계속 실패하면 새로고침해 주세요.':''),
+    retry:()=>showProducts(current,productTerms([current.query]))});
+  if(current&&data.documents.state==='failed')failures.push({id:'docs',label:'관련 문서 검색 자료',
+    message:'관련 문서 검색 자료를 불러오지 못했습니다.',retry:retryDocuments});
+  return failures;
+}
+function stateNotes(empty,localFailures){
   const notes=[];
   const message=(key,text)=>notes.push([key,()=>el('p',text)]);
   if(data.criteria.state==='loading')message('criteria-loading','급여기준 검색 자료를 불러오는 중…');
-  if(data.criteria.state==='failed'){
-    const hasDocuments=Boolean(view?.documents.length);
-    notes.push([`criteria-failed:${hasDocuments}`,()=>{
-      const failure=failurePanel('급여기준 검색 실패',
-        '급여기준을 불러오지 못했습니다. 급여 적용 여부는 공식 고시에서 확인하세요.','급여기준',loadCriteria);
-      if(hasDocuments)failure.append(jump('관련 고시문 및 첨부자료 보기','sec-docs'));
-      return failure;
-    }]);
-  }
-  if(['failed','stale'].includes(view?.products.state)){
-    const current=view;
-    const message=current.products.state==='stale'
-      ?'식약처 허가 품목을 불러오지 못했습니다. 사이트가 갱신되었습니다. 계속 실패하면 새로고침해 주세요.'
-      :'식약처 허가 품목을 불러오지 못했습니다.';
-    notes.push([`products:${current.query}:${current.products.state}:${Boolean(current.criteria.length)}`,()=>failurePanel(
-      '식약처 허가 품목 검색 실패',message+(current.criteria.length?' 급여기준은 아래에서 볼 수 있습니다.':''),
-      '식약처 허가 품목',()=>showProducts(current,productTerms([current.query])))]);
-  }
-  else if(view&&PRODUCT_NOTES[view.products.state])message(`products:${view.products.state}`,PRODUCT_NOTES[view.products.state]);
+  if(view&&PRODUCT_NOTES[view.products.state])message(`products:${view.products.state}`,PRODUCT_NOTES[view.products.state]);
   if(view&&data.documents.state==='idle')message('documents-idle','관련 문서 검색 자료를 기다리는 중…');
   if(view&&data.documents.state==='loading')message('documents-loading','관련 문서 검색 자료를 불러오는 중…');
-  if(data.documents.state==='failed'){
-    notes.push(['documents-failed',()=>{
-      const row=el('p');row.append(retryNote('관련 문서 검색 자료','관련 문서 검색 자료를 불러오지 못했습니다.',()=>{
-        data.documents.state='idle';ensureDocuments();
-      }));return row;
-    }]);
+  if(localFailures.length){
+    const labels=localFailures.map(failure=>failure.label).join('·');
+    message(`partial:${labels}`,`${labels} 일부 자료를 불러오지 못했습니다.`);
   }
-  if(documentsOnly)message('documents-only','입력한 문구와 일치하는 급여기준·허가 품목은 없습니다. 급여 적용 여부는 공식 고시 또는 심평원에서 확인하세요.');
-  if(empty)message(`empty:${view.query}`,'문구 일치 결과 0건');
+  if(empty)notes.push([`empty:${view.query}`,()=>{
+    const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
+    edit.type='button';edit.addEventListener('click',()=>{q.focus();q.select()});
+    empty.append(el('h2','일치 결과 0건'),
+      el('p','성분명이나 제품명, 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요. 급여 적용 여부는 공식 고시나 심평원에서 확인하세요.'),edit);
+    return empty;
+  }]);
   return notes;
 }
 const queryTerms=()=>searchTerms(committedQuery);
@@ -360,29 +386,29 @@ function documentsNode(documents){
 function renderStatus(){
   const count=(n,label,unit,id)=>{
     if(!n)return null;
-    const text=`${label} ${n.toLocaleString()}${unit}`,link=countRows.get(id);
+    const text=`${label} ${n.toLocaleString()}${unit} 보기`,link=countRows.get(id);
     if(link&&link.textContent!==text)link.textContent=text;
     return [id,()=>jump(text,id)];
   };
   const links=[
     count(view.criteria.length,'급여기준','개','sec-criteria'),
     view.products.state==='ready'&&count(view.products.matches.length,'식약처 허가 품목','개','sec-mfds'),
-    data.documents.rows&&count(view.documents.length,'관련 문서','건','sec-docs'),
+    data.documents.rows&&count(view.documents.length,'관련 고시문 및 첨부자료','건','sec-docs'),
   ].filter(Boolean);
   const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&['ready','short','none'].includes(view.products.state);
-  const existing=root.querySelector(':scope>.empty');
-  const empty=complete&&root.childElementCount===Number(Boolean(existing));
-  const documentsOnly=complete&&view.documents.length>0&&!view.criteria.length&&
-    view.products.state==='ready'&&!view.products.matches.length;
-  setStatus(links,empty,documentsOnly);
-  if(!empty)existing?.remove();
-  else if(!existing){
-    const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
-    edit.type='button';edit.addEventListener('click',()=>{q.focus();q.select()});
-    const message='문구 일치 결과 0건';
-    empty.append(el('h2',message),
-      el('p','성분명이나 제품명으로 다시 검색해 보세요. 결과가 없어도 급여 제외를 뜻하지 않습니다. 급여 여부는 공식 고시나 심평원에서 확인하세요.'),edit);
-    root.append(empty);
+  const empty=complete&&!links.length;
+  const documentsOnly=complete&&links.length===1&&view.documents.length>0;
+  setStatus(links,empty);
+  const documents=view.documentsSection;
+  if(documents){
+    documents.className=documentsOnly?'block related documents-only':'block related';
+    if(documentsOnly&&!view.documentsOpened){
+      view.documentsOpened=true;
+      const label=view.products.state==='ready'?'급여기준·허가 품목은':'급여기준은';
+      const note=el('p',`입력한 문구와 일치하는 ${label} 없습니다. 급여 적용 여부는 공식 고시 또는 심평원에서 확인하세요.`,'meta document-scope');
+      documents.insertBefore(note,documents.children[1]||null);
+      documents.open=true;
+    }
   }
 }
 function render(){
@@ -392,10 +418,10 @@ function render(){
     return;
   }
   root.replaceChildren();intro.hidden=terms.length>0;view=null;
+  document.body.className=terms.length?'has-results':'';
   document.title=terms.length?`${committedQuery.trim()} - ${pageTitle}`:pageTitle;
   if(!terms.length){
-    setStatus(data.criteria.state==='ready'?[['catalog',()=>el('span',
-      `급여기준 ${data.criteria.latest.size.toLocaleString()}개 · 개정 이력 ${data.criteria.revisions.toLocaleString()}건 수록`)]]:[]);
+    setStatus();
     return;
   }
   const products=productTerms(terms);
@@ -403,7 +429,8 @@ function render(){
   view={query:terms.join(' '),criteria:groupCriteria(matching(data.criteria.rows,terms),terms),
         products:{state:productState},documents:matching(data.documents.rows,terms)};
   if(view.criteria.length)root.append(criteriaNode(view.criteria));
-  const documents=documentsNode(view.documents);if(documents)root.append(documents);
+  view.documentsSection=documentsNode(view.documents);
+  if(view.documentsSection)root.append(view.documentsSection);
   if(products.length)showProducts(view,products);
   else renderStatus();
   ensureDocuments();
@@ -431,7 +458,8 @@ function refreshDocuments(){
   const terms=queryTerms();
   if(!view||view.query!==terms.join(' ')){render();return}
   view.documents=matching(data.documents.rows,terms);
-  placeSection('sec-docs',documentsNode(view.documents));
+  view.documentsSection=documentsNode(view.documents);
+  placeSection('sec-docs',view.documentsSection);
 }
 const initialQuery=new URLSearchParams(location.search).get('q');
 if(initialQuery!==null)q.value=initialQuery;
@@ -483,6 +511,7 @@ function loadCriteria(){
       revisionsOf.set(record.key,(revisionsOf.get(record.key)||0)+1);
     }
     data.criteria={rows,latest,revisionsOf,revisions:rows.length,state:'ready'};
+    catalogStats.textContent=`급여기준 ${latest.size.toLocaleString()}개 · 개정 이력 ${rows.length.toLocaleString()}건 수록`;
   }).catch(error=>{data.criteria.state='failed';console.error(error)}).then(updateCriteria);
 }
 function ensureDocuments(){

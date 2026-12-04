@@ -474,7 +474,7 @@ def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch):
     assert "raw.map(searchableCriterion)" in page
     assert "setTimeout(render,150)" in page
     # Each dataset reports its own failure.
-    assert "급여기준 검색 실패" in page and "허가 품목을 불러오지 못했습니다" in page and "사이트가 갱신되었습니다" in page
+    assert "급여기준을 불러오지 못했습니다" in page and "허가 품목을 불러오지 못했습니다" in page and "사이트가 갱신되었습니다" in page
     # 상세 페이지 URL은 최신 제목이 아니라 항목 식별자에서 나온다
     assert 'href="criteria/219-dapagliflozin%EA%B2%BD%EA%B5%AC%EC%A0%9C.html"' in page
     # A group's representative is its best-tier product.
@@ -995,7 +995,7 @@ def test_search_and_detail_heading_landmarks():
     assert re.search(r'<div class="bar-input" role="search" aria-label="[^"]+"><input id="q"', before_script)
     newest = build_site.criteria_groups([normalized_document()])[0][0]
     detail = build_site.criteria_page(newest, [newest], "criteria/drug.html")
-    assert re.search(r"<main>\s*<h1>.*</article>\s*</main>\s*<footer>", detail, re.S)
+    assert re.search(r'<main>\s*<h1>.*</article>\s*<div class="criterion-context">.*</div>\s*</main>\s*<footer>', detail, re.S)
 
 
 def test_notice_dates_are_escaped_in_published_markup(tmp_path, monkeypatch):
@@ -1196,7 +1196,7 @@ def test_mobile_revision_source_and_summary_have_separate_touch_targets():
 
 def test_search_section_heading_uses_spacing_and_sibling_dividers():
     page = build_site.render_index_page([], "")
-    assert re.search(r"\.block>h2,\.related>summary>h2\{font-size:1.3rem;font-weight:700;margin:0\}", page)
+    assert re.search(r"\.block>h2,\.related>summary>h2\{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0\}", page)
     assert "#results>.block{margin:2rem 0 0;" in page
     assert re.search(r"\.criterion\+\.criterion[^{}]+\{border-top:1px solid var\(--line\)", page)
 

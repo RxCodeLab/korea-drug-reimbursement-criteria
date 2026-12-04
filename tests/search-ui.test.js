@@ -10,13 +10,19 @@ const script = fs.readFileSync(require.resolve('../assets/search-ui.js'), 'utf8'
 
 function page(search = '', respond = () => []) {
   const nodes = new Map(), calls = [], urls = [];
-  const document = { title: '검색', querySelector: key => nodes.get(key), getElementById: key => nodes.get('#' + key) };
+  const descendants = node => node.children.flatMap(child => typeof child === 'object' ? [child, ...descendants(child)] : []);
+  const document = {
+    title: '검색', body: {}, querySelector: key => nodes.get(key),
+    getElementById: key => nodes.get('#' + key) || descendants(nodes.get('#results')).find(node => node.id === key) || null,
+  };
   function element(tag) {
     const listeners = {};
     const node = {
       tagName: tag.toUpperCase(), children: [], hidden: false, style: {}, value: '', dataset: {},
       get childElementCount() { return this.children.length; },
       get firstElementChild() { return this.children[0]; },
+      get textContent() { return this.children.map(child => typeof child === 'object' ? child.textContent : child).join(''); },
+      set textContent(text) { this.replaceChildren(); if (text) this.children.push(text); },
       append(...children) { for (const child of children) this.insertBefore(child, null); },
       replaceChildren(...children) {
         for (const child of [...this.children]) child.remove?.();
@@ -47,6 +53,7 @@ function page(search = '', respond = () => []) {
       addEventListener(type, listener) { listeners[type] = listener; },
       fire(type, event = {}) { listeners[type](event); },
       focus() { document.activeElement = this; },
+      select() { this.selected = true; },
       blur() { document.activeElement = null; },
       scrollIntoView() { this.scrolled = true; },
       setAttribute() {},
@@ -56,7 +63,8 @@ function page(search = '', respond = () => []) {
   document.createElement = element;
   document.createTextNode = text => text;
   document.createDocumentFragment = () => element('#fragment');
-  for (const key of ['#q', '.bar', '#result-counts', '#status', '#results', '#intro']) nodes.set(key, element('div'));
+  for (const key of ['#q', '.bar', '#result-counts', '#status', '#results', '#intro',
+    '#search-recovery', '#section-recovery', '#catalog-stats']) nodes.set(key, element('div'));
   nodes.get('.bar').offsetHeight = 20;
   const context = vm.createContext({
     SearchCore: core, document, URL, URLSearchParams, AbortController,
@@ -95,11 +103,27 @@ test('a URL search starts criteria and product requests before documents', async
   await settled();
 });
 
-test('a completed empty search announces zero results', async () => {
-  const { nodes } = page('?q=20260101');
+test('only a completed empty search shows one zero-result heading and an edit action', async () => {
+  let finishDocuments;
+  const documents = new Promise(resolve => { finishDocuments = resolve; });
+  const { nodes, document, run } = page('?q=20260101', url => url === 'documents-index.json' ? documents : []);
+  const status = nodes.get('#status');
   await settled();
-  const messages = nodes.get('#status').children.map(child => child.textContent);
-  assert.ok(messages.includes('문구 일치 결과 0건'));
+  assert.doesNotMatch(status.textContent, /0건/);
+  finishDocuments([]);
+  await settled();
+  const empty = status.firstElementChild;
+  assert.equal(empty.className, 'empty');
+  assert.equal(empty.firstElementChild.tagName, 'H2');
+  assert.equal(empty.firstElementChild.textContent, '일치 결과 0건');
+  assert.equal(status.textContent.match(/0건/g).length, 1);
+  assert.doesNotMatch(nodes.get('#results').textContent, /0건/);
+  run('renderStatus()');
+  assert.deepEqual(status.children, [empty]);
+  const edit = empty.children.at(-1), input = nodes.get('#q');
+  edit.fire('click');
+  assert.equal(document.activeElement, input);
+  assert.equal(input.selected, true);
 });
 
 test('jumping focuses the target and paging focuses the first added result', () => {
@@ -329,15 +353,6 @@ test('unrelated responses preserve a loading announcement and a focused count li
   assert.ok(status.children.includes(note));
 });
 
-test('repeated rendering of a completed empty query preserves its announcement', async () => {
-  const { run, nodes } = page('?q=20260101');
-  await settled();
-  const status = nodes.get('#status'), note = status.firstElementChild;
-  assert.equal(note.textContent, '문구 일치 결과 0건');
-  run('renderStatus()');
-  assert.deepEqual(status.children, [note]);
-});
-
 test('HIRA result links normalize the default port and preserve the official path', () => {
   const { run } = page();
   assert.equal(run("officialHiraUrl('HTTPS://WWW.HIRA.OR.KR:0443/rc/')"), 'https://www.hira.or.kr/rc/');
@@ -351,7 +366,9 @@ test('current product text has a single inner text panel and keeps the latest ba
   const { run } = page();
   const current = run("currentNode({official_revision_date:'2026-01-01',ee_text:'식사요법'})");
   assert.equal(current.className, 'current');
-  assert.equal(current.children[0].firstElementChild.dataset.kind, 'latest');
+  const heading = current.children[0];
+  assert.match(heading.children[0], /허가사항 변경일 2026-01-01/);
+  assert.equal(heading.children[1].dataset.kind, 'latest');
   assert.equal(current.children[1].className, 'ee');
   assert.equal(current.children[1].textContent, '식사요법');
 });
@@ -382,15 +399,121 @@ test('keyboard example activation transfers focus without focusing on touch clic
   }
 });
 
-test('document-only matches explain the empty criteria and product results after loading', () => {
-  const { nodes, run } = page();
-  run(`data.criteria.state='ready'; data.documents.state='ready';
-    view={query:'sglt2',criteria:[],documents:[{}],products:{state:'loading'}}; renderStatus()`);
-  const message = '입력한 문구와 일치하는 급여기준·허가 품목은 없습니다. 급여 적용 여부는 공식 고시 또는 심평원에서 확인하세요.';
-  const status = nodes.get('#status');
-  assert.ok(!status.children.some(node => node.textContent === message));
-  run("view.products={state:'ready',matches:[]}; root.append(el('details')); renderStatus()");
-  assert.ok(status.children.some(node => node.textContent === message));
+test('completed document-only results open once per query and leave attachments closed', async () => {
+  const record = { ...criterion, title: 'SGLT2 첨부', body: 'SGLT2 GLP1', role: 'annex', ordinal: 1 };
+  let finishProducts;
+  const products = new Promise(resolve => { finishProducts = resolve; });
+  const { nodes, run, document } = page('?q=SGLT2', url => {
+    if (url === 'documents-index.json') return [record];
+    if (url.startsWith('mfds/grams/')) return products;
+    return [];
+  });
+  const input = nodes.get('#q');
+  input.focus();
+  await settled();
+  const section = document.getElementById('sec-docs');
+  assert.ok(section && !section.open);
+  assert.doesNotMatch(section.className, /documents-only/);
+  finishProducts({ build: 'current', grams: {} });
+  await settled();
+  assert.equal(document.getElementById('sec-docs'), section);
+  assert.equal(section.open, true);
+  assert.equal(document.activeElement, input);
+  assert.match(section.children[1].textContent, /급여기준·허가 품목은 없습니다/);
+  section.fire('toggle');
+  const notice = section.children[2], attachment = notice.children[2];
+  assert.equal(attachment.tagName, 'DETAILS');
+  assert.ok(!attachment.open);
+  assert.match(notice.children[1].firstElementChild.href, /admRulSeq=1$/);
+  section.open = false;
+  run('renderStatus(); render()');
+  assert.equal(section.open, false);
+  assert.equal(document.getElementById('sec-docs'), section);
+  run("q.value='GLP1';q.fire('keydown',{key:'Enter'})");
+  await settled();
+  assert.equal(document.getElementById('sec-docs').open, true);
+});
+
+test('criteria results keep an accompanying document list closed until its count link is activated', async () => {
+  const { document, nodes } = page('?q=20260101', url => url === 'search-index.json' || url === 'documents-index.json'
+    ? [criterion] : []);
+  await settled();
+  const docs = document.getElementById('sec-docs');
+  assert.ok(docs && !docs.open);
+  const link = nodes.get('#result-counts').children.at(-1);
+  assert.equal(link.textContent, '관련 고시문 및 첨부자료 1건 보기');
+  link.fire('click', { preventDefault() {} });
+  assert.equal(docs.open, true);
+  assert.equal(document.activeElement, docs.firstElementChild);
+});
+
+test('the primary toggle uses latest wording only for the actual latest revision', async () => {
+  const latest = { ...criterion, action: '변경', effective_date: '20260201', notice_number: '2026-9', sequence: '9' };
+  const earlier = { ...criterion, action: '신설' };
+  const { document, run } = page('?q=20260101', url => url === 'search-index.json' ? [latest, earlier] : []);
+  await settled();
+  const article = document.getElementById('sec-criteria').children[1];
+  const revision = article.children[1], toggle = revision.children[2];
+  assert.equal(revision.className, 'criterion-revision is-primary');
+  assert.match(revision.firstElementChild.textContent, /2026-01-01 시행.*최근 개정 2026-02-01 시행/);
+  assert.doesNotMatch(revision.firstElementChild.textContent, /최신/);
+  assert.equal(toggle.firstElementChild.firstElementChild.textContent, '일치 개정 본문 보기');
+  assert.match(revision.children[1].firstElementChild.href, /admRulSeq=1$/);
+  assert.ok(!toggle.open);
+  toggle.open = true;
+  toggle.fire('toggle');
+  assert.equal(toggle.children.at(-1).textContent, criterion.body);
+  const recent = run("criterionNode([data.criteria.latest.get('a')])").children[1];
+  assert.equal(recent.children[2].firstElementChild.firstElementChild.textContent, '최신 기준 본문 보기');
+});
+
+test('partial failures put retries beside their own sections and preserve available criteria', async () => {
+  let failProducts = true;
+  const { nodes, document } = page('?q=Alpha', url => {
+    if (url === 'search-index.json') return [criterion];
+    if (url === 'documents-index.json' || failProducts) throw new Error('offline');
+    return { build: 'current', grams: {} };
+  });
+  await settled();
+  const criteria = document.getElementById('sec-criteria');
+  const status = nodes.get('#status'), local = nodes.get('#section-recovery'), top = nodes.get('#search-recovery');
+  assert.ok(criteria);
+  assert.equal(top.children.length, 0);
+  assert.doesNotMatch(status.textContent, /다시 불러오기|0건/);
+  assert.match(status.textContent, /식약처 허가 품목·관련 문서 검색 자료/);
+  assert.match(local.children[0].textContent, /식약처 허가 품목 다시 불러오기/);
+  assert.match(local.children[1].textContent, /관련 문서 검색 자료 다시 불러오기/);
+  failProducts = false;
+  local.children[0].children[1].children.at(-1).fire('click');
+  await settled();
+  assert.equal(document.getElementById('sec-criteria'), criteria);
+  assert.equal(local.children.length, 1);
+  assert.doesNotMatch(local.textContent, /식약처/);
+});
+
+test('criteria failure links to surviving documents and total failure keeps every retry together', async () => {
+  for (const documents of [[criterion], null]) {
+    const { nodes, document } = page('?q=Alpha', url => {
+      if (url === 'documents-index.json' && documents) return documents;
+      throw new Error('offline');
+    });
+    await settled();
+    const top = nodes.get('#search-recovery'), local = nodes.get('#section-recovery');
+    assert.equal(top.children.length, 1);
+    assert.match(top.textContent, /급여기준 다시 불러오기/);
+    if (documents) {
+      const link = top.firstElementChild.children.at(-1);
+      assert.equal(link.textContent, '관련 고시문 및 첨부자료 보기');
+      link.fire('click', { preventDefault() {} });
+      assert.equal(document.getElementById('sec-docs').open, true);
+      assert.equal(local.children.length, 1);
+    } else {
+      assert.equal(top.firstElementChild.firstElementChild.textContent, '검색 자료를 불러오지 못했습니다');
+      assert.match(top.textContent, /식약처 허가 품목 다시 불러오기.*관련 문서 검색 자료 다시 불러오기/);
+      assert.equal(local.children.length, 0);
+    }
+    assert.doesNotMatch(nodes.get('#status').textContent, /0건/);
+  }
 });
 
 test('product metadata keeps the separator and official link in one inline group', () => {
