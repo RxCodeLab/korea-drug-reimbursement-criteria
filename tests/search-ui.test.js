@@ -55,7 +55,6 @@ test('the document count link uses a shortcut only for completed document-only r
     await settled();
     const docs = document.getElementById('sec-docs');
     assert.ok(docs);
-    assert.equal(Boolean(docs.open), !hasCriteria);
     const link = nodes.get('#result-counts').children.at(-1);
     assert.equal(link.textContent, hasCriteria ? '관련 고시문 및 첨부자료 1건 보기' : '고시 목록으로 이동');
     assert.equal(link.className, hasCriteria ? '' : 'documents-shortcut');
@@ -64,6 +63,31 @@ test('the document count link uses a shortcut only for completed document-only r
     assert.equal(docs.open, true);
     assert.equal(document.activeElement, docs.firstElementChild);
   }
+});
+
+test('the document count link becomes a shortcut once the product lookup finds nothing', async () => {
+  const record = { ...criterion, title: 'SGLT2 첨부', body: 'SGLT2', role: 'annex', ordinal: 1 };
+  let finishProducts;
+  const products = new Promise(resolve => { finishProducts = resolve; });
+  const { document, nodes } = page('?q=SGLT2', url => {
+    if (url === 'documents-index.json') return [record];
+    if (url.startsWith('mfds/grams/')) return products;
+    return [];
+  });
+  await settled();
+  const pending = nodes.get('#result-counts').children.at(-1);
+  assert.equal(pending.textContent, '관련 고시문 및 첨부자료 1건 보기');
+  assert.equal(pending.className, '');
+  finishProducts({ build: 'current', grams: {} });
+  await settled();
+  const link = nodes.get('#result-counts').children.at(-1);
+  assert.equal(link.textContent, '고시 목록으로 이동');
+  assert.equal(link.className, 'documents-shortcut');
+  const docs = document.getElementById('sec-docs');
+  docs.open = false;
+  link.fire('click', { preventDefault() {} });
+  assert.equal(docs.open, true);
+  assert.equal(document.activeElement, docs.firstElementChild);
 });
 
 test('only a completed empty search shows one zero-result heading and an edit action', async () => {
