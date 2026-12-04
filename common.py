@@ -72,12 +72,15 @@ def require_oc() -> str:
 
 
 def has_credential_query(url: str) -> bool:
-    """URL 쿼리에 인증정보 키가 들어 있으면 True. 해석할 수 없는 URL도 안전하지 않은 것으로 본다."""
+    """URL에 사용자 정보나 인증정보 쿼리 키가 있거나 해석할 수 없으면 True."""
     for candidate in (url, unescape(url)):
         if "law_oc" in candidate.casefold():
             return True
         try:
-            query = urllib.parse.parse_qsl(urllib.parse.urlsplit(candidate).query, keep_blank_values=True)
+            parts = urllib.parse.urlsplit(candidate)
+            if parts.username is not None:
+                return True
+            query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
         except ValueError:
             return True
         if any(key.casefold() in CREDENTIAL_QUERY_KEYS for key, _ in query):

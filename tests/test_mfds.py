@@ -1273,6 +1273,37 @@ def test_conflicting_incremental_overlap_keeps_sync_and_items(monkeypatch, tmp_p
     assert {path.name: path.read_bytes() for path in items.glob("*.json")} == {"1.json": item_before}
 
 
+@pytest.mark.parametrize("changes", [
+    {"EE_DOC_ID": "B", "EE_DOC_DATA": "B"},
+    {"NB_DOC_ID": "B", "NB_DOC_DATA": "B"},
+    {"NB_DOC_ID": "B"},
+    {"NB_DOC_DATA": "B"},
+], ids=["efficacy", "caution", "caution-id", "caution-text"])
+def test_conflicting_universe_overlap_keeps_items_cautions_and_sync(monkeypatch, tmp_path, changes):
+    items = tmp_path / "items"
+    first = api_item(1, "A", EE_DOC_ID="A", NB_DOC_ID="A", NB_DOC_DATA="A")
+    fetch_mfds.merge_item(first, items, "2026-12-03T00:00:00Z")
+    fetch_mfds.save_sync("20261203", None)
+    cautions = fetch_mfds.CAUTIONS_PATH
+    cautions.parent.mkdir()
+    cautions.write_text('{"item_seq":"1","text":"A","doc_id":"A","observed_at":"2026-12-03T00:00:00Z"}\n')
+    saved_paths = [items / "1.json", cautions, fetch_mfds.SYNC_PATH]
+    before = [path.read_bytes() for path in saved_paths]
+    pages = [[first, api_item(2)], [{**first, **changes}, api_item(3)], []]
+    fake = FakeApi(lambda params: envelope({"totalCount": "3", "items": pages[int(params["pageNo"]) - 1]}))
+    collect_universe = fetch_mfds.collect_universe
+    monkeypatch.setattr(fetch_mfds, "collect_universe", lambda key: collect_universe(key, page_size=2))
+    monkeypatch.setattr(fetch_mfds, "http_get", fake)
+    monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", items)
+    monkeypatch.setattr(fetch_mfds, "today_kst", lambda: "20261204")
+    monkeypatch.setenv("DATA_GO_KEY", SERVICE_KEY)
+
+    assert fetch_mfds.main(["--full", "--skip-history"]) == 1
+    assert [params["pageNo"] for _, params in fake.calls] == ["1", "2"]
+    assert sorted(path.name for path in items.glob("*.json")) == ["1.json"]
+    assert [path.read_bytes() for path in saved_paths] == before
+
+
 @pytest.mark.parametrize("spec", [fetch_mfds.EE, fetch_mfds.UD], ids=["efficacy", "usage"])
 def test_same_content_new_document_id_invalidates_history(tmp_path, spec):
     earlier, later = "2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z"
@@ -1313,6 +1344,31 @@ def test_reactivated_revision_retries_history_completed_for_other_revision(tmp_p
     assert fetch_mfds.history_pending("1", tmp_path)
     fetch_mfds.merge_history("1", [], tmp_path, third)
     assert not fetch_mfds.history_pending("1", tmp_path)
+
+
+@pytest.mark.parametrize("spec", [fetch_mfds.EE, fetch_mfds.UD], ids=["efficacy", "usage"])
+def test_legacy_reactivation_retries_history_when_first_observations_tie(tmp_path, spec):
+    first, completed, reactivated = (f"2026-12-04T00:00:0{i}Z" for i in range(3))
+    doc_id_field = f"{spec.doc_type}_DOC_ID"
+    doc_data_field = f"{spec.doc_type}_DOC_DATA"
+    original = api_item(1, **{doc_id_field: "A", doc_data_field: "A"})
+    replacement = {**original, doc_id_field: "B", doc_data_field: "B"}
+    fetch_mfds.merge_item_docs(original, tmp_path, first)
+    fetch_mfds.merge_item_docs(replacement, tmp_path, first)
+    fetch_mfds.merge_history("1", [], tmp_path, completed, spec)
+    fetch_mfds.merge_item_docs(original, tmp_path, reactivated)
+    path = tmp_path / "1.json"
+    legacy = json.loads(path.read_bytes())
+    assert [revision["first_observed_at"] for revision in legacy[spec.revisions]] == [first, first]
+    assert spec.history_revision not in legacy
+    legacy[spec.fetched_at] = completed
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+
+    assert fetch_mfds.history_pending("1", tmp_path, spec)
+    fetch_mfds.merge_history("1", [], tmp_path, reactivated, spec)
+    linked = json.loads(path.read_bytes())
+    assert linked[spec.history_revision] == [linked[spec.revisions][0]["content_sha256"], "A"]
+    assert not fetch_mfds.history_pending("1", tmp_path, spec)
 
 
 def test_changed_document_id_preserves_stale_normalizer_revision(tmp_path):
@@ -1405,6 +1461,40 @@ def test_verify_rejects_credentials_in_additional_url_fields(tmp_path, scope):
     assert url not in errors[0]
 
 
+@pytest.mark.parametrize("scope", ["item", "revision"])
+def test_verify_rejects_userinfo_in_source_url(tmp_path, scope):
+    fetch_mfds.merge_item(api_item(61), tmp_path, "2026-12-04T00:00:00Z")
+    path = tmp_path / "61.json"
+    item = json.loads(path.read_bytes())
+    url = "https://fixture-user:fixture-password@example.test/61"
+    record = item if scope == "item" else item["revisions"][0]
+    record["source_url"] = url
+    path.write_text(json.dumps(item), encoding="utf-8")
+
+    errors = verify.validate_mfds_items(tmp_path)
+    assert len(errors) == 1
+    assert "인증정보" in errors[0]
+    assert "fixture-user" not in errors[0]
+    assert "fixture-password" not in errors[0]
+
+
+def test_public_item_rejects_userinfo_in_source_url(monkeypatch, tmp_path):
+    items, public = tmp_path / "items", tmp_path / "public"
+    monkeypatch.setattr(build_site, "MFDS_ITEMS", items)
+    monkeypatch.setattr(build_site, "PUBLIC", public)
+    fetch_mfds.merge_item(api_item(61), items, "2026-12-04T00:00:00Z")
+    path = items / "61.json"
+    item = json.loads(path.read_bytes())
+    item["source_url"] = "https://fixture-user:fixture-password@example.test/61"
+    path.write_text(json.dumps(item), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="인증정보") as error:
+        build_site.build_mfds_public()
+    assert "fixture-user" not in str(error.value)
+    assert "fixture-password" not in str(error.value)
+    assert not (public / "mfds" / "items" / path.name).exists()
+
+
 def test_public_item_drops_unlisted_product_and_revision_fields(monkeypatch, tmp_path):
     items, public = tmp_path / "items", tmp_path / "public"
     monkeypatch.setattr(build_site, "MFDS_ITEMS", items)
@@ -1415,6 +1505,7 @@ def test_public_item_drops_unlisted_product_and_revision_fields(monkeypatch, tmp
     item = json.loads(path.read_bytes())
     item["documentation_url"] = "https://example.test/?token=fixture"
     item["revisions"][0]["internal_note"] = "fixture"
+    item["revisions"][0]["source_url"] = "https://fixture-user:fixture-password@example.test/61"
     path.write_text(json.dumps(item), encoding="utf-8")
 
     build_site.build_mfds_public()

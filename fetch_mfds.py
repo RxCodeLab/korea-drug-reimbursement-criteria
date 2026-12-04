@@ -401,12 +401,26 @@ def fetch_history(item_seq: str, observed_at: str, spec: DocSpec = EE) -> list[d
     return parse_history(raw, item_seq, observed_at, spec)
 
 
+def _conflicting_rows(row: dict, previous: dict, seq: str, doc_types: tuple[str, ...]) -> bool:
+    return row != previous and (
+        scalar_fields(row, seq) != scalar_fields(previous, seq)
+        or any(
+            str(row.get(f"{doc_type}_DOC_ID") or "").strip()
+            != str(previous.get(f"{doc_type}_DOC_ID") or "").strip()
+            or normalize_ee(row.get(f"{doc_type}_DOC_DATA"))
+            != normalize_ee(previous.get(f"{doc_type}_DOC_DATA"))
+            for doc_type in doc_types
+        )
+    )
+
+
 def collect_query(
     service_key: str, query: dict[str, str], page_size: int, max_items: int | None,
 ) -> list[dict]:
     """질의 조건을 totalCount에 맞춰 페이지 단위로 수집한다."""
     collected: list[dict] = []
     seen: dict[str, dict] = {}
+    doc_types = tuple(spec.doc_type for spec in DOC_SPECS)
     page_no = 1
     total = None
     while True:
@@ -429,17 +443,7 @@ def collect_query(
                 seen[seq] = row
                 collected.append(row)
                 continue
-            previous = seen[seq]
-            if row != previous and (
-                scalar_fields(row, seq) != scalar_fields(previous, seq)
-                or any(
-                    str(row.get(f"{spec.doc_type}_DOC_ID") or "").strip()
-                    != str(previous.get(f"{spec.doc_type}_DOC_ID") or "").strip()
-                    or normalize_ee(row.get(f"{spec.doc_type}_DOC_DATA"))
-                    != normalize_ee(previous.get(f"{spec.doc_type}_DOC_DATA"))
-                    for spec in DOC_SPECS
-                )
-            ):
+            if _conflicting_rows(row, seen[seq], seq, doc_types):
                 raise RuntimeError("MFDS 변경분 조회에서 같은 품목의 수집 대상 데이터가 서로 다릅니다")
         if len(collected) == before and (rows or total != 0):
             raise RuntimeError(f"MFDS 변경분 조회 진전 없음: pageNo={page_no}에서 새 ITEM_SEQ 0건")
@@ -494,7 +498,8 @@ def collect_universe(service_key: str, page_size: int = UNIVERSE_PAGE_SIZE) -> l
        같은 페이지 반복이나 순환으로 보고 즉시 실패한다.
     """
     collected: list[dict] = []
-    seen: set[str] = set()
+    seen: dict[str, dict] = {}
+    doc_types = (*tuple(spec.doc_type for spec in DOC_SPECS), "NB")
     page_no = 1
     total = None
     max_pages = None
@@ -512,9 +517,13 @@ def collect_universe(service_key: str, page_size: int = UNIVERSE_PAGE_SIZE) -> l
         before = len(seen)
         for row in rows:
             seq = str(row.get("ITEM_SEQ") or "").strip()
-            if seq and seq not in seen:
-                seen.add(seq)
+            if not seq:
+                continue
+            if seq not in seen:
+                seen[seq] = row
                 collected.append(row)
+            elif _conflicting_rows(row, seen[seq], seq, doc_types):
+                raise RuntimeError("MFDS 전량 열거에서 같은 품목의 수집 대상 데이터가 서로 다릅니다")
         if not rows or len(rows) < page_size:
             break
         if len(seen) == before:
@@ -739,7 +748,7 @@ def history_pending(item_seq: str, items_dir: Path, spec: DocSpec = EE) -> bool:
     first_observed_at = current["first_observed_at"]
     return first_observed_at > fetched_at or (
         current["last_observed_at"] > fetched_at
-        and any(first_observed_at < revision["first_observed_at"] <= fetched_at for revision in revisions[1:])
+        and any(first_observed_at <= revision["first_observed_at"] <= fetched_at for revision in revisions[1:])
     )
 
 

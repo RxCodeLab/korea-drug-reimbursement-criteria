@@ -11,7 +11,7 @@ from urllib.parse import quote, unquote
 from html import escape as html_escape
 
 import mfds_match
-from common import BASE, DATA
+from common import BASE, DATA, validate_credential_urls
 from fetch_mfds import CLASS_HEADER, term_groups_from_titles
 from search import ACTION_LABELS, ROLE_ORDER
 
@@ -231,6 +231,8 @@ def build_mfds_public(products: list[dict] | None = None) -> tuple[list[list[obj
             raise RuntimeError(f"incomplete MFDS item: {path}")
         if not has_clean_current_text(record):
             continue
+        if "source_url" in record:
+            validate_credential_urls(record["source_url"], direct=True)
         revisions = record.get("revisions") or []
         rows.append([
             record["item_seq"],
