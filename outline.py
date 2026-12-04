@@ -245,10 +245,7 @@ def parse(body, tables=None, *, front_matter=None, entry_id=None, attachment_rol
                     elif omitted and number == end_number + 1:
                         diagnostic.update(type="marker_omission", previous_marker=previous_marker)
                         tree.setdefault("infos", []).append(diagnostic)
-            range_end = None
-            if position == len(lines) or not stripped[position] or markers[position] is not None:
-                range_end = _range_end(line, marker, rank, number)
-            last_numbers[key] = number, marker, start + 1, range_end
+            last_numbers[key] = number, marker, start + 1, _range_end(line, marker, rank, number)
             stack.append((rank, indent, node))
         elif marker:
             special = node

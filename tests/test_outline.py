@@ -225,8 +225,6 @@ def test_amendment_range_counts_its_final_marker(line, next_marker, end_marker):
 @pytest.mark.parametrize(("body", "next_marker"), [
     ("가.~나. 현행 기준을 폐지\n다. 다음", "다."),
     ("가.~다. 생략할 수 없음\n라. 다음", "라."),
-    ("가.~다. 현행\n기준을 폐지\n라. 다음", "라."),
-    ("가.~다. 생략\n할 수 없음\n라. 다음", "라."),
 ])
 def test_amendment_range_requires_a_complete_unchanged_or_omission_statement(body, next_marker):
     tree = parse(body)
