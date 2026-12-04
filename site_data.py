@@ -21,7 +21,6 @@ PRODUCT_DOSE = re.compile(
 INGREDIENT_CODE = re.compile(r"^\s*\[M\d+\]")
 HANGUL = re.compile(r"[가-힣]")
 TITLE_NAME_MAX = 20
-BRANDS_SHOWN = 3
 TRAILING_QUALIFIER = re.compile(r"\s*\([^()]*\)$")
 # Korean salt and hydrate suffixes, with the English words that name them in a criterion title. A suffix is
 # dropped (펙수프라잔염산염 -> 펙수프라잔) unless the English title names it too (Dimethyl fumarate keeps 푸마르산염).
@@ -154,20 +153,9 @@ def criteria_names(groups: list[list[dict]], products: list[dict]) -> dict[str, 
         brands = ordered[:1] + [(brand, state) for brand, state in ordered[1:] if not state]
         names[newest["identity"]] = {
             "ingredient": korean_ingredient(labels, title_head(matching_title)),
-            "brands": brands[:BRANDS_SHOWN],
+            "brands": brands,
         }
     return names
-
-
-def name_aliases(names: dict | None) -> str:
-    """Extra search text for a criterion; only names that its page also shows.
-
-    The ingredient on the first line and the brands, comma-separated, on the second; the search page
-    shows them under the title.
-    """
-    if not names:
-        return ""
-    return "\n".join([names["ingredient"], ", ".join(brand for brand, _ in names["brands"])]).strip()
 
 
 def criteria_groups(documents: list[dict]) -> list[list[dict]]:

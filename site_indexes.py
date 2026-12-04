@@ -9,11 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from common import validate_mfds_source
-from site_data import annex_page_path, ingredient_parts, name_aliases, withdrawal_label
+from site_data import annex_page_path, ingredient_parts, withdrawal_label
 from tables import browser_table_views
 
 
 MAX_BODY_CHARS = 50_000
+BRAND_ALIASES = 3
 # Fields of an MFDS product row, in order. The index is written column by column (encode_mfds_index).
 MFDS_INDEX_FIELDS = (
     "item_seq", "item_name", "entp_name", "main_item_ingr", "main_item_ingr_eng",
@@ -39,6 +40,17 @@ class MfdsLayout:
     gram_buckets: int = MFDS_GRAM_BUCKETS
     gram: re.Pattern = MFDS_GRAM
     shard_format_version: int = MFDS_SHARD_FORMAT_VERSION
+
+
+def name_aliases(names: dict | None) -> str:
+    """Extra search text for a criterion from selected permit names.
+
+    The ingredient on the first line and the brands, comma-separated, on the second; the search page
+    shows them under the title.
+    """
+    if not names:
+        return ""
+    return "\n".join([names["ingredient"], ", ".join(brand for brand, _ in names["brands"][:BRAND_ALIASES])]).strip()
 
 
 def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,

@@ -15,9 +15,10 @@ from common import BASE, DATA
 from criteria_source import NORMALIZED
 from site_data import (
     PRODUCT_STRIPPED, base_ingredient, brand_name, criteria_groups,
-    criteria_names, ingredient_parts, korean_ingredient, name_aliases,
+    criteria_names, ingredient_parts, korean_ingredient,
 )
 from site_indexes import (
+    name_aliases,
     CRITERIA_INDEX_FIELDS, DOCUMENT_INDEX_FIELDS, MFDS_BLOCK_ROWS, MFDS_GRAM,
     MFDS_GRAM_BUCKETS, MFDS_INDEX_DICT_FIELDS, MFDS_INDEX_FIELDS, MFDS_SHARD_FORMAT_VERSION,
     browser_record, build_index, encode_mfds_index, has_clean_current_text, withdrawal_label,

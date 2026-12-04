@@ -22,6 +22,7 @@ SITE_NAME = "약제 급여기준 변경 이력 검색"
 REPO_URL = "https://github.com/RxCodeLab/korea-drug-reimbursement-criteria"
 DB_DOWNLOAD_URL = REPO_URL + "/releases/latest/download/criteria.db"
 OG_IMAGE = "og.png"
+BRANDS_SHOWN = 3
 FOOTER_LABEL_PLACEHOLDER = "__FOOTER_LABEL__"
 
 
@@ -151,7 +152,7 @@ def page_description(items: list[dict], names: dict | None) -> str:
     text = (f"{name} 급여기준. 최근 개정 {iso_date(newest['effective_date'])} 시행"
             f"(고시 제{newest['notice_number']}호), 개정 이력 {len(items)}건.")
     if names and names["brands"]:
-        text += f" 허가 품목: {', '.join(brand for brand, _ in names['brands'])} 등."
+        text += f" 허가 품목: {', '.join(brand for brand, _ in names['brands'][:BRANDS_SHOWN])} 등."
     text += " " + " ".join(newest["body"].split())
     return text if len(text) <= 160 else text[:159].rstrip() + "…"
 
@@ -297,7 +298,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
     facts = ["기준 1건 수록" if len(items) == 1 and newest.get("hira_url") else f"개정 이력 {len(items)}건"]
     context = [f'<p class="meta">{" · ".join(facts)}</p>']
     if names:
-        brands = ", ".join(html_escape(brand + (f"({state})" if state else "")) for brand, state in names["brands"])
+        brands = ", ".join(html_escape(brand + (f"({state})" if state else "")) for brand, state in names["brands"][:BRANDS_SHOWN])
         # The search box takes one phrase: combinations use their first English name, others the first Korean name.
         query = (re.findall(r"[A-Za-z0-9]+", title_head(title))[0] if " + " in names["ingredient"]
                  else names["ingredient"].split(" · ")[0])
