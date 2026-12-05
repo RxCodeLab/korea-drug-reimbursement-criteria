@@ -2,8 +2,6 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
-.gjc/
-.private/
 
 data/raw/
 data/outline/
@@ -26,8 +24,6 @@ public/
 .DS_Store
 Thumbs.db
 
-data/publication-inputs.json
-
 /data/raw_benefit/
 /data/raw_hira/
 /data/hira_portal/
@@ -37,15 +33,4 @@ data/publication-inputs.json
 /data/lineage_benefit.json
 /data/normalized_benefit/
 /data/items/
-/data/items_run1/
 /data/embeddings/
-
-/data/rules/drafts/
-/data/rules/drafts_v2/
-/data/rules/DRAFTING_BRIEF.md
-/data/rules/DRAFTING_BRIEF_v2.md
-/data/rules/pilot_set.json
-/data/rules/aliases.json
-/data/rules/expectations.json
-/data/rules/reviews/
-/docs/research/
