@@ -1,0 +1,104 @@
+name: 의미 검색 시간 측정
+
+on:
+  push:
+    branches:
+      - semantic-timing
+
+permissions:
+  contents: read
+
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      TIMING_CACHE_KEY: semantic-timing-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Start installation timer
+        run: echo "INSTALL_STARTED=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          archive="$RUNNER_TEMP/rhwp-v0.8.4-linux-x86_64.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" \
+            https://github.com/edwardkim/rhwp/releases/download/v0.8.4/rhwp-v0.8.4-linux-x86_64.tar.gz
+          echo "d2f015447147a840b3a587e8e9bedd75973fb2e0a60eac37b08cad9e34cdac54  $archive" | sha256sum --check --strict
+          tar --extract --gzip --file "$archive" --directory "$RUNNER_TEMP"
+          echo "RHWP_BIN=$RUNNER_TEMP/rhwp/rhwp" >> "$GITHUB_ENV"
+          python -m pip install --disable-pip-version-check -r requirements.txt -r requirements-semantic.txt
+          echo "- 공통 의존성 설치 $(( $(date +%s%3N) - INSTALL_STARTED )) ms" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Normalize checked-in inputs
+        run: |
+          start=$(date +%s%3N)
+          python -m drug_criteria.cli.ingest
+          echo "- 공통 입력 정규화 $(( $(date +%s%3N) - start )) ms" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build with an empty cache
+        run: |
+          test ! -e "$RUNNER_TEMP/timing-cache"
+          start=$(date +%s%3N)
+          python -m drug_criteria.cli.build_site --include-hira \
+            --output "$RUNNER_TEMP/timing-cold" --semantic-cache "$RUNNER_TEMP/timing-cache" |
+            tee "$RUNNER_TEMP/timing-cold.log"
+          echo "- 빈 캐시 빌드 $(( $(date +%s%3N) - start )) ms" >> "$GITHUB_STEP_SUMMARY"
+          grep -E '신규 추론 [1-9][0-9]*개$' "$RUNNER_TEMP/timing-cold.log" |
+            sed "s/^/  - /" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Start cache upload timer
+        run: echo "UPLOAD_STARTED=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - name: Save fixed assets
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ${{ runner.temp }}/timing-cache/models
+            ${{ runner.temp }}/timing-cache/runtime
+          key: ${{ env.TIMING_CACHE_KEY }}-assets
+      - name: Save vectors
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/timing-cache/vectors.sqlite
+          key: ${{ env.TIMING_CACHE_KEY }}-vectors
+      - name: Record upload time and clear cache path
+        run: |
+          echo "- 자산·벡터 캐시 업로드 $(( $(date +%s%3N) - UPLOAD_STARTED )) ms" >> "$GITHUB_STEP_SUMMARY"
+          mv "$RUNNER_TEMP/timing-cache" "$RUNNER_TEMP/timing-cold-cache"
+
+      - name: Start cache restore timer
+        run: echo "RESTORE_STARTED=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - name: Restore fixed assets
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ${{ runner.temp }}/timing-cache/models
+            ${{ runner.temp }}/timing-cache/runtime
+          key: ${{ env.TIMING_CACHE_KEY }}-assets
+          fail-on-cache-miss: true
+      - name: Restore vectors
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/timing-cache/vectors.sqlite
+          key: ${{ env.TIMING_CACHE_KEY }}-vectors
+          fail-on-cache-miss: true
+      - name: Build with restored caches
+        run: |
+          echo "- 자산·벡터 캐시 복원 $(( $(date +%s%3N) - RESTORE_STARTED )) ms" >> "$GITHUB_STEP_SUMMARY"
+          cmp "$RUNNER_TEMP"/timing-{cold-cache,cache}/vectors.sqlite
+          start=$(date +%s%3N)
+          python -m drug_criteria.cli.build_site --include-hira \
+            --output "$RUNNER_TEMP/timing-warm" --semantic-cache "$RUNNER_TEMP/timing-cache" |
+            tee "$RUNNER_TEMP/timing-warm.log"
+          echo "- 복원 캐시 빌드 $(( $(date +%s%3N) - start )) ms" >> "$GITHUB_STEP_SUMMARY"
+          grep -E '신규 추론 0개$' "$RUNNER_TEMP/timing-warm.log" |
+            sed "s/^/  - /" >> "$GITHUB_STEP_SUMMARY"
+          cmp "$RUNNER_TEMP"/timing-{cold,warm}/semantic/index.bin

@@ -1,0 +1,307 @@
+import json
+import re
+from collections import Counter
+from datetime import date
+from hashlib import sha256
+from urllib.parse import urlsplit
+
+from drug_criteria.contracts.site_series import SERIES_LABELS, hira_attribution
+from drug_criteria.infra.common import file_sha256, validate_credential_fields
+from drug_criteria.l1.benefit_inputs import parse_notice
+from drug_criteria.l1.mohw_benefit import consolidate
+from drug_criteria.parsing.hira_dates import dates, notice_no
+from drug_criteria.parsing.hira_guideline_pdf import (
+    GUIDELINE_BOOK, GUIDELINE_DIGEST, GUIDELINE_TITLE, GUIDELINE_URL, guideline_book_items,
+)
+from drug_criteria.parsing.hira_onc import regimen_name, row_key, row_text
+from drug_criteria.parsing.hira_onc_history import COMPILATION, COMPILATION_URL
+from drug_criteria.parsing.hira_onc_pdf import (
+    ONC_LINK_SECTIONS, ONC_SECTION_ALIASES, ONC_SECTION_PARENTS, onc_book_sections, onc_tumor_contents, pdf_baseline,
+)
+from drug_criteria.sources.law.benefit import version_dir
+
+
+def read_jsonl(path):
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            yield validate_credential_fields(json.loads(line))
+
+
+def checked_date(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{8}", value):
+        raise ValueError("시행일 형식이 올바르지 않습니다")
+    date.fromisoformat(value)
+
+
+def load_benefit(data):
+    versions = json.loads((data / "versions_benefit.json").read_text(encoding="utf-8"))
+    normalized, attachments = [], {}
+    sequences = set()
+    raw = data / "raw_benefit"
+    for version in versions:
+        seq = version["행정규칙일련번호"]
+        if seq in sequences:
+            raise ValueError("보험급여 고시 연혁에 중복 일련번호가 있습니다")
+        sequences.add(seq)
+        notice = parse_notice(version, raw, require_verified=True)
+        normalized.append(notice)
+        meta = (version_dir(version, raw) / "meta.json").read_bytes()
+        if sha256(meta).hexdigest() != notice["manifest_sha256"]:
+            raise ValueError(f"보험급여 고시 파싱 중 첨부 목록이 바뀌었습니다 ({seq})")
+        entries = validate_credential_fields(json.loads(meta))["attachments"]
+        attachments.update({(seq, a["ordinal"]): a for a in entries})
+    rows, issues = consolidate(normalized)
+    if not rows:
+        raise ValueError("보험급여 고시에서 확인된 기준이 없습니다")
+    documents = []
+    for row in rows:
+        source = row["source"]
+        attachment = attachments[(source["sequence"], source["attachment_ordinal"])]
+        documents.append(series_document(row, "mohw_benefit", attachment_name=attachment["original_name"]))
+    counts = series_counts(rows)
+    counts.update(revisions=len(rows), ledger_rows=len(rows), unplaced=len(issues),
+                  published_end_unknown=counts["end_unknown"],
+                  title_unplaced=sum(row["reason"] == "제목 열 또는 셀을 판별할 수 없음" for row in issues),
+                  instruction_unplaced=sum(row["reason"] == "개정 지시문을 대비표 항목과 연결할 수 없음" for row in issues))
+    return documents, dict(counts)
+
+
+def series_counts(rows):
+    counts = Counter(dict.fromkeys(("start_unknown", "end_unknown", "unclassified", "partial"), 0))
+    for row in rows:
+        source = row["source"]
+        counts["start_unknown"] += row["valid_from"] is None
+        counts["end_unknown"] += bool(source.get("end_unknown"))
+        counts["unclassified"] += not row["path"] or any("미분류" in part or part == "미상" for part in row["path"])
+        counts["partial"] += bool(source.get("partial"))
+    return counts
+
+
+def raw_hira_file(root, name):
+    path = root / name
+    if not path.resolve().is_relative_to(root.resolve()) or path.is_symlink() or not path.is_file():
+        raise ValueError("심평원 원본 파일 경로를 확인할 수 없습니다")
+    return path
+
+
+def hira_origins(data, series):
+    root = data / "raw_hira"
+    listing = validate_credential_fields(json.loads((root / "listings.json").read_text(encoding="utf-8")))
+    folders = ("onc",) if series == "hira_onc" else ("guideline", "guideline_amendment")
+    origins = set()
+    for folder in folders:
+        rows = validate_credential_fields(json.loads((root / f"{folder}.json").read_text(encoding="utf-8")))
+        listed = listing["guideline_search" if folder == "guideline_amendment" else folder]
+        if not listed or sorted((r["id"], r["url"]) for r in rows) != sorted((r["id"], r["url"]) for r in listed):
+            raise ValueError(f"심평원 수집 목록 불일치 ({folder})")
+        for row in rows:
+            if row.get("error"):
+                raise ValueError(f"심평원 상세 수집 실패 ({folder}/{row['id']})")
+            detail = raw_hira_file(root, row["html"])
+            origins.add((row["url"], file_sha256(detail), None))
+            for attachment in row.get("attachments", []):
+                if "file" not in attachment and not attachment.get("error"):
+                    if folder == "onc" and attachment["role"] == "full":
+                        continue
+                    raise ValueError(f"심평원 첨부 수집 실패 ({folder}/{row['id']})")
+                path = raw_hira_file(root, attachment["file"])
+                if (path.stat().st_size != attachment["bytes"]
+                        or file_sha256(path) != attachment["sha256"]):
+                    raise ValueError(f"심평원 첨부 해시 불일치 ({folder}/{row['id']})")
+                if attachment.get("error"):
+                    if (folder == "guideline_amendment" and any(a.get("format") for a in row["attachments"])
+                            and re.fullmatch(r'<script type="text/javascript">\s*alert\("등록된 파일이 없습니다"\);\s*history\.go\(-1\);\s*</script>',
+                                             path.read_text(encoding="utf-8").strip())):
+                        continue
+                    raise ValueError(f"심평원 첨부 응답 오류 ({folder}/{row['id']})")
+                origins.add((row["url"], attachment["sha256"], None))
+    if series == "hira_onc":
+        origins.add((COMPILATION_URL, file_sha256(raw_hira_file(root, COMPILATION)), None))
+    return origins
+
+
+ONC_DIGEST = "d4a163ccfc10bcbd339aca5fe07863011d4ecab3dabd8e78e807cb91a1e8cc53"
+ONC_TITLE = "암환자에게 처방·투여하는 약제에 대한 요양급여의 적용기준 및 방법에 관한 세부사항"
+
+
+def verified_book(root, filename, digest):
+    path = raw_hira_file(root, filename)
+    if file_sha256(path) != digest:
+        raise ValueError("게시 허용 심평원 책자의 해시가 일치하지 않습니다")
+    return path
+
+
+def onc_book(root, *, links=False):
+    path = verified_book(root, COMPILATION, ONC_DIGEST)
+    drafts, unplaced, source, coverage_date = pdf_baseline(path, verbatim=True)
+    tumor_contents = onc_tumor_contents(path)
+    credit = hira_attribution("2025", ONC_TITLE + " (2025년 12월판)", COMPILATION_URL)
+    rows = []
+    for draft in drafts:
+        body = [row_text(draft["headers"], row["fields"]) for row in (draft, *draft.get("continuations", []))]
+        body.extend(note["text"] for note in draft["notes"])
+        key = row_key(draft["tumor"], draft["path"], draft["serial"])
+        classification = draft["path"].copy()
+        tumor_title = tumor_contents.get(draft["tumor"], "")
+        if tumor_title and tumor_title not in classification[2]:
+            classification[2] += f" (목차: {tumor_title})"
+        rows.append({
+            "item_id": key, "revision_id": ONC_DIGEST[:16],
+            "title": regimen_name(draft["regimen"]), "path": classification,
+            "text": "\n".join(body), "action": "baseline", "status": "snapshot",
+            "valid_from": None, "valid_to": None,
+            "source": {**source, "notice_no": None, "locator": draft["locator"], "start_unknown": True,
+                       "end_unknown": True, "baseline_date": coverage_date,
+                       "partial": bool(draft["unresolved"]),
+                       "attribution": credit},
+        })
+    sections = list(onc_book_sections(path))
+    if links:
+        sections.extend((section, title, "", first, last) for section, title, first, last in ONC_LINK_SECTIONS)
+    for section, title, body, first, last in sections:
+        key = sha256(f"{section}|{title}".encode()).hexdigest()[:24]
+        rows.append({
+            "item_id": key, "revision_id": ONC_DIGEST[:16],
+            "title": title, "path": [*ONC_SECTION_PARENTS.get(section, ()), section], "text": body,
+            "aliases": ONC_SECTION_ALIASES.get(title, ""),
+            "action": "baseline", "status": "snapshot", "valid_from": None, "valid_to": None,
+            "source": {**source, "notice_no": None, "locator": {"page": first, "last_page": last},
+                       "start_unknown": True, "end_unknown": True, "baseline_date": coverage_date,
+                       "attribution": credit},
+        })
+    supplemental_pages = {number for row in rows if "last_page" in row["source"]["locator"]
+                          for number in range(row["source"]["locator"]["page"],
+                                              row["source"]["locator"]["last_page"] + 1)}
+    outside = [entry["locator"]["pages"] for entry in unplaced if "pages" in entry["locator"]]
+    uncovered = sum(number not in supplemental_pages for first, last in outside for number in range(first, last + 1))
+    return rows, len(unplaced) - len(outside), uncovered
+
+
+def guideline_book(root):
+    path = verified_book(root, GUIDELINE_BOOK, GUIDELINE_DIGEST)
+    entries, unplaced = guideline_book_items(path)
+    credit = hira_attribution("2026", GUIDELINE_TITLE + " (2026년 7월판)", GUIDELINE_URL)
+    rows = []
+    identities = set()
+    for entry in entries:
+        key = sha256("".join((entry["section"] + entry["title"]).split()).encode()).hexdigest()[:24]
+        if key in identities:
+            raise ValueError("심사지침 책자의 항목 식별자가 중복됩니다")
+        identities.add(key)
+        citations = re.findall(r"\(공고\s+[^()]+?진료분\s*부터\s*적용\s*\)", entry["body"])
+        effective = sorted({value for line in citations for value in dates(line)})
+        rows.append({
+            "item_id": key, "revision_id": GUIDELINE_DIGEST[:16],
+            "title": entry["title"], "path": [entry["section"]],
+            "text": entry["body"], "action": "baseline", "status": "snapshot",
+            "valid_from": effective[0] if len(effective) == 1 else None, "valid_to": None,
+            "source": {
+                "url": GUIDELINE_URL, "attachment_sha256": GUIDELINE_DIGEST,
+                "locator": {"page": entry["page"], "last_page": entry["last_page"], "row": entry["row"]},
+                "notice_no": notice_no(citations[-1]) if len(citations) == 1 else None,
+                "start_unknown": len(effective) != 1, "end_unknown": True, "baseline_date": "20260701",
+                "attribution": credit,
+            },
+        })
+    return rows, len(unplaced)
+
+
+def series_document(row, series, *, hira_book_mode="links", attachment_name=None):
+    source = row["source"]
+    hira = series != "mohw_benefit"
+    url = source["url"]
+    locator = source["locator"]
+    link_only = hira and hira_book_mode == "links"
+    ordinal = source.get("attachment_ordinal") if not hira else 1
+    evidence = {field: source[field] for field in ("end_unknown", "unverified_from", "partial", "baseline_date") if field in source}
+    if hira:
+        page = locator["page"]
+        last_page = max([locator.get("last_page", page), *(step["page"] for step in locator.get("continuations", []))])
+        offset = 33 if series == "hira_onc" else 8
+        url += f"#page={page}"
+        evidence["book_pages"] = [page - offset, last_page - offset]
+        if link_only:
+            evidence["link_only"] = True
+        else:
+            evidence["attribution"] = source["attribution"]
+    else:
+        evidence.update(attachment_name=attachment_name, attachment_ordinal=ordinal, source_locator=locator)
+    item = str(row["item_id"])
+    key = item if item.startswith(series + ":") else f"{series}:{item}"
+    label = SERIES_LABELS[series]
+    path = " › ".join(row["path"])
+    notice_label = "고시" if series == "mohw_benefit" else "공고"
+    return {
+        "version": {
+            "행정규칙일련번호": (source.get("sequence") or source.get("notice_no") or "") + ":" + row["revision_id"],
+            "시행일자": row["valid_from"] or "",
+            "발령번호": source["notice_no"] or "",
+            "발령일자": source.get("issued") or source.get("posted") or "",
+        },
+        "attachments": [{"ordinal": ordinal, "original_name": attachment_name or label, "sha256": source["attachment_sha256"],
+                         **({"hira_url": url} if hira else {})}],
+        "entries": [{
+            "title": row["title"], "body": "" if link_only else row["text"], "action": "수록 기준" if row["action"] == "baseline" else row["action"],
+            "class_no": label, "class_header": path, "block_identity": key, "attachment_ordinal": ordinal,
+            "series": series, "series_label": label, "source_url": url, "notice_label": notice_label,
+            "valid_to": row["valid_to"] or "", "status": row["status"], **evidence,
+            **({"aliases": row["aliases"]} if row.get("aliases") else {}),
+            **({"hira_url": url} if hira else {}),
+        }],
+    }
+
+
+def load_series(data, series, *, hira_book_mode="links"):
+    if hira_book_mode not in ("links", "body"):
+        raise ValueError("심평원 책자 게시 방식이 올바르지 않습니다")
+    if series == "mohw_benefit":
+        return load_benefit(data)
+    items = data / "items"
+    ledger = items / f"{series}.jsonl"
+    origins = hira_origins(data, series)
+    revisions = set()
+    counts = Counter()
+    for row in read_jsonl(ledger):
+        source = row["source"]
+        digest = source["attachment_sha256"]
+        url = source["url"]
+        parsed = urlsplit(url)
+        hosts = {"www.hira.or.kr", "repository.hira.or.kr"}
+        if (row["series"] != series or not row["title"].strip() or not row["item_id"]
+                or not re.fullmatch(r"[0-9a-f]{16}", row["revision_id"])
+                or parsed.scheme != "https" or parsed.netloc not in hosts
+                or (url, digest, source.get("attachment_ordinal")) not in origins
+                or not isinstance(source["locator"], dict) or not source["locator"]
+                or row["action"] not in ("baseline", "변경", "신설", "삭제")
+                or row["status"] != ("deleted" if row["action"] == "삭제" else "in_force")
+                or (not row["text"].strip() and row["action"] != "삭제")):
+            raise ValueError(f"{series} 개정 출처 또는 본문 오류 ({row['revision_id']})")
+        key = (row["item_id"], row["revision_id"])
+        if key in revisions:
+            raise ValueError(f"{series} 개정 ID 중복 ({row['revision_id']})")
+        revisions.add(key)
+        start, end = row["valid_from"], row["valid_to"]
+        for value in (start, end, source.get("unverified_from")):
+            if value is not None:
+                checked_date(value)
+        if (start is None and not source.get("start_unknown")) or (start and end and start > end):
+            raise ValueError(f"{series} 시행기간 오류 ({row['revision_id']})")
+        counts["start_unknown"] += start is None
+        counts["end_unknown"] += bool(source.get("end_unknown")) or (series == "hira_guideline" and not end)
+        counts["unclassified"] += not bool(row["path"]) or any("미분류" in part or part == "미상" for part in row["path"])
+        counts["partial"] += bool(source.get("partial"))
+        if series == "hira_guideline" or url != COMPILATION_URL:
+            counts["review_only"] += 1
+    if series == "hira_onc":
+        book_rows, counts["book_unplaced"], counts["book_outside_pages"] = onc_book(data / "raw_hira", links=hira_book_mode == "links")
+    else:
+        book_rows, counts["book_unplaced"] = guideline_book(data / "raw_hira")
+    documents = [series_document(row, series, hira_book_mode=hira_book_mode) for row in book_rows]
+    counts["link_only"] = hira_book_mode == "links"
+    if not documents:
+        raise ValueError(f"{series} 원장이 비어 있습니다")
+    counts["revisions"] = len(documents)
+    counts["ledger_rows"] = len(revisions)
+    counts["published_end_unknown"] = sum(bool(doc["entries"][0].get("end_unknown")) for doc in documents)
+    counts["unplaced"] = sum(1 for _ in read_jsonl(items / f"{series}.unplaced.jsonl"))
+    return documents, dict(counts)

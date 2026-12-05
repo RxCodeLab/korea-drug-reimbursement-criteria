@@ -68,8 +68,10 @@ def test_rhwp_extracts_ordered_pages_for_hwp_and_hwpx(
     monkeypatch.setattr(documents.subprocess, "run", fake_run)
     assert documents.extract_document(source, "hwp") == "first\nsecond"
     assert documents.extract_document(source, "hwpx") == "first\nsecond"
-    assert calls == [[binary, "--version"]] + [
+    commands = [command[:4] if command[1] == "export-render-tree" else command for command in calls]
+    assert commands == [[binary, "--version"]] + [
         [binary, "export-tables", str(source), "--json"],
+        [binary, "export-render-tree", str(source), "-o"],
         [binary, "export-text", str(source), "--json", "--max-chars", "32000000"],
     ] * 2
 
@@ -427,7 +429,8 @@ def test_hwp_page_fallback_recovers_product_space_from_source_paragraph(
 ) -> None:
     page = "[142] A 주사제 (품명: 트렘피어프리필드시린지주)\n1. 보기"
     monkeypatch.setattr(documents, "_rhwp_json", lambda *_: {"tables": [], "tableCount": 0})
-    monkeypatch.setattr(documents, "_extract_text_payload", lambda _: page)
+    monkeypatch.setattr(documents, "_extract_text_payload", lambda *_: (page, set()))
+    monkeypatch.setattr(documents, "_render_tree_pages", lambda _: [])
     monkeypatch.setattr(documents, "_document_events", lambda _: [
         (None, "[142] A 주사제 (품명: 트렘피어프리 필드시린지주)"),
     ])
@@ -459,7 +462,7 @@ def test_hwpx_cell_catalog_and_alignment_follow_nested_grid(tmp_path, monkeypatc
     with ZipFile(path, "w") as output:
         output.writestr("Contents/section0.xml", xml)
     body = "첨부 본문\n제목\n개정안\n①∼⑥ (생략)\n(생략)\n⑦ 다음\n2.0"
-    monkeypatch.setattr(documents, "_extract_text_payload", lambda _: body)
+    monkeypatch.setattr(documents, "_extract_text_payload", lambda *_: (body, set()))
     monkeypatch.setattr(documents, "_rhwp_json", lambda *_: {"tableCount": 1, "tables": [table]})
     monkeypatch.setattr(documents, "_render_tree_pages", lambda _: [])
     result = documents.extract_document(path, "hwpx", annex=False)
@@ -496,9 +499,23 @@ def test_rendered_list_prefix_requires_a_numbered_source_paragraph(tmp_path, mon
              for index, runs in enumerate(rendered)]
     cell = {"type": "Cell", "row": 0, "col": 0, "children": lines}
     page = {"type": "Table", "pi": 0, "ci": 0, "rows": 1, "cols": 1, "children": [cell]}
-    monkeypatch.setattr(documents, "_extract_text_payload", lambda _: body)
+    monkeypatch.setattr(documents, "_extract_text_payload", lambda *_: (body, set()))
     monkeypatch.setattr(documents, "_rhwp_json", lambda *_: {"tableCount": 1, "tables": [table]})
     monkeypatch.setattr(documents, "_render_tree_pages", lambda _: [page])
     result = documents.extract_document(path, "hwpx", annex=False)
     assert result == body
     assert result.line_cells == [0, -1, 0]
+
+
+def test_removes_only_lines_rendered_in_the_header_or_footer():
+    def line(text):
+        return {"type": "TextLine", "children": [{"type": "TextRun", "text": text}]}
+
+    page = {"type": "Page", "children": [
+        {"type": "Header", "children": [line("머리말")]},
+        line("- 10 -"),
+        line("본문"),
+        {"type": "Footer", "children": [line("- 10 -")]},
+    ]}
+    text = "머리말\n- 10 -\n본문\n- 10 -"
+    assert documents._page_margin_lines(text, page) == {0, 3}

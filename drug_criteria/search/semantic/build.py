@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 from collections import Counter
+from functools import cached_property
 from pathlib import Path
 
 from drug_criteria.storage.semantic import safe_url, write_index
@@ -78,16 +79,22 @@ def current_items(input_dir, as_of):
 
 class Encoder:
     def __init__(self, paths, threads):
-        import onnxruntime as ort
         from tokenizers import Tokenizer
 
         self.tokenizer = Tokenizer.from_file(str(paths["tokenizer.json"]))
         self.bos = self.tokenizer.token_to_id("<s>")
         self.eos = self.tokenizer.token_to_id("</s>")
+        self.weights = paths[WEIGHTS]
+        self.threads = threads
+
+    @cached_property
+    def session(self):
+        import onnxruntime as ort
+
         options = ort.SessionOptions()
-        options.intra_op_num_threads = threads
+        options.intra_op_num_threads = self.threads
         options.log_severity_level = 3
-        self.session = ort.InferenceSession(paths[WEIGHTS], options, providers=["CPUExecutionProvider"])
+        return ort.InferenceSession(self.weights, options, providers=["CPUExecutionProvider"])
 
     def passage(self, item):
         heading = "\n".join([f"passage: {item['title']}", *item["path"]])

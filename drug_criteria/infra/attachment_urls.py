@@ -13,7 +13,11 @@ from drug_criteria.infra.common import CREDENTIAL_QUERY_KEYS
 
 
 OLE_SIGNATURE = bytes.fromhex("d0cf11e0a1b11ae1")
-PDF_REVISION_END = re.compile(rb"(?m)^startxref[ \t]*[\r\n]+[ \t]*[0-9]+[ \t]*[\r\n]+%%EOF[ \t]*(?=[\r\n]|$)")
+PDF_REVISION_END = re.compile(rb"(?m)^startxref[ \t]*[\r\n]+[ \t]*([0-9]+)[ \t]*[\r\n]+%%EOF[ \t]*(?=[\r\n]|$)")
+PDF_LINEARIZED_HEADER = re.compile(
+    rb"\A%PDF-[^\r\n]+[\r\n]+(?:%[^\r\n]+[\r\n]+)?"
+    rb"[0-9]+\s+0\s+obj\s*<<\s*/Linearized\s+1\b[^<>]*?/L\s+([0-9]+)\b[^<>]*>>\s*endobj\s*"
+)
 PDF_IMAGE_FILTERS = {"/DCTDecode", "/DCT", "/JPXDecode", "/CCITTFaxDecode", "/CCF", "/JBIG2Decode"}
 ZIP_SIGNATURES = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
 CREDENTIAL_ENCODINGS = ("utf-8", "utf-16-le", "utf-16-be")
@@ -133,7 +137,13 @@ def pdf_revision_chunks(payload):
 
 def pdf_chunks(payload):
     yield from pdf_revision_chunks(payload)
-    for match in list(PDF_REVISION_END.finditer(payload))[:-1]:
+    earlier = list(PDF_REVISION_END.finditer(payload))[:-1]
+    header = PDF_LINEARIZED_HEADER.match(payload[:1024])
+    if earlier and header and int(header[1]) == len(payload) and earlier[0][1] == b"0":
+        stub = payload[header.end():earlier[0].start()]
+        if stub.startswith(b"xref") and not re.search(rb"\b(?:obj|stream)\b", stub):
+            earlier = earlier[1:]
+    for match in earlier:
         yield from pdf_revision_chunks(payload[:match.end()])
 
 

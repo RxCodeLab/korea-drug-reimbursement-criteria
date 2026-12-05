@@ -148,6 +148,7 @@
             "threshold": {"type": "number"},
             "unit": {"type": "string", "minLength": 1},
             "context": {"type": "string", "minLength": 1},
+            "legacy_context": {"type": "string", "minLength": 1},
             "ambiguous": {"type": "string", "minLength": 1}
           },
           "required": ["type", "source", "analyte", "comparator", "threshold", "unit"],

@@ -15,6 +15,16 @@ function renderTable(caption,headers,rows,identity){
   table.append(title);
   const columns=rows[0]?.reduce((count,cell)=>count+cell[2],0);
   if(columns===1)section.dataset.single='';
+  const qaLabels=['연번','질의','답변','비고'];
+  if(identity.attribution&&headers===1&&(columns===3||columns===4)&&rows[0].length===columns
+      &&rows[0].every((cell,index)=>cell[0].replace(/\s/g,'')===qaLabels[index])){
+    section.dataset.qa='';
+    const cols=el('colgroup');
+    for(const label of ['number','question','answer','note'].slice(0,columns)){
+      cols.append(el('col',undefined,'qa-'+label));
+    }
+    table.append(cols);
+  }
   if(headers&&columns>2&&rows[0][0][2]===2&&rows.some(row=>row.some(cell=>cell[3]&16))){
     section.dataset.matrix='';
     table.style.setProperty('--drug-columns',columns-2);
@@ -87,7 +97,7 @@ function noticeBody(record,style=true){
   const hasSections=style&&parts.reduce((count,part)=>count+(typeof part==='string'?[...part.matchAll(noticeHeading)].length:0),0)>=2;
   if(!record.table_views?.length)return {body:styledProse(parts[0],hira,hasSections,style),hasSections};
   const body=el('div',undefined,'notice-content');
-  const identity={...record,url:hira?officialHiraUrl(record.hira_url):noticeLink(record.sequence).href};
+  const identity={...record,url:hira?officialHiraUrl(record.hira_url):record.source_page||noticeLink(record.sequence).href};
   for(const part of parts){
     if(typeof part!=='string')body.append(renderTable(...part.slice(2),identity));
     else if(part)body.append(styledProse(part,hira,hasSections,style));

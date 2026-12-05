@@ -395,7 +395,7 @@ const NoticeTables=(()=>{
     return view;
   }
 
-  function rowView(table,labelCount){
+  function rowView(table,labelCount,sharedLabel='위 연령 공통'){
     const view=element('div',undefined,'table-reading');
     const shared=labelCount===1?table.cells.filter(cell=>cell.column>=labelCount&&
       cell.row===table.headerCount&&cell.rowSpan===table.grid.length-table.headerCount&&cell.rowSpan>1):[];
@@ -425,7 +425,7 @@ const NoticeTables=(()=>{
     for(const cell of shared){
       const record=element('div',undefined,'table-record');
       const label=table.columnPath(cell.column,cell.colSpan).at(-1)?.text;
-      if(label)record.append(headerText(element('div',undefined,'table-field-label'),label+' · 위 연령 공통'));
+      if(label)record.append(headerText(element('div',undefined,'table-field-label'),label+' · '+sharedLabel));
       record.append(cellText(element('div',cell.text),cell.text));
       view.append(record);
     }
@@ -563,14 +563,15 @@ const NoticeTables=(()=>{
     const facts=element('pre',undefined,'table-facts');
     facts.tabIndex=0;
     facts.setAttribute('aria-labelledby',title.id);
-    const labelCount=table.labelCount;
+    const qa='qa' in section.dataset;
+    const labelCount=qa?1:table.labelCount;
     const reading=!table.compare&&(table.form||labelCount||table.cells.some(cell=>
       cell.row>=headerCount&&cell.text.length>=220&&(table.columns<=2||cell.colSpan===table.columns)));
     const views=new Map();
     const fieldNodes=new Map();
     if(table.compare)views.set('비교 보기',comparison(table,tableId,title));
     if(reading){
-      const panel=table.form?formView(table.form,table.caption,tableId,fieldNodes):rowView(table,labelCount);
+      const panel=table.form?formView(table.form,table.caption,tableId,fieldNodes):rowView(table,labelCount,qa?'모든 문답 공통':undefined);
       panel.tabIndex=0;
       panel.setAttribute('role','region');
       panel.setAttribute('aria-labelledby',title.id);
@@ -691,7 +692,8 @@ const NoticeTables=(()=>{
       section.append(...views.values());
       if(readButton)section.append(readButton);
     }
-    select(views.keys().next().value);
+    const initialMode=qa?(matchMedia('(max-width:600px)').matches?'읽기 보기':'원문 보기'):views.keys().next().value;
+    select(initialMode);
     if(originalRows){
       const observer=new ResizeObserver(reflectLayout);
       observer.observe(section);

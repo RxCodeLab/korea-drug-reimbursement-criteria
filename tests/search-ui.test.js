@@ -103,7 +103,14 @@ test('only a completed empty search shows one zero-result heading and an edit ac
   assert.equal(empty.className, 'empty');
   assert.equal(empty.firstElementChild.tagName, 'H2');
   assert.equal(empty.firstElementChild.textContent, '일치 결과 0건');
-  assert.equal(empty.children[1].children[1].href, run('officialDrugNoticeLink().href'));
+  assert.equal(empty.children[1].textContent, '기준명, 성분명, 제품명 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요.');
+  const source = empty.children.find(child => child.className === 'empty-official-source');
+  const links = source.children.filter(child => child.tagName === 'A');
+  assert.equal(links.length, 2);
+  assert.equal(links[0].textContent, '국가법령정보센터 약제 급여기준 고시');
+  assert.equal(links[0].href, 'https://law.go.kr/LSW/admRulLsInfoP.do?admRulId=37382&efYd=0');
+  assert.equal(links[1].textContent, '심평원 보험인정기준');
+  assert.equal(links[1].href, 'https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410');
   assert.equal(status.textContent.match(/0건/g).length, 1);
   assert.doesNotMatch(nodes.get('#results').textContent, /0건/);
   run('renderStatus()');
@@ -226,11 +233,10 @@ test('unrelated responses preserve a loading announcement and a focused count li
 test('home chips search by their ingredient or effective date', () => {
   const { nodes, run, urls } = page('', url => url.startsWith('mfds/grams/') ? { build: 'current', grams: {} } : []);
   const intro = nodes.get('#intro');
-  const scope = nodes.get('.scope'), queryHelp = nodes.get('#query-help'), recovery = nodes.get('#section-recovery');
-  const guidance = nodes.get('#search-guidance'), main = recovery.parentElement;
-  assert.deepEqual(guidance.children, [scope]);
+  const scope = nodes.get('#search-scope'), queryHelp = nodes.get('#query-help'), recovery = nodes.get('#section-recovery');
+  const main = recovery.parentElement;
   assert.equal(queryHelp.parentElement, nodes.get('.bar-input'));
-  assert.deepEqual(intro.parentElement.children, [guidance, intro, main, nodes.get('#search-resources')]);
+  assert.deepEqual(intro.parentElement.children, [scope, intro, main, nodes.get('#search-resources')]);
   const clickChip = query => intro.fire('click', { target: { closest: () => ({ dataset: { q: query } }) } });
   clickChip('Marstacimab');
   assert.equal(run('view.query'), 'marstacimab');
@@ -238,12 +244,22 @@ test('home chips search by their ingredient or effective date', () => {
   assert.equal(run('view.query'), '2026-12-01');
   assert.deepEqual(urls, ['?q=Marstacimab', '?q=2026-12-01']);
   assert.equal(intro.hidden, true);
-  assert.deepEqual(intro.parentElement.children, [intro, main, nodes.get('#search-resources')]);
-  assert.equal(guidance.parentElement, nodes.get('#search-resources'));
-  assert.deepEqual(guidance.children, [scope]);
+  assert.deepEqual(intro.parentElement.children, [scope, intro, main, nodes.get('#search-resources')]);
   assert.equal(queryHelp.parentElement, nodes.get('.bar-input'));
   run("q.value='';q.fire('keydown',{key:'Enter'})");
-  assert.deepEqual(intro.parentElement.children, [guidance, intro, main, nodes.get('#search-resources')]);
+  assert.deepEqual(intro.parentElement.children, [scope, intro, main, nodes.get('#search-resources')]);
+});
+
+test('an expanded benefit revision shows its attachment and extraction location once', () => {
+  const { run } = page();
+  const revision = run("revisionNode({ ...searchableCriterion(" + JSON.stringify(criterion) + "),"
+    + " series: 'mohw_benefit', attachment_name: '공식 첨부.hwp', source_name: '공식 첨부.hwp',"
+    + " attachment_ordinal: 3, source_locator: { comparison: { table: 9, rows: [23] } } }, true)");
+  const details = revision.children.find(child => child.tagName === 'DETAILS');
+  details.open = true;
+  details.fire('toggle');
+  assert.equal(revision.textContent.match(/공식 첨부\.hwp/g).length, 1);
+  assert.match(revision.textContent, /첨부 3번 · 공식 첨부\.hwp · 표 9 · 행 23/);
 });
 
 test('keyboard example activation transfers focus without focusing on touch clicks', () => {
@@ -322,4 +338,48 @@ test('criteria failure links to surviving documents and total failure keeps ever
     }
     assert.doesNotMatch(nodes.get('#status').textContent, /0건/);
   }
+});
+
+test('reviewed documents render a question table and link the official attachment', () => {
+  const { run } = page();
+  const result = run(`
+    (() => {
+      const container = el('div');
+      const sourcePage = 'https://www.mohw.go.kr/board.es?bid=0026&list_no=42&act=view';
+      const sourceUrl = 'https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no=42&seq=4';
+      appendDocuments([[{
+        ...${JSON.stringify(criterion)}, role: 'qa', sequence: 'mohw-42', ordinal: 1004,
+        source_ordinal: 4, publisher: 'mohw.go.kr', attribution: '보건복지부',
+        source_page: sourcePage, source_url: sourceUrl, has_source_figure: true,
+        table_views: [[0, 4, '질의응답', 1, [
+          [['연번', 1, 1, 9], ['질의', 1, 1, 1], ['답변', 1, 1, 1]],
+          [['1', 1, 1, 8], ['질문', 1, 1, 0], ['답', 1, 1, 0]],
+        ]]],
+      }]], container, []);
+      const [, source, card] = container.firstElementChild.children;
+      card.open = true;
+      card.fire('toggle');
+      const [, credit, note, body] = card.children;
+      function descendants(node) {
+        return [node, ...node.children.filter(child => typeof child === 'object').flatMap(descendants)];
+      }
+      const section = descendants(body).find(node => 'qa' in node.dataset);
+      const table = descendants(section).find(node => node.tagName === 'TABLE');
+      const [, columns, head, rows] = table.children;
+      return {
+        source: source.firstElementChild.href, credit: credit.textContent,
+        figure: note.firstElementChild.href, figureLabel: note.textContent,
+        columns: Array.from(columns.children, col => col.className),
+        header: Array.from(head.firstElementChild.children, cell => [cell.scope, cell.textContent]),
+        answer: rows.firstElementChild.children[2].textContent,
+      };
+    })()
+  `);
+  assert.equal(result.source, 'https://www.mohw.go.kr/board.es?bid=0026&list_no=42&act=view');
+  assert.match(result.credit, /복지부 게시물 · 첨부 4번/);
+  assert.equal(result.figure, 'https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no=42&seq=4');
+  assert.equal(result.figureLabel, '그림은 원문에서 확인');
+  assert.deepEqual(JSON.parse(JSON.stringify(result.header)), [['col', '연번'], ['col', '질의'], ['col', '답변']]);
+  assert.deepEqual(Array.from(result.columns), ['qa-number', 'qa-question', 'qa-answer']);
+  assert.equal(result.answer, '답');
 });

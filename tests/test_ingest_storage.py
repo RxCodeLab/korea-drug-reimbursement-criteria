@@ -335,6 +335,7 @@ def test_round_two_retries_only_permanently_failed_supplement(
 
 def test_duplicate_notice_sequence_keeps_serial_writes(tmp_path, monkeypatch):
     raw = tmp_path / "raw"
+    monkeypatch.setattr(ingest, "DATA", tmp_path)
     monkeypatch.setattr(ingest, "RAW", raw)
     monkeypatch.setattr(ingest, "NORMALIZED", tmp_path / "normalized")
     meta = {
@@ -364,6 +365,7 @@ def test_duplicate_notice_sequence_keeps_serial_writes(tmp_path, monkeypatch):
 ])
 def test_invalid_notice_sequence_preserves_serial_failure_order(tmp_path, monkeypatch, invalid_sequence, earlier_failure):
     raw = tmp_path / "raw"
+    monkeypatch.setattr(ingest, "DATA", tmp_path)
     monkeypatch.setattr(ingest, "RAW", raw)
     for number in range(1, 7):
         notice_dir = raw / f"202512{number:02d}_2025-{number}"

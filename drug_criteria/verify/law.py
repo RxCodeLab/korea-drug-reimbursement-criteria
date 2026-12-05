@@ -11,8 +11,9 @@ from drug_criteria.storage.class_names import resolve_class_headings
 from drug_criteria.infra.common import has_credential_query, is_official_https_url, validate_notice_dates
 from drug_criteria.contracts.criteria_constants import CRITERIA_SCHEMA_VERSION, RE_ANNEX_START, RE_PUMMYEONG, norm_title
 from drug_criteria.sources.law.renditions import _fingerprint, select_renditions
-from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
+from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document, reviewed_qa_body
 from drug_criteria.parsing.shared_qa import attachment_records, plan_blocks
+from drug_criteria.storage.qa_sources import load_qa_reviews, standalone_qa_metadata, with_qa_attachments
 from drug_criteria.storage.shared_qa import load_records
 from drug_criteria.contracts.text_normalization import normalize_punctuation
 from drug_criteria.verify.outline import outline_checks
@@ -40,14 +41,16 @@ def digest(path: Path) -> tuple[int, str]:
     return size, h.hexdigest()
 
 
-def _validate_normalized_links(value: object) -> None:
+def _validate_normalized_links(value: object, reviewed_urls=frozenset()) -> None:
     if isinstance(value, list):
         for child in value:
-            _validate_normalized_links(child)
+            _validate_normalized_links(child, reviewed_urls)
     if isinstance(value, dict):
         for field, child in value.items():
             if field not in LINK_DOMAINS:
-                _validate_normalized_links(child)
+                _validate_normalized_links(child, reviewed_urls)
+                continue
+            if field == "source_url" and isinstance(child, str) and child in reviewed_urls:
                 continue
             if not is_official_https_url(child, LINK_DOMAINS[field], subdomains=field == "source_url"):
                 raise ValueError(f"정규화 문서의 {field} 링크가 허용된 HTTPS 주소가 아닙니다")
@@ -158,11 +161,12 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path, *, ext
     selected_ordinals = {attachment["ordinal"] for attachment in select_renditions(meta["attachments"], version_dir)}
     for ordinal, attachment in source.items():
         record = parsed[ordinal]
-        if any(key not in record or record[key] != value for key, value in attachment.items()):
+        if (record.get("qa_source") != attachment.get("qa_source")
+                or any(key not in record or record[key] != value for key, value in attachment.items())):
             raise ValueError(f"첨부파일 출처가 원본 매니페스트와 다릅니다: {ordinal}")
         selected = ordinal in selected_ordinals
         statuses = {"complete"} if selected else {"not_selected"}
-        if selected and attachment["role"] not in REQUIRED_ROLES:
+        if selected and attachment["role"] not in REQUIRED_ROLES and "qa_source" not in attachment:
             statuses.add("failed")
         if (record.get("parser_version") != PARSER_VERSION or record.get("selected") is not selected
                 or record.get("parser_status") not in statuses):
@@ -188,6 +192,18 @@ def _normalized_provenance(document: dict, meta: dict, version_dir: Path, *, ext
                                      qa_records=matches, qa_warnings=qa_warnings, notice=notice)
         elif any("shared_qa" in entry for entry in entries):
             raise ValueError(f"별지 외 항목에 공통 질의응답 출처가 있습니다: 첨부 {ordinal}")
+        elif "qa_source" in attachment and ordinal in selected_ordinals:
+            try:
+                expected = reviewed_qa_body(version_dir / attachment["stored_name"], attachment, extract=extract)
+            except ExtractionError as exc:
+                raise ValueError(f"질의응답 원본을 다시 읽지 못했습니다: 첨부 {ordinal} ({exc})") from exc
+            title = attachment["original_name"]
+            identity = f"__{attachment['role']}__{attachment['sha256']}"
+            if (entries != [{"action": attachment["role"], "class_no": "", "class_header": "",
+                             "title": title, **expected, "attachment_ordinal": ordinal,
+                             "attachment_sha256": attachment["sha256"], "block_identity": identity}]
+                    or record.get("table_count", 0) != len(expected.get("tables", ()))):
+                raise ValueError(f"질의응답의 본문 또는 표가 원본과 다릅니다: 첨부 {ordinal}")
         elif (record.get("table_count", 0) or record.get("unattached_tables")
               or any(entry.get("tables") or "source_body" in entry for entry in entries)):
             raise ValueError(f"선택된 별지 외 첨부에 정규화된 표 항목이 있습니다: 첨부 {ordinal}")
@@ -214,16 +230,21 @@ def validate_law(
 ) -> tuple[list[str], dict[str, dict]]:
     try:
         qa_records = load_records()
-    except ValueError as exc:
+        reviews = load_qa_reviews(data)
+    except (OSError, ValueError) as exc:
         return [str(exc)], {}
     errors: list[str] = []
     metas: dict[str, dict] = {}
     source_dirs: dict[str, Path] = {}
-    for meta_path in sorted(raw.glob("*/meta.json")):
+    originals = [(path, None) for path in sorted(raw.glob("*/meta.json"))]
+    standalone = standalone_qa_metadata(raw, reviews)
+    originals.extend((folder / "meta.json", meta) for folder, meta in standalone.values())
+    for meta_path, extra in originals:
         try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta = extra if extra is not None else json.loads(meta_path.read_text(encoding="utf-8"))
             if meta.get("schema_version") != 1 or meta.get("complete") is not True:
                 raise ValueError("schema-v1 매니페스트 형식에 맞지 않습니다")
+            meta = with_qa_attachments(meta, reviews)
             version = meta["version"]
             validate_notice_dates(version)
             sequence = version["행정규칙일련번호"]
@@ -249,6 +270,8 @@ def validate_law(
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             errors.append(f"{meta_path}: {exc}")
 
+    if reviews.keys() - metas.keys():
+        errors.append("이용 검토 기록의 연결 고시가 없습니다")
     errors.extend(_notice_list_errors(metas, data))
     normalized: dict[str, dict] = {}
     for path in sorted(normalized_path.glob("*.json")) if normalized_path.exists() else []:
@@ -262,7 +285,9 @@ def validate_law(
                 raise ValueError("원본이 없거나 내용이 온전하지 않은 정규화 문서입니다")
             if document["version"] != metas[sequence]["version"]:
                 raise ValueError("정규화 문서의 고시 정보가 원본 매니페스트와 다릅니다")
-            _validate_normalized_links(document)
+            reviewed_urls = {attachment["source_url"] for attachment in metas[sequence]["attachments"]
+                             if "qa_source" in attachment}
+            _validate_normalized_links(document, reviewed_urls)
             _normalized_provenance(document, metas[sequence], source_dirs[sequence], extract=extract,
                                    qa_records=qa_records, qa_warnings=outline_warnings)
             tree_errors, tree_warnings = check_outline(document, infos=outline_infos)

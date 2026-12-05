@@ -20,6 +20,12 @@ def validate_database(normalized: dict[str, dict], db_path: Path) -> list[str]:
         for sequence, document in normalized.items()
         for entry in document["entries"]
     }
+    expected_sources = {
+        (sequence, item["ordinal"]): (item["source_url"], item["qa_source"]["source_page"],
+                                     item["qa_source"]["source_ordinal"], item["qa_source"]["attribution"])
+        for sequence, document in normalized.items()
+        for item in document.get("attachments", ()) if "qa_source" in item
+    }
     errors: list[str] = []
     if len(expected_rows) != expected_entries:
         errors.append("정규화 항목 식별자(일련번호, 첨부 순번, block_identity, 조치, 행 순번)가 중복됩니다")
@@ -27,7 +33,7 @@ def validate_database(normalized: dict[str, dict], db_path: Path) -> list[str]:
         with tempfile.TemporaryDirectory(prefix="verify-db-") as scratch:
             copy = Path(scratch) / db_path.name
             shutil.copyfile(db_path, copy)
-            errors.extend(_check_database_copy(copy, expected_versions, expected_rows))
+            errors.extend(_check_database_copy(copy, expected_versions, expected_rows, expected_sources))
     except (OSError, sqlite3.Error) as exc:
         errors.append(f"SQLite 검증 실패: {exc}")
     return errors
@@ -66,6 +72,7 @@ def _fts_definition(sql: str) -> tuple[list[str], dict[str, str]] | None:
 def _check_database_copy(
     path: Path, expected_versions: dict[str, dict],
     expected_rows: dict[tuple[str, int, str, str, int], tuple[str, str]],
+    expected_sources: dict[tuple[str, int], tuple[str, str, int, str]],
 ) -> list[str]:
     errors: list[str] = []
     con = sqlite3.connect(path)
@@ -119,6 +126,14 @@ def _check_database_copy(
                                 if actual != expected]
             if different_fields:
                 errors.append(f"SQLite 항목의 내용이 정규화 문서와 다릅니다: {key[:3]} ({', '.join(different_fields)})")
+        has_sources = con.execute("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'qa_sources'").fetchone()
+        sources = con.execute("""
+            SELECT v.일련번호, a.ordinal, a.source_url, q.source_page, q.source_ordinal, q.attribution
+            FROM qa_sources q JOIN attachments a ON a.attachment_id = q.attachment_id
+            JOIN versions v ON v.ver_id = a.ver_id
+        """) if has_sources else ()
+        if {(sequence, ordinal): tuple(fields) for sequence, ordinal, *fields in sources} != expected_sources:
+            errors.append("SQLite 보충 첨부의 출처와 이용 조건이 정규화 문서와 일치하지 않습니다")
         fts_schema = con.execute("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'fts'").fetchone()
         if not fts_schema or not fts_schema[0] or _fts_definition(fts_schema[0]) != _fts_definition(FTS_TABLE_SQL):
             errors.append("FTS 스키마가 게시용 외부 콘텐츠 색인 정의와 일치하지 않습니다")

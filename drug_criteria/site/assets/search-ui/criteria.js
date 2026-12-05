@@ -15,28 +15,61 @@ function revisionNode(record,latest,primary=false,recent=null){
   const revision=el('div',undefined,primary?'criterion-revision is-primary':'criterion-revision');
   const head=el('h4',undefined,'revision');
   const badges=el('span',undefined,'revision-badges');
-  if(hira)badges.append(badge('수록 기준'));
-  else if(latest)badges.append(badge('최신','latest'));
-  if(!hira||record.action!=='기준')badges.append(badge(actionLabel(record.action),record.action));
+  if(hira&&!record.series)badges.append(badge('수록 기준'));
+  else if(!hira&&latest&&record.effective_date)badges.append(badge('최신','latest'));
+  if(!hira||!record.series&&record.action!=='기준')badges.append(badge(actionLabel(record.action),record.action));
   head.append(versionHeader(record,' '),badges);
-  if(recent)head.append(el('span',`최근 개정 ${dateLabel(recent.effective_date)} 시행`,'recent-revision'));
+  if(recent)head.append(el('span',`${recent.series?"최근 기록":"최근 개정"} ${criterionRevisionDate(recent)}`,'recent-revision'));
   head.id=`revision-${++revisionId}`;head.tabIndex=-1;
   const source=el('p',undefined,'meta revision-source');
   if(hira){
-    const label='건강보험심사평가원 보험인정기준';
-    source.append(el('span','기준 본문 출처 ·','source-label'),' ');
+    let label=record.attribution?.credit||'건강보험심사평가원 보험인정기준';
+    if(record.book_pages){
+      const [first,last]=record.book_pages;
+      label=`책자 ${first===last?first:`${first}~${last}`}쪽 · 심평원 PDF 원문`;
+    }
     const url=officialHiraUrl(record.hira_url);
     if(url){
       const link=el('a',label);
       link.href=url;link.target='_blank';link.rel='noopener';source.append(link);
     }else source.append(label);
-  }else source.append(noticeLink(record.sequence,'보건복지부 고시 원문'));
+  }else{
+    const link=noticeLink(record.sequence,record.series?'보건복지부 보험급여 고시 원문':'보건복지부 고시 원문');
+    if(record.source_url)link.href=record.source_url;
+    source.append(link);
+  }
+  const credit=el('p',undefined,'meta hira-credit');
+  if(record.series&&record.attribution){
+    const link=el('a',record.attribution.credit),url=officialHiraUrl(record.attribution.url);
+    if(url)link.href=url;
+    credit.append(link,record.attribution.terms?` · ${record.attribution.terms}`:'');
+  }
   const summary=el('summary');
-  const openLabel=primary?(latest?'최신 기준 본문 보기':'일치 개정 본문 보기'):'기준 본문 펼치기';
+  const openLabel=record.book_pages?'수록 본문 보기':
+    primary?(latest?'최신 기준 본문 보기':'일치 개정 본문 보기'):'기준 본문 펼치기';
   summary.append(el('span',openLabel,'show-body'),el('span','기준 본문 접기','hide-body'));
-  revision.append(head,source,lazyDetails(summary,details=>{
+  revision.append(head,source);
+  if(record.attachment_name){
+    const locator=record.source_locator.comparison||record.source_locator;
+    const position=[`첨부 ${record.attachment_ordinal}번`,record.attachment_name];
+    if('table' in locator)position.push(`표 ${locator.table}`);
+    if(locator.rows?.length){
+      const [first,last]=locator.rows;
+      position.push(`행 ${first===last?first:`${first}~${last}`}`);
+    }
+    revision.append(el('p',position.join(' · '),'meta attachment'));
+  }
+  const evidence=[
+    record.valid_to?`${dateLabel(record.valid_to)} 종료 (해당일 제외)`:'',
+    record.end_unknown?'종료일 미확인':'',
+    record.unverified_from?`${dateLabel(record.unverified_from)} 이후 적용 미확인`:'',
+    record.partial?'본문 일부만 확인':'',
+  ].filter(Boolean);
+  if(evidence.length)revision.append(el('p',evidence.join(' · '),'meta'));
+  if(record.link_only)return revision;
+  if(record.series&&record.attribution)revision.append(credit);
+  revision.append(lazyDetails(summary,details=>{
     const {body,hasSections}=noticeBody(record);
-    if(!hira)details.append(el('p',`첨부 자료: ${record.source_name}`,'meta attachment'));
     details.append(body);
     if(hasSections||Array.from(record.body).length>=600)details.append(jump('시행일·원문 링크로 돌아가기',head.id));
   },'rev'));
@@ -44,14 +77,19 @@ function revisionNode(record,latest,primary=false,recent=null){
 }
 function criterionNode(items){
   const article=el('article',undefined,'criterion'),newest=items[0],latest=data.criteria.latest.get(newest.key);
-  article.append(el('h3',newest.title));
+  const heading=el('h3');
+  if(newest.page_path){
+    const link=el('a',newest.title);link.href=newest.page_path;heading.append(link);
+  }else heading.textContent=newest.title;
+  article.append(heading);
   article.append(revisionNode(newest,latest===newest,true,latest!==newest?latest:null));
   const meta=[];
+  if(newest.series_label)meta.push(newest.series_label);
   if(distinctClassHeader(newest))meta.push(newest.class_header);
   const revisionCount=data.criteria.revisionsOf.get(newest.key)||items.length;
-  meta.push(newest.hira_url&&revisionCount===1?'기준 1건 수록':`개정 이력 ${revisionCount.toLocaleString()}건`);
-  article.append(el('p',meta.join(' · '),'meta'));
-  if(newest.aliases){
+  if(!newest.book_pages)meta.push(newest.hira_url&&revisionCount===1?'기준 1건 수록':`개정 이력 ${revisionCount.toLocaleString()}건`);
+  if(meta.length)article.append(el('p',meta.join(' · '),'meta'));
+  if(newest.aliases&&!newest.book_pages){
     const[ingredient,brands]=newest.aliases.split('\n');
     article.append(el('p',`식약처 허가 성분명: ${ingredient}`+(brands?` · 허가 품목: ${brands} 등`:''),'meta names'));
   }
@@ -92,6 +130,6 @@ function loadCriteria(){
       revisionsOf.set(record.key,(revisionsOf.get(record.key)||0)+1);
     }
     data.criteria={rows,latest,revisionsOf,revisions:rows.length,state:'ready'};
-    catalogStats.textContent=`개정 이력 ${rows.length.toLocaleString()}건 수록`;
+    catalogStats.textContent=`수록 이력 ${rows.length.toLocaleString()}건`;
   }).catch(error=>{data.criteria.state='failed';console.error(error)}).then(updateCriteria);
 }

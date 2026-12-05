@@ -77,13 +77,12 @@ function page(search = '', respond = () => []) {
   document.createElement = element;
   document.createTextNode = text => text;
   document.createDocumentFragment = () => element('#fragment');
-  for (const key of ['#q', '.bar', '.bar-input', '#search-guidance', '.scope', '#query-help', '#search-resources', '#result-counts', '#status', '#results', '#intro',
+  for (const key of ['#q', '.bar', '.bar-input', '#search-scope', '#query-help', '#search-resources', '#result-counts', '#status', '#results', '#intro',
     '#search-recovery', '#section-recovery', '#catalog-stats']) nodes.set(key, element('div'));
   nodes.get('.bar').height = 85.5;
   nodes.get('.bar-input').height = 53.5;
   nodes.get('.bar-input').append(nodes.get('#q'), nodes.get('#query-help'));
-  const guidance = nodes.get('#search-guidance'), main = element('main');
-  guidance.append(nodes.get('.scope'));
+  const guidance = nodes.get('#search-scope'), main = element('main');
   main.append(nodes.get('#results'), nodes.get('#section-recovery'));
   const resources = nodes.get('#search-resources');
   resources.append(nodes.get('#catalog-stats'));

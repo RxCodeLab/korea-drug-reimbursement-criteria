@@ -1,5 +1,5 @@
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from drug_criteria.contracts.publication import HiraPublicationError, PublicationInputError, PublicationRecords, hira_document
@@ -16,6 +16,8 @@ class SiteInputs:
     redirects: dict[str, str]
     last_success_date: str
     mfds_items: tuple[tuple[str, dict], ...] | None
+    series_documents: list[dict] = field(default_factory=list)
+    series_notes: dict[str, dict] = field(default_factory=dict)
 
 
 def read_last_success_date(path: Path) -> str:
@@ -28,7 +30,8 @@ def read_last_success_date(path: Path) -> str:
 
 
 def load_site_inputs(data_root: Path, *, publication: PublicationRecords | None = None,
-                     include_hira: bool = False) -> SiteInputs:
+                     include_hira: bool = False, series_documents: list[dict] | None = None,
+                     series_notes: dict[str, dict] | None = None) -> SiteInputs:
     if publication is None:
         raise PublicationInputError()
     validate_hira_documents(read_snapshot(data_root, required=include_hira), publication)
@@ -46,6 +49,7 @@ def load_site_inputs(data_root: Path, *, publication: PublicationRecords | None 
         resolve_class_headings(publication.documents, names), redirects,
         read_last_success_date(data_root / "collection.json"),
         tuple(iter_mfds_records(items)) if items.is_dir() else None,
+        series_documents or [], series_notes or {},
     )
 
 

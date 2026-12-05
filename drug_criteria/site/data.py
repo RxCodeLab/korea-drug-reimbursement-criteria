@@ -1,6 +1,18 @@
 from __future__ import annotations
 
 from drug_criteria.contracts.criterion_text import criterion_text
+from drug_criteria.contracts.site_series import SERIES_FIELDS
+
+
+def annex_documents(documents: list[dict]) -> list[dict]:
+    prepared = []
+    for document in documents:
+        attachments = {item["ordinal"]: item for item in document.get("attachments", ())}
+        entries = [criterion_text(entry, attachments.get(entry.get("attachment_ordinal"), {}))
+                   for entry in document["entries"] if not entry["class_no"] and entry.get("tables")]
+        if entries:
+            prepared.append({**document, "entries": entries})
+    return prepared
 
 
 def criteria_groups(documents: list[dict]) -> list[list[dict]]:
@@ -25,6 +37,7 @@ def criteria_groups(documents: list[dict]) -> list[list[dict]]:
                 "effective_date": version["시행일자"],
                 "notice_date": str(version.get("발령일자") or ""),
                 "notice_number": version["발령번호"],
+                **{field: entry[field] for field in SERIES_FIELDS if field in entry},
                 "sequence": version["행정규칙일련번호"],
                 **({"hira_url": entry["hira_url"]} if "hira_url" in entry else {}),
             })

@@ -17,3 +17,5 @@ article>:is(.notice-body,.notice-content){margin:.5rem 0}
 @media(max-width:600px){.siblings ul{columns:1}
 .siblings li + li{margin-top:.75rem}
 .siblings a,article a,.ingredient-search a,.general-principles a,.crumbs a,footer a{display:inline-flex;align-items:center;min-height:44px}}
+article>.hira-credit a{display:inline;font:inherit}
+.crumbs{overflow-wrap:anywhere}

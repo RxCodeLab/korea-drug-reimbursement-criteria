@@ -8,7 +8,9 @@ on:
       - .github/workflows/update.yml
       - "*.py"
       - drug_criteria/**
+      - data/qa_publication.json
       - requirements.txt
+      - requirements-semantic.txt
       - tests/**
   workflow_dispatch:
     inputs:
@@ -26,8 +28,6 @@ on:
         default: false
         type: boolean
   schedule:
-    # 21:23 KST(UTC+9) = 12:23 UTC 같은 날짜. 정각(:00)은 GitHub Actions 큐 지연이 커서 피한다.
-    # 평일 저녁: 월~금 증분 (`python -m drug_criteria.cli.fetch_mfds`).
     - cron: "23 12 * * 1-5"
     # 토요일 저녁: 전량 열거 (`python -m drug_criteria.cli.fetch_mfds --full`). 일요일은 실행하지 않는다.
     - cron: "23 12 * * 6"
@@ -46,6 +46,8 @@ jobs:
     outputs:
       law_fetch: ${{ steps.fetch_law.outcome }}
       mfds_fetch: ${{ steps.fetch_mfds.outcome }}
+      benefit_fetch: ${{ steps.fetch_benefit.outcome }}
+      hira_fetch: ${{ steps.fetch_hira.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -76,14 +78,11 @@ jobs:
       - name: Run tests
         env:
           RHWP_BIN: rhwp
-        run: python -m pytest -q
+        run: python -m pytest -q --import-mode=importlib
       # 검색 스크립트(drug_criteria/site/assets/search-core.js)는 파이썬 테스트가 닿지 않으므로 Node 내장
       # 러너로 따로 돌린다. 외부 의존성이 없어 setup-node 없이 러너 기본 node로 충분하다.
       - name: Run search script tests
         run: node --test tests/*.test.js
-      # 법제처 장애(해외 IP 시간대 제한 등) 시에도 뒤 단계를 막지 않는다.
-      # 급여기준 신규분만 다음 성공 런으로 미뤄지고, 불완전 자료는 ingest/verify가 걸러낸다.
-      # 실패는 report-upstream job이 issue로 알린다.
       - name: Fetch law notices
         id: fetch_law
         continue-on-error: true
@@ -98,6 +97,10 @@ jobs:
           else
             python -m drug_criteria.cli.fetch_law
           fi
+      - name: Check ministry supplementary attachments
+        run: |
+          python -m drug_criteria.cli.fetch_qa_sources mohw --new --output "$RUNNER_TEMP/qa-review"
+          python -m drug_criteria.cli.fetch_qa_sources restore
       - name: Fetch MFDS permit data
         id: fetch_mfds
         continue-on-error: true
@@ -117,19 +120,37 @@ jobs:
           else
             python -m drug_criteria.cli.fetch_mfds
           fi
+      - name: Fetch MOHW benefit notices
+        id: fetch_benefit
+        continue-on-error: true
+        env:
+          LAW_OC: ${{ secrets.LAW_OC }}
+        run: |
+          test -n "$LAW_OC" || { echo "LAW_OC repository secret is required"; exit 1; }
+          python -m drug_criteria.cli.fetch_law_benefit
+      - name: Fetch HIRA oncology and guidelines
+        id: fetch_hira
+        continue-on-error: true
+        run: python -m drug_criteria.cli.fetch_hira --publication
+      - name: Require successful collection
+        if: steps.fetch_law.outcome != 'success' || steps.fetch_mfds.outcome != 'success' || steps.fetch_benefit.outcome != 'success' || steps.fetch_hira.outcome != 'success'
+        run: exit 1
+      - name: Normalize benefit and HIRA series
+        run: |
+          python -m drug_criteria.cli.parse_benefit
+          python -m drug_criteria.cli.consolidate_benefit
+          python -m drug_criteria.cli.parse_hira_onc
+          python -m drug_criteria.cli.parse_hira_guideline
       - name: Normalize and build SQLite
         run: python -m drug_criteria.cli.ingest
       - name: Verify candidate publication
-        run: python -m drug_criteria.cli.verify
+        run: python -m drug_criteria.cli.verify --require-series
       - name: Build MFDS SQLite
         id: build_mfds_db
         if: github.event.schedule == '23 12 * * 6' && steps.fetch_mfds.outcome == 'success'
         run: python -m drug_criteria.cli.build_mfds_db --output data/mfds.db
-      # 법제처·식약처 둘 다 성공해야 이번 실행을 "수집 성공"으로 치부한다. 하나만 성공해도 다른 쪽은 구식 자료라 drug_criteria.cli.verify가 이미 걸러내는데,
-      # 그래도 이 날짜를 "안전한 마지막 날짜"로 남기면 사용자가 부분적으로 낡은 자료를 "오늘 수집됨"으로 온전히 신뢰하게 된다.
-      # 실패한 실행은 파일을 건드리지 않아 이전 성공 날짜가 그대로 남는다. 감사 단계가 이 파일도 훑도록 Build static search 앞에 둔다.
       - name: Record last successful collection date
-        if: steps.fetch_law.outcome == 'success' && steps.fetch_mfds.outcome == 'success'
+        if: steps.fetch_law.outcome == 'success' && steps.fetch_mfds.outcome == 'success' && steps.fetch_benefit.outcome == 'success' && steps.fetch_hira.outcome == 'success'
         run: |
           python - <<'PY'
           import json
@@ -140,10 +161,34 @@ jobs:
           today = datetime.now(timezone(timedelta(hours=9))).strftime("%Y%m%d")
           path.write_text(json.dumps({"last_success_date": today}, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
           PY
+      - name: Install embedding dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-semantic.txt
+      - name: Restore semantic assets
+        id: semantic_assets
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ${{ runner.temp }}/semantic-cache/models
+            ${{ runner.temp }}/semantic-cache/runtime
+          key: semantic-assets-v1-${{ hashFiles('drug_criteria/search/semantic/build.py', 'drug_criteria/site/semantic/publication.py') }}
+      - name: Restore semantic vectors
+        id: semantic_vectors
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/semantic-cache/vectors.sqlite
+          key: semantic-vectors-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-semantic.txt', 'drug_criteria/search/semantic/build.py', 'drug_criteria/site/semantic/publication.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            semantic-vectors-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-semantic.txt', 'drug_criteria/search/semantic/build.py', 'drug_criteria/site/semantic/publication.py') }}-
       - name: Build static search
-        run: python -m drug_criteria.cli.build_site
+        run: time python -m drug_criteria.cli.build_site --require-series --hira-book-mode links --semantic-cache "$RUNNER_TEMP/semantic-cache"
+      - name: Audit research caches
+        env:
+          LAW_OC: ${{ secrets.LAW_OC }}
+          DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}
+        run: python -m drug_criteria.cli.audit_attachment_cache --rescan
       - name: Audit collected data for leaked secrets
         env:
+          QA_REVIEW_PATH: ${{ runner.temp }}/qa-review/qa-review.json
           LAW_OC: ${{ secrets.LAW_OC }}
           DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}
         run: |
@@ -161,17 +206,33 @@ jobs:
           forms = {form for value in secrets for form in (value, urllib.parse.quote(value, safe=""), urllib.parse.quote_plus(value))}
           encoded = [form.encode("utf-8") for form in forms]
           audit_roots = [Path("data/criteria.db"), Path("data/mfds.db"), Path("data/cautions/cautions.jsonl")]
+          if runner_temp := os.environ.get("RUNNER_TEMP"):
+              audit_roots.append(Path(runner_temp) / "semantic-cache/vectors.sqlite")
           audit_roots.extend(Path("data/mfds").glob("*.json"))
+          audit_roots.extend(Path("data/items").glob("*"))
+          audit_roots.extend(Path("data/normalized_benefit").glob("*.json"))
           git_roots = ["data/normalized"]
           if Path("data/mfds/items").is_dir():
               git_roots.append("data/mfds")
           git_paths = subprocess.check_output(
               ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *git_roots]
           )
+          qa_review_path = os.environ.get("QA_REVIEW_PATH")
+          qa_review = Path(qa_review_path) if qa_review_path else None
+          if qa_review is not None:
+              if qa_review.is_symlink() or not qa_review.is_file():
+                  sys.exit("::error::질의응답 검토 목록을 확인할 수 없습니다.")
+              audit_roots.append(qa_review)
           raw = Path("data/raw")
           raw_paths = [*raw.glob("*/meta.json"), *raw.glob("*/[0-9][0-9][0-9]_*")]
           tracked = {Path(os.fsdecode(name)) for name in git_paths.split(b"\0") if name}
-          tracked.update((Path("data/versions.json"), Path("data/collection.json")))
+          tracked.update(Path("data") / name for name in (
+              "versions.json", "collection.json", "qa_pending.json", "versions_benefit.json", "lineage_benefit.json",
+          ))
+          benefit_raw = Path("data/raw_benefit")
+          if benefit_raw.is_symlink():
+              sys.exit("::error::보험급여 원본에는 심볼릭 링크를 사용할 수 없습니다.")
+          tracked.update(benefit_raw.rglob("*"))
           for path in raw_paths:
               if path.is_dir() and not path.is_symlink():
                   tracked.update(path.rglob("*"))
@@ -217,6 +278,8 @@ jobs:
 
           candidate = Path("candidate")
           candidate.mkdir()
+          if qa_review is not None:
+              shutil.copyfile(qa_review, candidate / "qa-review.json")
           for path in canonical:
               target = candidate / "canonical" / path
               target.parent.mkdir(parents=True, exist_ok=True)
@@ -225,6 +288,19 @@ jobs:
           shutil.copyfile("data/criteria.db", candidate / "criteria.db")
           print(f"비밀값 누출 없음 ({len(paths)}개 경로 검사)")
           PY
+      - name: Save verified semantic assets
+        if: success() && steps.semantic_assets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ${{ runner.temp }}/semantic-cache/models
+            ${{ runner.temp }}/semantic-cache/runtime
+          key: ${{ steps.semantic_assets.outputs.cache-primary-key }}
+      - name: Save audited semantic vectors
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/semantic-cache/vectors.sqlite
+          key: ${{ steps.semantic_vectors.outputs.cache-primary-key }}
       - name: Compress MFDS SQLite
         if: steps.build_mfds_db.outcome == 'success'
         run: |
@@ -293,10 +369,9 @@ jobs:
             --notes "식약처 의약품 제품 허가정보를 매주 토요일 전량 열거해 만든 SQLite 스냅샷(gzip)입니다."
           gh release upload mfds-latest candidate/mfds.db.gz candidate/mfds.db.gz.sha256 --clobber
 
-  # 수집 실패는 런이 초록색으로 끝나므로 여기서 issue로 알린다. 같은 issue가 열려 있으면 본문을 최신 실패로 갱신한다.
   report-upstream:
     needs: build
-    if: needs.build.outputs.law_fetch == 'failure' || needs.build.outputs.mfds_fetch == 'failure'
+    if: always() && !cancelled() && (needs.build.outputs.law_fetch == 'failure' || needs.build.outputs.mfds_fetch == 'failure' || needs.build.outputs.benefit_fetch == 'failure' || needs.build.outputs.hira_fetch == 'failure')
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -307,17 +382,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
           LAW_FETCH: ${{ needs.build.outputs.law_fetch }}
           MFDS_FETCH: ${{ needs.build.outputs.mfds_fetch }}
+          BENEFIT_FETCH: ${{ needs.build.outputs.benefit_fetch }}
+          HIRA_FETCH: ${{ needs.build.outputs.hira_fetch }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           today="$(TZ=Asia/Seoul date +%Y-%m-%d)"
           body="$(printf '%s\n' \
-            "상위 데이터 수집이 실패해 검증된 기존 자료로 배포했습니다. 이번 실행의 신규분은 일부 반영되지 않았을 수 있습니다." \
+            "상위 데이터 수집이 실패해 이번 실행의 자료 게시를 중단했습니다." \
             "" \
             "- 실행일(KST): $today" \
             "- 법제처 고시: $LAW_FETCH" \
             "- 식약처 허가정보: $MFDS_FETCH" \
+            "- 보건복지부 보험급여: $BENEFIT_FETCH" \
+            "- 심평원 항암요법·심사지침: $HIRA_FETCH" \
             "- 로그: $RUN_URL")"
-          echo "::warning::상위 데이터 수집이 실패해 검증된 기존 자료로 배포했습니다. 이번 실행의 신규분은 일부 반영되지 않았을 수 있습니다."
+          echo "::warning::상위 데이터 수집이 실패해 이번 실행의 자료 게시를 중단했습니다."
           { echo "## 상위 데이터 수집 실패"; echo; echo "$body"; } >> "$GITHUB_STEP_SUMMARY"
           gh label create upstream-failure --color d73a4a --description "상위 데이터 수집 실패" --force
           existing="$(gh issue list --label upstream-failure --state open --limit 1 --json number --jq '.[0].number // empty')"

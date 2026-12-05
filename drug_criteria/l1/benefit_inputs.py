@@ -25,7 +25,7 @@ def source_for(version, attachment=None):
             "sequence": seq}
 
 
-def parse_notice(version, raw_dir=None):
+def parse_notice(version, raw_dir=None, *, require_verified=False):
     directory = version_dir(version, raw_dir)
     meta_path = directory / "meta.json"
     normalized = {"version": version, "parser_version": PARSER_VERSION,
@@ -35,6 +35,8 @@ def parse_notice(version, raw_dir=None):
                              "comparison_tables": 0}}
     issues = normalized["unplaced"]
     if not completed_benefit_meta_valid(meta_path, version):
+        if require_verified:
+            raise ValueError(f"보험급여 고시 첨부 검증 실패 ({version['행정규칙일련번호']})")
         issues.append({"reason": "첨부 메타데이터가 없거나 해시 검증에 실패함",
                        "source": dict(source_for(version), locator={})})
         return normalized

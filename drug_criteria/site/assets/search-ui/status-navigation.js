@@ -41,6 +41,9 @@ function updateRows(container,rows,entries){
 const resultCountLabel=(label,n,unit)=>`${label} ${n.toLocaleString()}${unit} 보기`;
 const documentsLabel='관련 고시문 및 첨부자료';
 function setStatus(links=[],empty=false){
+  if(view?.query&&document.getElementById('semantic-results')){
+    links=[...links,['semantic-heading',()=>jump('의미 검색으로 이동','semantic-heading')]];
+  }
   updateRows(counts,countRows,links);
   const failures=sourceFailures();
   const criteriaFailure=failures.find(failure=>failure.id==='criteria');
@@ -116,9 +119,10 @@ function stateNotes(empty,localFailures){
   if(empty)notes.push([`empty:${view.query}`,()=>{
     const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
     edit.type='button';edit.addEventListener('click',()=>{q.focus();q.select()});
-    const note=el('p','성분명이나 제품명, 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요. 급여 적용 여부는 ');
-    note.append(officialDrugNoticeLink(),' 또는 심평원에서 확인하세요.');
-    empty.append(el('h2','일치 결과 0건'),note,edit);
+    const note=el('p','기준명, 성분명, 제품명 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요.');
+    const source=el('p',undefined,'empty-official-source');
+    source.append(officialDrugNoticeLink(),' 또는 ',officialHiraCriteriaLink(),'에서 급여기준을 확인하세요.');
+    empty.append(el('h2','일치 결과 0건'),note,source,edit);
     return empty;
   }]);
   return notes;
@@ -133,11 +137,7 @@ function render(){
   }
   root.replaceChildren();intro.hidden=terms.length>0;view=null;
   const layout=terms.length?'has-results':'';
-  if(document.body.className!==layout){
-    if(terms.length)document.getElementById('search-resources').prepend(searchGuidance);
-    else intro.before(searchGuidance);
-    document.body.className=layout;
-  }
+  if(document.body.className!==layout)document.body.className=layout;
   document.title=terms.length?`${committedQuery.trim()} - ${pageTitle}`:pageTitle;
   if(!terms.length){
     setStatus();

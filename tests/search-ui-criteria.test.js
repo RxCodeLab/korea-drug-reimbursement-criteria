@@ -13,8 +13,7 @@ test('HIRA links are added only for official HTTPS hosts', () => {
     ['mailto:review@example.invalid', false],
   ]) {
     const revision = run(`revisionNode({hira_url:${JSON.stringify(url)},effective_date:'20260101',notice_number:'2026-1',action:'기준'},true)`);
-    assert.equal(revision.children[1].firstElementChild.className, 'source-label');
-    assert.equal(revision.children[1].firstElementChild.textContent, '기준 본문 출처 ·');
+    assert.equal(revision.children[1].textContent, '건강보험심사평가원 보험인정기준');
     assert.equal(revision.children[1].children.some(child => child.tagName === 'A'), allowed, url);
   }
 });
@@ -86,4 +85,30 @@ test('the primary toggle uses latest wording only for the actual latest revision
   assert.equal(toggle.children.at(-1).textContent, criterion.body);
   const recent = run("criterionNode([data.criteria.latest.get('a')])").children[1];
   assert.equal(recent.children[2].firstElementChild.firstElementChild.textContent, '최신 기준 본문 보기');
+});
+
+test('HIRA book results show dates and official PDF links, with headings in body mode', () => {
+  const { run } = page();
+  const snapshot = {
+    ...criterion, series: 'hira_guideline', action: '수록 기준',
+    baseline_date: '20260701', end_unknown: true, partial: true, book_pages: [1455, 1456],
+    hira_url: 'https://www.hira.or.kr/book.pdf#page=1463',
+    body: '가. 적용 범위\n\n1. 검사방법',
+  };
+  const create = record => run(`revisionNode(${JSON.stringify(record)}, true, true)`);
+  const links = create({ ...snapshot, link_only: true });
+  assert.match(links.textContent, /2026-07-01 기준 수록 · 2026-01-01 시행/);
+  assert.match(links.textContent, /종료일 미확인 · 본문 일부만 확인/);
+  assert.doesNotMatch(links.textContent, /최신|적용 범위/);
+  assert.ok(!links.children.some(child => child.tagName === 'DETAILS'));
+  assert.equal(links.children[1].firstElementChild.textContent, '책자 1455~1456쪽 · 심평원 PDF 원문');
+  assert.equal(links.children[1].firstElementChild.href, snapshot.hira_url);
+  const body = create(snapshot);
+  const toggle = body.children.find(child => child.tagName === 'DETAILS');
+  assert.equal(toggle.firstElementChild.firstElementChild.textContent, '수록 본문 보기');
+  toggle.open = true;
+  toggle.fire('toggle');
+  const headings = toggle.children.find(child => child.tagName === 'PRE').children
+    .filter(child => child.className === 'notice-heading').map(child => child.textContent);
+  assert.deepEqual(headings, ['가. 적용 범위', '1. 검사방법']);
 });

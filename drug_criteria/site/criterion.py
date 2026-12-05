@@ -7,6 +7,9 @@ from html import escape as html_escape
 from pathlib import Path
 from urllib.parse import quote
 
+from drug_criteria.contracts.site_series import (
+    attachment_label, book_page_label, notice_heading, series_evidence, series_revision_date,
+)
 from drug_criteria.search.names import HANGUL, iso_date, title_head
 from drug_criteria.site.assets import ASSETS, compact_css
 from drug_criteria.site.metadata import FOOTER_LABEL_PLACEHOLDER, json_ld, social_meta
@@ -28,9 +31,17 @@ def page_heading(title_text: str, names: dict | None) -> str:
     return f"{title_text} 급여기준 변경 이력{korean_suffix(names)}"
 
 
+def revision_date(record):
+    return series_revision_date(record, iso_date)
+
+
 def page_description(items: list[dict], names: dict | None) -> str:
     newest = items[0]
+    if newest.get("series"):
+        return f'{newest["series_label"]} · {newest["title"]} · 수록 이력 {len(items)}건'
     name = (title_head(newest["title"]) or newest["title"]) + korean_suffix(names)
+    if newest.get("attribution"):
+        return f"{name} · 건강보험심사평가원 보험인정기준"
     text = (f"{name} 급여기준. 최근 개정 {iso_date(newest['effective_date'])} 시행"
             f"(고시 제{newest['notice_number']}호), 개정 이력 {len(items)}건.")
     if names and names["brands"]:
@@ -44,7 +55,14 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                   heading: str | None = None, class_label: str | None = None) -> str:
     title = newest["title"]
     heading = heading or page_heading(title_head(title) or title, names)
+    series = newest.get("series")
     description = page_description(items, names)
+    crumb = html_escape(class_label or newest["class_header"] or "[" + newest["class_no"] + "]")
+    site_name = "급여기준 변경 이력 검색" if series else SITE_NAME
+    if series:
+        crumb = f'<a href="../#{series}">{html_escape(newest["series_label"])}</a>'
+        if newest["class_header"]:
+            crumb += f' › {html_escape(newest["class_header"])}'
     canonical = SITE_URL + url_path
     modified = iso_date(max(record["notice_date"] for record in items))
     graph = [
@@ -52,7 +70,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
          "inLanguage": "ko", "isPartOf": {"@id": SITE_URL + "#website"},
          **({"dateModified": modified} if modified else {})},
         {"@type": "BreadcrumbList", "itemListElement": [
-            {"@type": "ListItem", "position": 1, "name": SITE_NAME, "item": SITE_URL},
+            {"@type": "ListItem", "position": 1, "name": site_name, "item": SITE_URL},
             {"@type": "ListItem", "position": 2, "name": title, "item": canonical},
         ]},
     ]
@@ -67,12 +85,20 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         f'<link rel="canonical" href="{html_escape(canonical)}">',
         json_ld({"@context": "https://schema.org", "@graph": graph}),
         f"<style>{compact_css('site.css')}{compact_css('criterion.css')}</style></head><body>",
-        f'<nav class="crumbs meta"><a href="../">{SITE_NAME}</a> › '
-        f'{html_escape(class_label or newest["class_header"] or "[" + newest["class_no"] + "]")}</nav>',
+        f'<nav class="crumbs meta"><a href="../">{site_name}</a> › '
+        f'{crumb}</nav>',
         f"<main><h1>{html_escape(title)}</h1>",
     ]
-    facts = ["기준 1건 수록" if len(items) == 1 and newest.get("hira_url") else f"개정 이력 {len(items)}건"]
-    context = [f'<p class="meta">{" · ".join(facts)}</p>']
+    if series and len(items) > 1:
+        revisions = "".join(
+            f'<li><a href="#revision-{i}">{revision_date(record)}</a></li>'
+            for i, record in enumerate(items, 1)
+        )
+        parts.append(f'<details class="catalog"><summary>시행일별 이력 {len(items)}건</summary><ul>{revisions}</ul></details>')
+    context = []
+    if not series:
+        label = "기준 1건 수록" if len(items) == 1 and newest.get("hira_url") else f"개정 이력 {len(items)}건"
+        context.append(f'<p class="meta">{label}</p>')
     if names:
         brands = ", ".join(html_escape(brand + (f"({state})" if state else "")) for brand, state in names["brands"][:BRANDS_SHOWN])
         # The search box takes one phrase: combinations use their first English name, others the first Korean name.
@@ -89,43 +115,60 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         notice_url = ("https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq="
                       + quote(str(record["sequence"])))
         source_label = "보건복지부 고시 원문"
-        source_prefix = ""
         if hira:
             notice_url = official_hira_url(record["hira_url"])
-            source_label = "건강보험심사평가원 보험인정기준"
-            source_prefix = "기준 본문 출처 · "
-        source = (f'<a href="{html_escape(notice_url)}" target="_blank" rel="noopener">{source_label}</a>'
-                  if notice_url else source_label)
+            source_label = record.get("attribution", {}).get("credit", "건강보험심사평가원 보험인정기준")
+        if series:
+            notice_url = official_hira_url(record["source_url"]) if hira else record["source_url"]
+            source_label = (f'{book_page_label(record)} · 심평원 PDF 원문'
+                            if record.get("book_pages") else "보건복지부 보험급여 고시 원문")
+        source = (f'<a href="{html_escape(notice_url)}" target="_blank" rel="noopener">{html_escape(source_label)}</a>'
+                  if notice_url else html_escape(source_label))
         revision_id = f"revision-{number}"
         raw_body = record["body"]
-        body, has_sections = criterion_body_html(record, hira, revision_id, record["title"])
+        body, has_sections = ("", False) if record.get("link_only") else criterion_body_html(
+            record, hira, revision_id, record["title"])
         revision_title = (f'<p class="revision-title">{html_escape(record["title"])}</p>'
                           if record["title"] != title else "")
         back_link = ""
         if has_sections or len(raw_body) >= 600:
             back_link = f'<a href="#{revision_id}">시행일·원문 링크로 돌아가기</a>'
         action = html_escape(record["action"])
-        badge = '<span class="badge">수록 기준</span>' if hira else ""
-        if not hira and record is newest:
+        badge = '<span class="badge">수록 기준</span>' if hira and not series else ""
+        if not hira and record is newest and (not series or date):
             badge = '<span class="badge" data-kind="latest">최신</span>'
-        if not hira or record["action"] != "기준":
+        if not hira or not series and record["action"] != "기준":
             badge += f'<span class="badge" data-kind="{action}">{action}</span>'
-        notice_prefix = "· 관련 " if hira else ""
+        notice = "" if hira and not series else notice_heading(record)
+        notice_html = f'<span class="revision-date">{html_escape(notice)}</span> ' if notice else ""
+        effective = revision_date(record)
+        evidence = series_evidence(record, iso_date) if series else []
+        attachment = (f'<p class="meta">{html_escape(attachment_label(record))}</p>'
+                      if record.get("attachment_name") else "")
+        attribution = record.get("attribution")
+        credit_html = ""
+        if attribution and series:
+            credit_url = html_escape(official_hira_url(attribution["url"]))
+            credit = html_escape(attribution["credit"])
+            terms = f' · {html_escape(attribution["terms"])}' if attribution["terms"] else ""
+            credit_html = f'<p class="meta hira-credit"><a href="{credit_url}">{credit}</a>{terms}</p>'
+        evidence_html = f'<p class="meta">{" · ".join(evidence)}</p>' if evidence else ""
         recent = (f'<span>최근 개정 {html_escape(iso_date(newest["effective_date"]))} 시행</span>'
                   if number == 1 and record is not newest else "")
         parts.append(
             f'<article data-title="{html_escape(record["title"])}" data-date="{html_escape(date)}" '
             f'data-notice="{html_escape(record["notice_number"])}" data-url="{html_escape(notice_url)}">'
-            f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date">{html_escape(iso_date(date))} 시행</span> '
-            f'<span class="revision-date">{notice_prefix}고시 제{html_escape(record["notice_number"])}호</span> '
+            f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date">{html_escape(effective)}</span> '
+            f'{notice_html}'
             f'<span class="revision-badges">{badge}</span>{recent}</h2>'
-            f'{revision_title}<p class="meta">{source_prefix}{source}</p>'
+            f'{revision_title}<p class="meta">{source}</p>{attachment}{credit_html}{evidence_html}'
             f'{body}{back_link}</article>'
         )
         if number == 1 and related:
             links = ", ".join(f'<a href="{path}">{html_escape(label)}</a>' for label, path in related)
             parts.append(f'<p class="meta general-principles">함께 적용되는 일반원칙: {links}</p>')
-    parts.append('<div class="criterion-context">' + "".join(context) + '</div>')
+    if context:
+        parts.append('<div class="criterion-context">' + "".join(context) + '</div>')
     if siblings:
         links = "".join(f'<li><a href="{path}">{html_escape(label)}</a></li>' for label, path in siblings)
         parts.append(f'<section class="siblings"><h2>같은 분류의 급여기준</h2><ul>{links}</ul></section>')
@@ -176,7 +219,7 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
     if output.exists():
         shutil.rmtree(output)
     slugs = page_slugs([items[0]["identity"] for items in groups])
-    titles = unique_titles(groups, names)
+    titles = unique_titles([items for items in groups if not items[0].get("series")], names)
     headings = {**class_headings, "일반원칙": "일반원칙"}
     entries = [{
         "identity": items[0]["identity"],
@@ -185,6 +228,8 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
         "class_no": items[0]["class_no"],
         "class_header": headings.get(items[0]["class_no"], f'[{items[0]["class_no"]}]'),
         "lastmod": iso_date(max(record["notice_date"] for record in items)),
+        **({"series": items[0]["series"], "class_header": items[0]["class_header"]}
+           if items[0].get("series") else {}),
     } for items in groups]
     by_class: dict[str, list[dict]] = collections.defaultdict(list)
     for entry in entries:
@@ -196,11 +241,12 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
         # A criterion cites the general principles it depends on as '[일반원칙] 이름'.
         body = " ".join(newest["body"].split())
         related = [(other["title"], own(other)) for other in general
-                   if other is not entry and f"{GENERAL_CLASS} {' '.join(other['title'].split())}" in body]
+                   if not entry.get("series") and other is not entry and f"{GENERAL_CLASS} {' '.join(other['title'].split())}" in body]
         siblings = [(other["title"], own(other)) for other in by_class[entry["class_no"]]
-                    if entry["class_no"] != "미상" and other is not entry]
+                    if not entry.get("series") and entry["class_no"] != "미상" and other is not entry]
         page = criteria_page(newest, items, entry["path"], names.get(entry["identity"]), related, siblings,
-                             titles[entry["identity"]], entry["class_header"])
+                             (f'{entry["title"]} · {newest["series_label"]}' if entry.get("series")
+                              else titles[entry["identity"]]), entry["class_header"])
         output.mkdir(parents=True, exist_ok=True)
         (output / f"{slugs[entry['identity']]}.html").write_text(
             page.replace(FOOTER_LABEL_PLACEHOLDER, footer_label) + chr(10), encoding="utf-8")

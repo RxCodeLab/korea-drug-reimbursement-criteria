@@ -196,6 +196,8 @@ def _truth(node, facts, trace, branch):
     else:
         inputs = []
         for path, comparison, expected in checks(node):
+            if kind == "lab" and "legacy_context" in node and _lookup(facts, path) is None:
+                path = (*path[:2], node["legacy_context"], path[-1])
             result, actual = _check(facts, path, comparison, expected)
             inputs.append({"path": list(path), "actual": actual, "result": result})
         value = _combine([entry["result"] for entry in inputs], False) if inputs else None

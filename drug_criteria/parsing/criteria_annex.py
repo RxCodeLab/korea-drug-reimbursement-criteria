@@ -47,13 +47,16 @@ def _rendered_line_cells(entry, cells):
 def parse_annex_entries(text: str, attachment: dict, qa_records=(), *, notice="", inspect=False):
     record, ownership, warnings = {}, {}, []
     ownership_positions = {} if inspect else None
-    ranges, page_ranges = ({}, {}) if qa_records else (None, None)
+    ranges = {} if qa_records else None
+    page_ranges = {}
     parsed, sections = split_annex(text, include_matching_title=True, source_ownership=ownership_positions,
                                    source_ranges=ranges)
     replacements = {}
     structural_entries = {(entry["title"], entry["body"]) for entry in [*parsed, *sections]}
     if page_text := getattr(text, "page_text", ""):
-        parsed, old_sections = _existing_annex_text(parsed, normalize_punctuation(page_text), replacements, page_ranges)
+        parsed, old_sections = _existing_annex_text(
+            parsed, normalize_punctuation(page_text), replacements, page_ranges, margin_lines=text.page_margin_lines,
+        )
         for section in sections:
             if not section.get("tables"):
                 continue
@@ -116,6 +119,10 @@ def parse_annex_entries(text: str, attachment: dict, qa_records=(), *, notice=""
                 preferred, fallback = page_projection[start:end], positions
                 if (entry["title"], source) in structural_entries:
                     preferred, fallback = fallback, preferred
+                elif (span := page_ranges.get(id(entry))) is not None:
+                    local = align_line_cells(pages[span[0]:span[1]], source, ordered=True)
+                    fallback = [cell if cell != -1 else page for cell, page in zip(positions, preferred)]
+                    preferred = local
                 positions = [primary if primary != -1 else secondary for primary, secondary in zip(preferred, fallback)]
             entry["line_cells"] = _rendered_line_cells(entry, positions) if source else []
             start = end

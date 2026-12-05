@@ -158,7 +158,7 @@ def test_search_warns_once_on_stderr_when_fingerprint_is_missing_or_stale(tmp_pa
     assert missing == stale
     assert missing.out.startswith("검색 출처: SQLite 검색 DB\n")
     assert missing.err.splitlines() == [
-        "경고: 게시 색인과 검색 DB의 일치를 확인할 수 없어 제품명 별칭과 HIRA 이력을 검색에 포함하지 않습니다. "
+        "경고: 게시 색인과 검색 DB의 일치를 확인할 수 없어 제품명 별칭과 추가 기준 이력을 검색에 포함하지 않습니다. "
         "`python build_site.py`를 실행하세요."
     ]
     for index in search.PUBLIC.glob("*-index.json"):
@@ -184,7 +184,7 @@ def test_search_warns_to_ingest_before_rebuilding_for_unpaired_inputs(tmp_path, 
 
     assert search.search_records()[0] == "SQLite 검색 DB"
     assert capsys.readouterr().err.splitlines() == [
-        "경고: 게시 색인과 검색 DB의 일치를 확인할 수 없어 제품명 별칭과 HIRA 이력을 검색에 포함하지 않습니다. "
+        "경고: 게시 색인과 검색 DB의 일치를 확인할 수 없어 제품명 별칭과 추가 기준 이력을 검색에 포함하지 않습니다. "
         "`python ingest.py` 실행 후 `python build_site.py`를 실행하세요."
     ]
 

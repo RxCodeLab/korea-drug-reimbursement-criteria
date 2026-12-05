@@ -479,3 +479,21 @@ def test_attachment_refuses_secret_in_older_pdf_revision(monkeypatch):
     assert IndirectObject(reference.idnum, 0, reader).get_object().get_data() == b"updated public data"
     with pytest.raises(ValueError, match="인증정보"):
         validate_attachment_urls(payload)
+
+
+
+@pytest.mark.parametrize("tail", [b"", b"9 0 obj\n<<>>\nendobj\n"])
+def test_pdf_audit_skips_only_the_linearized_first_page_xref(monkeypatch, tail):
+    from drug_criteria.infra import attachment_urls
+
+    payload = (
+        b"%PDF-1.4\r%\xe2\xe3\xcf\xd3\r\n9 0 obj\r<</Linearized 1/L SIZE/E 90>>\rendobj\r"
+        b"xref\n9 1\n0000000016 00000 n\ntrailer\n<</Size 10>>\n"
+        + tail + b"startxref\n0\n%%EOF\nstartxref\n116\n%%EOF\n"
+    )
+    payload = payload.replace(b"SIZE", f"{len(payload):04d}".encode())
+    monkeypatch.setattr(attachment_urls, "pdf_revision_chunks", lambda data: iter([data]))
+
+    revisions = list(attachment_urls.pdf_chunks(payload))
+    assert revisions[0] == payload
+    assert len(revisions) == (2 if tail else 1)

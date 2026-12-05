@@ -21,10 +21,10 @@ from pypdf import PdfReader
 
 from drug_criteria.parsing.table_grid import _comparison_columns, _render_table_grid, _table_is_criterion, criterion_body_column, structure_table
 from drug_criteria.contracts.table_records import _dehyphenate_cell_text, table_grid
-from drug_criteria.parsing.table_placement import _table_lines
+from drug_criteria.parsing.table_placement import _nested_cell_lines, _table_lines, entry_views
 from drug_criteria.contracts.text_normalization import normalize_punctuation
 
-PARSER_VERSION = "documents-38-confirmed-shared-qa-rhwp-0.8.4"
+PARSER_VERSION = "documents-40-page-body-and-shape-paragraphs-rhwp-0.8.4"
 RHWP_VERSION = "0.8.4"
 _MAX_RHWP_OUTPUT = 128 * 1024 * 1024
 _MAX_STDERR = 8 * 1024
@@ -74,9 +74,9 @@ def _bounded_stderr(stderr: bytes | str | None) -> str:
     return message[-_MAX_STDERR:].strip()
 
 
-def _rhwp_json(path: Path, command: str) -> dict[str, object]:
+def _rhwp_json(path: Path, command: str, *options: str) -> dict[str, object]:
     executable = _rhwp_executable()
-    arguments = [executable, command, str(path), "--json"]
+    arguments = [executable, command, str(path), *options, "--json"]
     if command == "export-text":
         arguments.extend(["--max-chars", "32000000"])
     try:
@@ -108,7 +108,7 @@ def _rhwp_json(path: Path, command: str) -> dict[str, object]:
     return payload
 
 
-def _extract_text_payload(path: Path) -> str:
+def _extract_text_payload(path: Path, render_pages: list[dict] = ()) -> tuple[str, set[int]]:
     payload = _rhwp_json(path, "export-text")
     if payload.get("truncated") is not False:
         raise ExtractionError("rhwp 텍스트 출력이 잘렸습니다")
@@ -131,10 +131,19 @@ def _extract_text_payload(path: Path) -> str:
             raise ExtractionError("rhwp JSON 페이지 텍스트가 잘못되었습니다")
         previous_page = page
         texts.append(text)
-    output = "\n".join(texts).strip()
+    margins = set()
+    offset = 0
+    if len(render_pages) == len(texts):
+        for text, page in zip(texts, render_pages):
+            margins.update(offset + index for index in _page_margin_lines(text, page))
+            offset += text.count("\n") + 1
+    raw_text = "\n".join(texts)
+    output = raw_text.strip()
     if not output:
         raise ExtractionError("rhwp가 빈 텍스트를 반환했습니다")
-    return output
+    leading = raw_text[:len(raw_text) - len(raw_text.lstrip())].count("\n")
+    last = output.count("\n")
+    return output, {index - leading for index in margins if 0 <= index - leading <= last}
 
 
 @dataclass
@@ -160,6 +169,8 @@ class ExtractedText(str):
         output.cell_tables = []
         output.line_cells = None
         output.page_line_cells = None
+        output.margin_lines = set()
+        output.page_margin_lines = set()
         return output
 
 
@@ -289,6 +300,24 @@ def _render_line(node):
                                           if child["type"] == "TextRun")))
 
 
+def _page_margin_lines(text, page):
+    def walk(node, in_margin=False):
+        in_margin = in_margin or node["type"] in {"Header", "Footer"}
+        if node["type"] == "TextLine" and (line := _render_line(node)):
+            yield line.replace("\uf0fc", "✔"), in_margin
+        for child in node.get("children", ()):
+            yield from walk(child, in_margin)
+
+    children = page.get("children", ())
+    if not any(child["type"] in {"Header", "Footer"} for child in children):
+        return set()
+    rendered = list(walk(page))
+    target = [(index, line.replace("\uf0fc", "✔"))
+              for index, line in enumerate(_compact_lines(text)) if line]
+    pairs = _paired_lines([line for line, _ in rendered], [line for _, line in target])
+    return {target[index][0] for index, source in pairs.items() if rendered[source][1]}
+
+
 def _render_table_cells(table, path, cells, originals):
     grid = {}
     nested = defaultdict(list)
@@ -393,6 +422,18 @@ def _inline_text(element):
     )
 
 
+def _is_shape_control(element):
+    return element.tag.rsplit("}", 1)[-1] not in {"t", "tbl"} and element.find(".//{*}drawText") is not None
+
+
+def _shape_paragraphs(element):
+    return element.findall(".//{*}drawText/{*}subList/{*}p")
+
+
+def _paragraph_text(paragraph):
+    return "".join(_inline_text(child) for child in paragraph.findall("./{*}run/{*}t"))
+
+
 def _source_cell_text(path, tables, cells, numbered_paragraphs):
     by_position = _tables_at_positions(tables)
     blocks = count(-2, -1)
@@ -404,7 +445,7 @@ def _source_cell_text(path, tables, cells, numbered_paragraphs):
     } if header is not None else set()
 
     def shape_text(element, origin):
-        for paragraph in element.findall(".//{*}drawText/{*}subList/{*}p"):
+        for paragraph in _shape_paragraphs(element):
             for child in paragraph.findall("./{*}run/{*}t"):
                 text = _inline_text(child)
                 yield text.replace("\uf0fc", "✔") if origin is not None and origin < -1 else text, origin
@@ -447,7 +488,7 @@ def _source_cell_text(path, tables, cells, numbered_paragraphs):
                     ordinal += 1
                     if table is not None:
                         yield from read_table(child, table, [table["index"]])
-                elif child.find(".//{*}drawText") is not None:
+                elif _is_shape_control(child):
                     yield from shape_text(child, next(blocks))
 
 
@@ -488,9 +529,23 @@ def _document_events(path: Path, read=_paragraph_events, *, content: bytes | Non
         return read(converted)
 
 
-def source_paragraph_text(path: Path, content: bytes) -> str:
+def source_paragraph_text(path: Path, content: bytes, *, include_manual_breaks: bool = False):
+    def read(source):
+        body = []
+        cells = []
+        shapes = {}
+        blocks = count(-2, -1)
+        for _, root in _section_roots(source):
+            body.extend(_paragraph_text(paragraph) for paragraph in root.findall("./{*}p"))
+            for control in root.findall("./{*}p/{*}run/*"):
+                if _is_shape_control(control):
+                    shapes[next(blocks)] = "\n".join(_paragraph_text(p) for p in _shape_paragraphs(control))
+            if include_manual_breaks:
+                cells.extend(_paragraph_text(paragraph) for paragraph in root.findall(".//{*}tc/{*}subList/{*}p"))
+        return "\n".join(body), cells, shapes
+
     try:
-        return "\n".join(text for position, text in _document_events(path, content=content) if position is None)
+        return _document_events(path, read, content=content)
     except (BadZipFile, ET.ParseError, OSError) as exc:
         raise ExtractionError(f"본문 문단 추출 실패: {path.name}") from exc
 
@@ -622,17 +677,22 @@ def extract_rhwp(path: Path, *, annex: bool = True) -> str:
     if not isinstance(tables, list) or payload.get("tableCount") != len(tables):
         raise ExtractionError("rhwp JSON 표 목록이 잘못되었습니다")
     if not annex:
-        result = ExtractedText(_extract_text_payload(path), [])
-        return _position_rhwp_text(path, tables, result)
+        body, _ = _extract_text_payload(path)
+        return _position_rhwp_text(path, tables, ExtractedText(body, []), _render_tree_pages(path) if tables else ())
     if not tables:
-        page_text = _extract_text_payload(path)
+        pages = _render_tree_pages(path)
+        page_text, margins = _extract_text_payload(path, pages)
+        paragraphs = ""
+        keep_wrap_spacing = True
         if re.search(r"\(품명\s*:", normalize_punctuation(page_text)):
             try:
                 paragraphs = "\n".join(text for position, text in _document_events(path) if position is None)
-                return _position_rhwp_text(path, tables, ExtractedText(page_text, [], source_paragraphs=paragraphs))
+                keep_wrap_spacing = False
             except (ExtractionError, BadZipFile, ET.ParseError, OSError):
                 pass
-        return _position_rhwp_text(path, tables, ExtractedText(page_text, [], keep_wrap_spacing=True))
+        result = ExtractedText(page_text, [], source_paragraphs=paragraphs, keep_wrap_spacing=keep_wrap_spacing)
+        result.margin_lines = margins
+        return _position_rhwp_text(path, tables, result, pages)
     try:
         events = _document_events(path)
     except (BadZipFile, ET.ParseError, OSError) as exc:
@@ -642,12 +702,13 @@ def extract_rhwp(path: Path, *, annex: bool = True) -> str:
     result = _reconstruct_tables(tables, events, preserve_prose=use_pages, cells=cells)
     result.cell_tables = catalog
     if use_pages:
-        result.page_text = _extract_text_payload(path)
-        _position_rhwp_text(path, tables, result)
+        pages = _render_tree_pages(path)
+        result.page_text, result.page_margin_lines = _extract_text_payload(path, pages)
+        _position_rhwp_text(path, tables, result, pages)
     return result
 
 
-def _position_rhwp_text(path, tables, result):
+def _position_rhwp_text(path, tables, result, pages):
     if not tables:
         result.line_cells = [None] * (result.count("\n") + 1)
         return result
@@ -660,7 +721,7 @@ def _position_rhwp_text(path, tables, result):
     result.cell_tables = catalog
     target = result.page_text or result
     positions = align_line_cells(source, target)
-    positions = _rendered_line_cells(_render_tree_pages(path), tables, cells, source, target, positions,
+    positions = _rendered_line_cells(pages, tables, cells, source, target, positions,
                                      numbered_paragraphs)
     if result.page_text:
         result.page_line_cells = positions
@@ -686,3 +747,70 @@ def extract_document(path: Path, document_format: str, *, annex: bool = True) ->
     else:
         raise ExtractionError(f"지원하지 않는 문서 형식입니다: {document_format}")
     return text if isinstance(text, ExtractedText) else normalize_punctuation(text)
+
+
+def _qa_text(text):
+    lines = [line.rstrip() for line in normalize_punctuation(text).translate(_CIRCLED_NUMBERS).splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def _qa_header(table):
+    if table["cols"] not in (3, 4) or table["rows"] < 2:
+        return False
+    labels = ["".join(cell["text"].split()) for cell in sorted(table["cells"], key=lambda cell: cell["col"])
+              if cell["row"] == 0]
+    return labels == ["연번", "질의", "답변", "비고"][:table["cols"]]
+
+
+def reviewed_qa_body(path, attachment, *, extract=extract_document):
+    fmt = attachment["format"]
+    if fmt not in {"hwpx", "hwp"}:
+        return {"body": _qa_text(extract(path, fmt, annex=False))}
+    tables = _rhwp_json(path, "export-tables")["tables"]
+    if not any(_qa_header(table) for table in tables):
+        return {"body": _qa_text(extract(path, fmt, annex=False))}
+
+    try:
+        events = _document_events(path)
+    except (BadZipFile, ET.ParseError, OSError) as exc:
+        raise ExtractionError(f"질의응답의 문단을 읽지 못했습니다: {path.name}") from exc
+
+    pending = _tables_at_positions(tables)
+    blocks = []
+    placed = []
+    heading = ""
+    offset = 0
+    for position, text in events:
+        if position is not None:
+            table = pending.pop(position, None)
+            if table is None:
+                raise ExtractionError("질의응답의 표 위치가 원문과 일치하지 않습니다")
+            cells = []
+            for cell in sorted(table["cells"], key=lambda cell: (cell["row"], cell["col"])):
+                paragraphs = _nested_cell_lines(cell["text"], cell.get("nested", []))
+                cells.append({**cell, "text": _qa_text("\n".join(paragraphs)), "nested": []})
+            table = {**table, "cells": cells}
+            table_text = "\n".join(cell["text"] for cell in cells if cell["text"])
+            caption = _qa_text(text)
+            if caption:
+                blocks.append(caption)
+                offset += len(caption) + 2
+            if _qa_header(table):
+                table = structure_table(table, shared_header_rows=1)
+                if table.get("grid_errors") or table.get("fallback"):
+                    raise ExtractionError("질의응답의 표 구조를 읽지 못했습니다")
+                placed.append((offset, offset + len(table_text), table, heading))
+            text = table_text
+        else:
+            text = _qa_text(text)
+            if re.match(r"^[①-⑳]\s", text):
+                heading = text
+        if text:
+            blocks.append(text)
+            offset += len(text) + 2
+    if pending:
+        raise ExtractionError("질의응답의 표 위치를 확인하지 못했습니다")
+    source = "\n\n".join(blocks)
+    grids = [table for _, _, table, _ in placed]
+    body, grids = entry_views(source, attachment["original_name"], grids, None, resolved=(grids, placed))
+    return {"body": body, "source_body": source, "tables": grids}

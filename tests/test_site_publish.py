@@ -81,6 +81,21 @@ def test_build_rejects_invalid_redirects(redirect_build, old_slug, new_slug, err
         publication_cli.publish(public.parent, public)
 
 
+@pytest.mark.parametrize(("args", "message"), [
+    ([], "명시적인 --output"),
+    (["--output", "public"], "표준 public"),
+    (["--output", "alias/preview"], "표준 public"),
+])
+def test_body_mode_rejects_public_output(monkeypatch, tmp_path, args, message):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(publication_cli, "BASE", tmp_path)
+    (tmp_path / "alias").symlink_to(tmp_path / "public", target_is_directory=True)
+    monkeypatch.setattr(sys, "argv", ["build_site", "--hira-book-mode", "body", *args])
+    with pytest.raises(SystemExit, match=message):
+        publication_cli.main()
+    assert not (tmp_path / "public").exists()
+
+
 def test_failed_build_keeps_live_output_and_success_replaces_it(redirect_build, monkeypatch):
     public, _ = redirect_build
     public.mkdir()
@@ -130,6 +145,21 @@ def test_build_removes_fingerprint_when_normalized_has_notice_missing_from_db(
     index = json.loads((public / "search-index.json").read_text(encoding="utf-8"))
     assert {row["sequence"] for row in index} == {"9000000000001", "9000000000002"}
     assert search.query(["2026-06-02"]) == []
+
+
+
+def test_build_rejects_a_paired_ingest_from_an_old_parser(tmp_path, monkeypatch):
+    document = search_db_document()
+    document["parser_version"] = "documents-38-confirmed-shared-qa-rhwp-0.8.4"
+    database = tmp_path / "criteria.db"
+    ingest_search_documents(monkeypatch, database, [document])
+    public = tmp_path / "public"
+
+    with pytest.raises(publication_cli.PublicationInputError, match="python ingest.py"):
+        publish_search_indexes(monkeypatch, tmp_path, [document])
+
+    assert not public.exists()
+    assert not database.with_name("site-build.json").exists()
 
 
 def test_failed_ingest_invalidates_pair_before_writing_a_changed_class_header(tmp_path, monkeypatch):

@@ -22,13 +22,21 @@ function documentMatch(record,terms){
     .map(([label,value])=>value?`${label} ${value}`:label);
   return labels.length?el('p',`${labels.join(' · ')} 일치`,'document-match'):null;
 }
+function documentSourceLink(record){
+  const name=record.publisher==='mohw.go.kr'?'복지부 게시물':record.publisher==='hira.or.kr'?'심평원 게시물':'공식 게시물';
+  const link=el('a',name);
+  link.href=record.source_page;
+  return link;
+}
 const attachmentName=title=>title.match(/개정\s*주요내용|일부\s*개정\s*고시/)?.[0]||title;
 function appendDocuments(groups,container,terms){
   for(const items of groups){
     const section=el('section',undefined,'notice'),head=el('h3',undefined,'revision');
     head.append(versionHeader(items[0],''));
     const source=el('p',undefined,'meta revision-source');
-    source.append(noticeLink(items[0].sequence));
+    const first=items[0];
+    source.append(first.sequence.startsWith('mohw-')&&first.source_page
+      ?documentSourceLink(first):noticeLink(first.sequence));
     section.append(head,source);
     for(const record of items){
       const summary=el('summary'),title=el('h4');
@@ -44,6 +52,19 @@ function appendDocuments(groups,container,terms){
       const match=documentMatch(record,terms);
       if(match)summary.append(match);
       section.append(lazyDetails(summary,details=>{
+        if(record.source_page&&record.attribution){
+          const credit=el('p',record.attribution+' · ','meta');
+          credit.append(documentSourceLink(record));
+          if(record.source_ordinal)credit.append(` · 첨부 ${record.source_ordinal}번`);
+          details.append(credit);
+        }
+        if(record.has_source_figure&&record.source_url){
+          const link=el('a','그림은 원문에서 확인');
+          link.href=record.source_url;
+          const note=el('p',undefined,'meta');
+          note.append(link);
+          details.append(note);
+        }
         details.append(noticeBody(record,false).body);
         if(record.annex_path){
           const link=el('a','고시 원문 표 보기');link.href=record.annex_path;details.append(link);

@@ -10,7 +10,7 @@ from drug_criteria.l1.benefit_portal import parse_portal
 from drug_criteria.storage.l1 import write_jsonl
 from drug_criteria.sources.law.benefit import clean_attachment_url
 from drug_criteria.infra.common import validate_credential_fields
-from drug_criteria.parsing.benefit import instructions_from, parse_comparison
+from drug_criteria.parsing.benefit import instruction_targets, instructions_from, parse_comparison
 
 
 def test_benefit_cli_collects_lineage_and_saves_one_version(tmp_path, monkeypatch):
@@ -105,6 +105,27 @@ def test_merged_title_and_grouped_additions():
     assert entries[0]["path"] == ["Ⅰ. 행위", "제2장 검사료"]
     assert entries[0]["new_text"] == "첫째 규정\n둘째 규정"
     assert entries[0]["locator"]["new"]["cells"] == [(3, 3), (3, 4), (3, 5), (4, 5)]
+
+
+def test_comparison_continuation_keeps_body_cells_and_next_title():
+    table = grid([
+        HEADER, LABELS, SECTION,
+        [(0, "누658 핵산증폭", 1, 1), (1, "검사 A의 급여기준", 1, 1), (2, "기존 본문", 1, 1),
+         (3, "누658 핵산증폭", 1, 1), (4, "검사 A의 급여기준", 1, 1), (5, "개정 본문", 1, 1)],
+        [(2, "기존 다음 문단", 1, 1), (5, "개정 다음 문단", 1, 1)],
+        [(0, "다른 검사", 1, 1), (1, "검사 B의 급여기준", 1, 1), (2, "별도 기존 본문", 1, 1),
+         (3, "다른 검사", 1, 1), (4, "검사 B의 급여기준", 1, 1), (5, "별도 개정 본문", 1, 1)],
+    ])
+    entries, failures, rows, parsed = parse_comparison(table)
+    assert not failures and rows == parsed == 3
+    first, second = entries
+    assert first["new_text"] == "개정 본문\n개정 다음 문단"
+    assert first["locator"]["new"]["rows"] == [3, 4]
+    assert first["locator"]["new"]["cells"][-1] == (4, 5)
+    assert second["new_text"] == "별도 개정 본문"
+    instruction = {"text": "제2장 검사료 중 누-658 핵산증폭란을 다음과 같이 변경한다."}
+    assert instruction_targets(instruction, entries) == [0]
+    assert not instruction_targets(instruction, [first, first, second])
 
 
 def test_rename_observed_prior_and_same_day_delete():

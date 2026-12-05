@@ -12,7 +12,7 @@ from drug_criteria.l1.drug_evidence import (
     predecessor_links,
     successor_chain,
 )
-from drug_criteria.parsing.hira_drug import HANDBOOK_CITATION, LIST_NOTICE, date_ok, parse_popup, popup_dates
+from drug_criteria.parsing.hira_drug import HANDBOOK_CITATION, LIST_NOTICE, date_ok, parse_popup, popup_dates, popup_notice
 from drug_criteria.sources.hira.cache import (
     PORTAL,
     cached_handbooks,
@@ -23,6 +23,27 @@ from drug_criteria.sources.hira.cache import (
     popup_path,
 )
 from drug_criteria.verify.hira_snapshot import HANDBOOK_URLS
+
+
+def validate_publication_notices(rows, data):
+    if not rows:
+        return
+    raw = data / PORTAL / "raw"
+    ledger_notices = None
+    if (data / "items/mohw_drug.jsonl").exists():
+        ledger_notices = {popup_id: ledger["source"]["notice_no"] for popup_id, ledger in candidate_ledger(data)}
+    for row in rows:
+        popup_id = row["popup_id"]
+        notice = row["notice_no"]
+        if ledger_notices is not None and ledger_notices.get(popup_id) != notice:
+            raise ValueError(f"HIRA 팝업 고시번호가 약제 원장과 다릅니다 [{popup_id}]")
+        path = popup_path(raw, popup_id)
+        if path.exists():
+            payload = path.read_bytes()
+            if popup_notice(payload) != notice:
+                raise ValueError(f"HIRA 팝업 분류·관련근거가 약제 고시와 일치하지 않습니다 [{popup_id}]")
+            if hashlib.sha256(payload).hexdigest() != row["popup_sha256"]:
+                raise ValueError(f"HIRA 팝업 SHA-256이 일치하지 않습니다 [{popup_id}]")
 
 
 def validate_audit_sources(rows, manifest, data, notices, index):

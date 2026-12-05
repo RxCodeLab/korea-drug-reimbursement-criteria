@@ -110,9 +110,12 @@ def split_blocks(text: str) -> list[dict[str, str]]:
 def split_annex(
     text: str, *, include_matching_title: bool = False, keep_wrap_spacing: bool = True,
     source_ownership: dict | None = None, source_ranges: dict | None = None,
+    margin_lines: set[int] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Criteria blocks, and the other annex sections that follow a '[별지 N]' marker (title, body)."""
     lines = normalize_punctuation(text).split("\n")
+    if margin_lines is None:
+        margin_lines = getattr(text, "margin_lines", ())
     keep_wrap_spacing = keep_wrap_spacing and getattr(text, "keep_wrap_spacing", True)
     row_spans = getattr(text, "criterion_rows", ())
     title_positions = {start for start, _, _ in row_spans}
@@ -288,7 +291,8 @@ def split_annex(
                     current["title_end"] = i
                     continue
             current["body_lines"].append(lines[i])
-        elif section is not None:
+        # Keep page markers available to criterion title recovery while omitting them from annex prose.
+        elif section is not None and i not in margin_lines:
             section.append(lines[i])
         i += 1
     if current:
@@ -346,9 +350,10 @@ def split_annex(
 
 def _existing_annex_text(
     parsed: list[dict], page_text: str, replacements: dict[int, dict] | None = None, page_ranges=None,
+    *, margin_lines: set[int] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     entries, sections = split_annex(page_text, include_matching_title=True, keep_wrap_spacing=False,
-                                   source_ranges=page_ranges)
+                                   source_ranges=page_ranges, margin_lines=margin_lines)
     paired: dict[int, int] = {}
     available = set(range(len(entries)))
     for index, positioned in enumerate(parsed):

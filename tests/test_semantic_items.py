@@ -122,3 +122,53 @@ def test_index_only_projects_active_l1_fields(tmp_path, monkeypatch):
     assert report["items"] == report["chunks"] == 1
     assert sentinel not in index
     assert json.loads(index)["items"][0]["revision_id"] == "active"
+
+
+def test_publication_selects_existing_current_criterion_pages():
+    from drug_criteria.site.semantic.publication import current_criteria
+
+    first = {"identity": "a", "title": "시행 기준", "effective_date": "20261205",
+             "action": "변경", "body": "요약", "source_body": "전체 기준", "sequence": "123"}
+    groups = [
+        [dict(first, effective_date="20261206"), first],
+        [dict(first, identity="b", action="삭제"), dict(first, identity="b", effective_date="20261204")],
+        [dict(first, identity="c", effective_date="20261206")],
+        [dict(first, identity="d", hira_url="https://www.hira.or.kr/notice")],
+    ]
+    catalog = [{"identity": identity, "class_header": "분류", "path": f"criteria/{identity}.html"}
+               for identity in "abcd"]
+
+    rows = list(current_criteria(groups, catalog, "20261205"))
+    assert [(row["item_id"], row["page"], row["text"]) for row in rows] == [
+        ("a", "criteria/a.html", "전체 기준"), ("d", "criteria/d.html", "전체 기준"),
+    ]
+    assert rows[0]["url"].endswith("?admRulSeq=123")
+    assert rows[1]["url"] == "https://www.hira.or.kr/notice"
+
+
+def test_publication_reuses_unmodified_chunks_with_a_changed_criterion(tmp_path, monkeypatch):
+    from drug_criteria.site.semantic import publication
+
+    inferred = []
+
+    def vector(tokens):
+        inferred.append(tokens[0])
+        return bytes(tokens) * publication.DIM
+
+    encoder = SimpleNamespace(passage=lambda record: [[token] for token in record["text"]], vector=vector)
+    monkeypatch.setattr(publication, "quantize_vector", lambda vector: vector)
+    cache = tmp_path / "vectors.sqlite"
+    rows = [{"item_id": "a", "text": [1, 2]}, {"item_id": "b", "text": [3]}]
+    publication.write_criterion_index(tmp_path, cache, rows, encoder, "20261205")
+    assert inferred == [1, 2, 3]
+
+    inferred.clear()
+    rows[0]["text"][1] = 4
+    publication.write_criterion_index(tmp_path, cache, rows, encoder, "20261205")
+    assert inferred == [4]
+    assert (tmp_path / "index.bin").read_bytes() == b"".join(bytes([i]) * publication.DIM for i in [1, 4, 3])
+    manifest = json.loads((tmp_path / "index.json").read_text())
+    assert manifest["items"] == [
+        {"item_id": "a", "chunk_start": 0, "chunk_count": 2},
+        {"item_id": "b", "chunk_start": 2, "chunk_count": 1},
+    ]

@@ -86,5 +86,5 @@ def browser_entry_fields(entry: dict, body: str) -> dict:
     views = browser_table_views(body, tables, entry["title"])
     return {
         **({"table_views": views} if views else {}),
-        **({"annex_path": annex_page_path(entry)} if not entry["class_no"] and tables else {}),
+        **({"annex_path": annex_page_path(entry)} if entry.get("action") == "annex" and not entry["class_no"] and tables else {}),
     }

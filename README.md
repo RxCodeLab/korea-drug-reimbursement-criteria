@@ -1,4 +1,4 @@
-# 약제 급여기준 변경 이력 검색
+# 급여기준 변경 이력 검색
 
 건강보험 약제 급여기준을 성분명이나 제품명으로 찾고 시행일마다 무엇이 신설·변경·삭제되었는지 확인하는 검색 서비스입니다. 기준이 되는 고시는 보건복지부 「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」입니다. 약제별 인정기준, 허가사항 초과 사용 시 급여 기준, 약값 전액 본인부담 기준을 개정 이력과 함께 볼 수 있습니다. 식약처 허가 품목의 효능·효과와 그 변경 이력도 함께 조회됩니다.
 
@@ -8,13 +8,14 @@
 
 ## 검색할 수 있는 내용
 
-- 급여기준: 약제별 기준 본문, 신설·변경·삭제 이력, 시행일, 고시번호
+- 급여기준은 약제별 본문과 개정 이력, 보험급여 고시의 신구조문 대비표에서 확인한 기준을 수록합니다.
+- 심평원 항암요법 편람과 심사지침은 기준 제목과 분류, 공식 PDF 해당 쪽 링크를 제공합니다.
 - 관련 고시문과 첨부자료: 고시 개정문, 개정 이유, 변경 대비표, 질의응답
 - 식약처 허가 품목: 효능·효과와 그 변경 이력. 건강보험 급여 여부와 관계없이 허가 품목 전체를 싣습니다.
 
 ## 검색 방법
 
-검색창에 성분명(한글·영문), 제품명, 시행일, 고시번호를 입력합니다.
+검색창에 기준명, 성분명(한글·영문), 제품명, 시행일 또는 고시번호를 입력합니다. 심평원 책자 기준은 제목·분류·날짜로 찾습니다.
 
 ```text
 다파글리플로진
@@ -24,7 +25,7 @@ dapagliflozin
 고시 제2026-117호
 ```
 
-입력한 문구를 그대로 포함한 항목을 찾습니다. 제목이나 성분명이 맞는 급여기준이 먼저 나옵니다. 같은 기준의 개정은 최신 시행일부터 보여 줍니다.
+입력한 문구를 그대로 포함한 항목을 찾습니다. 제목이나 성분명이 맞는 급여기준이 먼저 나옵니다. 같은 기준의 개정은 최신 시행일부터 보여 줍니다. 의미 검색을 실행하면 입력한 표현과 관련 있는 시행 중 약제 기준도 찾아볼 수 있습니다.
 
 ## 약제별 페이지
 
@@ -40,11 +41,13 @@ dapagliflozin
 
 | 자료 | 출처 | 이용 조건 |
 | --- | --- | --- |
-| 급여기준 고시 | 법제처 국가법령정보센터 Open API | 「저작권법」 제7조에 따라 보호 대상이 아닌 고시 |
-| 고시에 개별 기준이 없는 일부 약제 기준 | 건강보험심사평가원 보험인정기준, 「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」 책자 | 공공누리 제4유형(출처표시, 상업적 이용금지, 변경금지) |
-| 허가 품목 | 공공데이터포털 식약처 의약품 제품 허가정보 API, 의약품안전나라 변경 이력 | 각 제공처의 이용 조건 |
+| 보건복지부 급여기준 고시 | 법제처 국가법령정보센터, 보건복지부 고시 게시판 | 「저작권법」 제7조 |
+| 보건복지부 고시 관련 질의응답 | 보건복지부 고시 게시판 | 「저작권법」 제24조의2 제1항에 따라 이용할 수 있는 자료 수록 |
+| 심평원 보험인정기준의 약제 기준 | 건강보험심사평가원 보험인정기준 | 심평원이 밝힌 관련 보건복지부 약제 고시 번호를 함께 표시 |
+| 심평원 항암요법 편람·심사지침 | 건강보험심사평가원 누리집 | 제목과 PDF 해당 쪽 링크만 제공. 원문은 심평원 누리집에서 열람하며 공공누리 제4유형 적용 |
+| 식약처 허가 품목과 변경 이력 | 공공데이터포털 식약처 의약품 제품 허가정보 API, 의약품안전나라 | 각 제공처의 이용 조건 |
 
-건강보험심사평가원 자료는 건강보험심사평가원 누리집([www.hira.or.kr](https://www.hira.or.kr))의 [HIRA 전자자료](https://www.hira.or.kr/ra/ebook/list.do?pgmid=HIRAA030402000000)에서 무료로 내려받을 수 있습니다. 이 서비스는 해당 자료를 원문 그대로 싣고 비상업적으로 운영합니다.
+심평원 책자 원문은 [HIRA 전자자료](https://www.hira.or.kr/ra/ebook/list.do?pgmid=HIRAA030402000000)에서 무료로 내려받을 수 있습니다. 이용 조건은 [저작권법](https://www.law.go.kr/법령/저작권법)과 [공공누리 제4유형](https://www.kogl.or.kr/info/licenseType4.do) 안내를 참고하세요.
 
 ## 갱신
 
@@ -89,4 +92,4 @@ python -m drug_criteria.cli.search 다파글리플로진 --no-open
 
 ## English
 
-This site searches Korea's National Health Insurance drug reimbursement criteria, which the Ministry of Health and Welfare publishes as a notice on detailed criteria for drug coverage. You can search by ingredient or brand name. Each criterion shows its revision history with effective dates and notice numbers, next to the MFDS-approved indications of matching products and how those indications changed. The data is refreshed Monday to Saturday from official open APIs and is also available as SQLite files. A few criteria that have no separate notice come from HIRA's published compilation, used under KOGL Type 4 (attribution, non-commercial, no derivatives).
+Search Korea's National Health Insurance reimbursement criteria by criterion name, ingredient, product name, effective date or notice number. The site carries the Ministry of Health and Welfare's notices, which Article 7 of the Copyright Act leaves unprotected, and Q&A that the ministry published with its notices, which Article 24-2(1) allows to be reused unless one of its exceptions applies. Drug criteria taken from HIRA's reimbursement database show the ministry notice number that HIRA cites for each. HIRA's oncology regimen and claims review handbooks are listed by title, with links to the matching page of the PDF on HIRA's website. The handbooks themselves are under KOGL Type 4. MFDS-approved indications and their revision history are included too, and semantic search finds current drug criteria related to the wording of a query.

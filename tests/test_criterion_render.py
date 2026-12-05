@@ -16,11 +16,11 @@ from drug_criteria.search import local as search
 from drug_criteria.infra.common import atomic_json, file_sha256
 from drug_criteria.storage.normalized import NORMALIZED, load_normalized
 from drug_criteria.ingest.paragraphs import with_source_paragraphs
-from drug_criteria.contracts.criterion_text import criterion_text, criterion_wraps
+from drug_criteria.contracts.criterion_text import criterion_text, criterion_wraps, verified_manual_wraps
 from drug_criteria.ingest import paragraphs
-from drug_criteria.parsing.outline import entry_trees, render_markdown, render_text
+from drug_criteria.parsing.outline import entry_trees, parse, render_markdown, render_text, walk_nodes
 from drug_criteria.ingest.outline_export import _reflow_outline, export
-from drug_criteria.site.data import criteria_groups
+from drug_criteria.site.data import annex_documents, criteria_groups
 from drug_criteria.search.indexes import build_index, write_search_indexes
 from drug_criteria.site.criterion import criteria_page
 from drug_criteria.site.presentation.body import criterion_body_html
@@ -64,6 +64,53 @@ def test_marstacimab_reflows_for_pages_search_and_markdown():
     _reflow_outline(tree, criterion_wraps(entry, attachment))
     assert "중증출혈 병력이 확인된" in render_markdown(tree)
     assert render_text(tree) == original
+
+
+def test_golimumab_box_reflows_search_prose_with_the_original_table_and_llm_text():
+    document, entry, attachment = load_criterion("2100000288752", "Golimumab")
+    original = entry["source_body"]
+    assert "Bath 강직성 척추염의 질병\n활동 지수" in original
+    rendered = criterion_text(entry, attachment)
+    for phrase in ("Bath 강직성 척추염", "방사선학적 기준", "적어도 4 이상인 경우"):
+        assert phrase in rendered["source_body"]
+    for original_table, table in zip(view_ranges(entry["tables"]), view_ranges(rendered["tables"]), strict=True):
+        assert table["cells"] == original_table["cells"]
+        view = table["view"]
+        if "Bath 강직성 척추염" in table["cells"][0]["text"]:
+            box = rendered["source_body"][view["source_start"]:view["source_end"]]
+            assert "Bath 강직성 척추염의 질병 활동 지수" in box
+            assert "적어도 4 이상인 경우\n" in box
+            assert "Bath 강직성 척추염" in rendered["body"][view["start"]:view["end"]]
+    tree = next(tree for item, tree in entry_trees(document) if item is entry)
+    assert "Bath 강직성 척추염" in render_markdown(tree)
+
+
+@pytest.mark.parametrize("row_count", [1, 2])
+def test_table_source_reflow_stops_at_cell_and_paragraph_boundaries(row_count):
+    source = "[표]\n첫 문\n단이다\n새 문단\n다음 셀 문장\n계속된다"
+    source += "\n첫 문\n단이다\n새 문단\n다음 셀 문장\n계속된다" * (row_count - 1)
+    body = "[표] 원본\n형태: 목록표"
+    table = {
+        "index": 0, "shape": "record",
+        "cells": [
+            {"row": 0, "col": 0, "isHeader": False, "text": "첫 문단이다\n새 문단"},
+            {"row": 0, "col": 1, "isHeader": False, "text": "다음 셀 문장 계속된다"},
+        ],
+        "view": {"inline": True, "start": 0, "end": len(body), "source_start": 0, "source_end": len(source)},
+    }
+    entry = {"class_no": "142", "body": body, "source_body": source, "tables": [table]}
+    rendered = criterion_text(entry, {}, wraps={})
+    assert rendered["source_body"] == "[표]" + "\n첫 문단이다\n새 문단\n다음 셀 문장 계속된다" * row_count
+    assert rendered["body"] == body
+    assert rendered["tables"][0]["cells"] == table["cells"]
+    assert rendered["tables"][0]["view"]["source_end"] == len(rendered["source_body"])
+
+
+def test_aflibercept_page_break_keeps_both_lines_in_the_owned_body_cell():
+    _, entry, attachment = load_criterion("2100000238406", "Aflibercept")
+    assert entry["line_cells"][0] == entry["line_cells"][1] == 361
+    assert criterion_wraps(entry, attachment)[1] == " "
+    assert "요양급여를 인정하며" in criterion_text(entry, attachment)["body"]
 
 
 def test_revision_shows_the_historical_title_before_omitting_its_wrapper():
@@ -247,13 +294,13 @@ def test_ingest_uses_verified_attachment_after_path_is_replaced(tmp_path, monkey
     database = tmp_path / "criteria.db"
     read_paragraphs = paragraphs.source_paragraph_text
 
-    def swap_before_extraction(source, *args):
+    def swap_before_extraction(source, *args, **kwargs):
         if source != path:
-            return read_paragraphs(source, *args)
+            return read_paragraphs(source, *args, **kwargs)
         swapped = path.with_suffix(".swap")
         swapped.write_bytes(replacement)
         swapped.replace(path)
-        return read_paragraphs(source, *args)
+        return read_paragraphs(source, *args, **kwargs)
 
     monkeypatch.setattr(paragraphs, "source_paragraph_text", swap_before_extraction)
     monkeypatch.setattr(ingest, "RAW", raw)
@@ -373,3 +420,60 @@ def test_preserves_lists_blank_lines_and_ambiguous_wraps_and_relocates_table():
     assert rendered["source_body"] == source.replace("문\n단", "문단")
     assert rendered["body"][view["start"]:view["end"]] == "[표]\n표 내용"
     assert rendered["source_body"][view["source_start"]:view["source_end"]] == "열\n값"
+
+
+def test_annex_page_reflows_prose_and_preserves_nested_field_labels_and_checkboxes():
+    document, entry, _ = load_criterion("2100000212524", "[별지 3] 다제내성결핵")
+    raw = NORMALIZED.parent / "raw"
+    if not raw.is_dir():
+        pytest.skip("원본 첨부 디렉터리가 필요합니다")
+    prepared = with_source_paragraphs({**document, "entries": [entry]}, raw)
+    annex = annex_documents([prepared])[0]["entries"][0]
+    source = annex.get("source_body", annex["body"])
+    assert "사전심사를 거쳐" in source
+    assert "사전심사를 거쳐" in annex["body"]
+    assert "Phenotype\nDST" in annex["body"]
+    lines = [line.strip() for line in annex["body"].splitlines()]
+    assert any(left.endswith("□ 모름") and right == "환자 사망사유" for left, right in zip(lines, lines[1:]))
+    search_entry, = build_index([prepared])
+    assert search_entry["body"] == source
+
+
+def test_manual_wraps_require_an_explicit_break_inside_one_source_paragraph():
+    candidates = [(1, "Hemoglo", "binuria"), (2, "Linagliptin,", "Ertugliflozin"),
+                  (3, "Beta-2", "Agonist"), (4, "첫문단", "다음문단")]
+    paragraphs = ["Hemoglo\nbinuria", "Linagliptin, \nErtugliflozin", "Beta-2\nAgonist", "첫 문단", "다음 문단"]
+    assert verified_manual_wraps(candidates, paragraphs) == {1: "", 2: " ", 3: " "}
+
+
+def test_outline_reflows_adjacent_joins_in_reverse_order():
+    tree = parse("설명 첫 구절\n둘째 구절\n셋째 구절")
+    _reflow_outline(tree, {2: " ", 1: " "})
+
+    joined = "설명 첫 구절 둘째 구절 셋째 구절"
+    assert joined in render_markdown(tree)
+    assert [node["llm_lines"] for node in walk_nodes(tree)] == [[joined], [], []]
+
+
+def test_shape_wraps_require_matching_source_paragraphs(tmp_path):
+    raw = tmp_path / "raw"
+    directory = raw / "20240401_2024-55"
+    directory.mkdir(parents=True)
+    path = directory / "shape.hwpx"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("Contents/section0.xml", """
+            <sec><p><run><rect><drawText><subList>
+            <p><run><t>작성 안내를 확인하고 필요한 정보를 기입</t></run></p>
+            <p><run><t>사유를 기입<lineBreak/>확인 후 제출</t></run></p>
+            </subList></drawText></rect></run></p></sec>
+        """)
+    attachment = {"ordinal": 3, "format": "hwpx", "stored_name": path.name,
+                  "sha256": file_sha256(path), "size": path.stat().st_size}
+    entry = {"attachment_ordinal": 3, "action": "annex", "block_identity": "annex",
+             "body": "작성 안내를 확인하고\n필요한 정보를 기입\n사유를 기입\n확인 후 제출",
+             "line_cells": [-2, -2, -2, -2]}
+    document = {"version": {"시행일자": "20240401", "발령번호": "2024-55", "행정규칙일련번호": "1"},
+                "attachments": [attachment], "entries": [entry]}
+
+    (prepared,) = with_source_paragraphs(document, raw)["attachments"]
+    assert criterion_wraps(entry, prepared) == {1: " "}

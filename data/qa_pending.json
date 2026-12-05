@@ -1,0 +1,42 @@
+[
+ {
+  "sequence": "2100000273934",
+  "notice_number": "2026-24",
+  "source_page": "https://www.mohw.go.kr/board.es?mid=a10409020000&bid=0026&list_no=1488889&act=view",
+  "source_ordinal": 7,
+  "source_url": "https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no=1488889&seq=7",
+  "original_name": "경과규정(레주록정).pdf",
+  "size": 122921,
+  "sha256": "d8ba81c830ea2f9a3e033eabeafaf767eb7e9d2c8d6b962191baaa143d4ff723",
+  "body_sha256": "ac9114b2d8b67a704193c865e37688adcf391e578d714b38dd686ab8f9afaf0e",
+  "status": "complete",
+  "law_duplicate_ordinals": [],
+  "board_duplicate_ordinals": [],
+  "same_name_ordinals": [
+   3
+  ],
+  "duplicate": null,
+  "reviewed": false
+ },
+ {
+  "sequence": "2100000273934",
+  "notice_number": "2026-24",
+  "source_page": "https://www.mohw.go.kr/board.es?mid=a10409020000&bid=0026&list_no=1488889&act=view",
+  "source_ordinal": 8,
+  "source_url": "https://www.mohw.go.kr/boardDownload.es?bid=0026&list_no=1488889&seq=8",
+  "original_name": "질의응답(오젬픽프리필드펜주).pdf",
+  "size": 75938,
+  "sha256": "28bb8d8c7ee4805437825ffdbbd724a20f2b074f7d3872f5a33ee5457b744792",
+  "body_sha256": "7026b55c7fc81b032bd9ac6aa22f6adb57e4e8c4373d82456526c8591a59410f",
+  "status": "complete",
+  "law_duplicate_ordinals": [],
+  "board_duplicate_ordinals": [
+   4
+  ],
+  "same_name_ordinals": [
+   4
+  ],
+  "duplicate": true,
+  "reviewed": false
+ }
+]

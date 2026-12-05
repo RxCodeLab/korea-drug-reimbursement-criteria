@@ -12,7 +12,7 @@ from drug_criteria.parsing.documents import (
 from drug_criteria.parsing.table_placement import _nested_cell_lines
 
 
-PARSER_VERSION = "benefit-tables-7"
+PARSER_VERSION = "benefit-tables-8"
 
 
 FIELDS = {"항목": "item", "제목": "title", "세부인정사항": "body",
@@ -138,7 +138,7 @@ def material_fields(path, cells, bounds):
     return None
 
 
-def side_rows(table, bounds, whole_rows, sections=()):
+def side_rows(table, bounds, whole_rows, sections=(), *, extend_body=False):
     lo, hi = bounds
     by_row = {}
     for cell in table["cells"]:
@@ -205,11 +205,18 @@ def side_rows(table, bounds, whole_rows, sections=()):
             row_fields = ({"item": lo, "title": lo + 1, "body": lo + 2} if hi - lo == 3
                       else {"title": lo, "body": lo + 1} if hi - lo == 2 else None)
         title = next((c for c in covered if row_fields and c["col"] == row_fields["title"]), None)
-        if not title or not title["text"].strip() or MARK.fullmatch(compact(title["text"])):
+        continuation = (
+            extend_body and row_fields and fields and active and active["end"] >= row
+            and all(c["col"] >= row_fields["body"] and c["col"] + c["colSpan"] <= hi for c in values)
+            and (title is None or not title["text"].strip())
+        )
+        if continuation:
+            active["end"] = max(active["end"], row + 1)
+        elif not title or not title["text"].strip() or MARK.fullmatch(compact(title["text"])):
             unresolved.append((row, values, "제목 열 또는 셀을 판별할 수 없음"))
             active = None
             continue
-        if title["row"] == row:
+        elif title["row"] == row:
             item = next((c for c in covered if c["col"] == row_fields.get("item")), None)
             active = {"row": row, "end": row + title["rowSpan"], "title": title["text"].strip(),
                       "item": item["text"].strip() if item else "", "path": [text for _, text in path],
@@ -229,6 +236,19 @@ def side_rows(table, bounds, whole_rows, sections=()):
 
 
 def parse_comparison(table):
+    baseline = comparison_with_layout(table, extend_body=False)
+    if baseline is None or not any(issue["reason"] == "제목 열 또는 셀을 판별할 수 없음" for issue in baseline[1]):
+        return baseline
+    extended = comparison_with_layout(table, extend_body=True)
+
+    def identities(entries):
+        return {(entry["action"], entry["제목"], entry["항목"], tuple(entry["path"]),
+                 entry["locator"]["old"]["rows"][0], entry["locator"]["new"]["rows"][0]) for entry in entries}
+
+    return extended if identities(baseline[0]) <= identities(extended[0]) else baseline
+
+
+def comparison_with_layout(table, *, extend_body):
     by_row = {}
     for cell in table["cells"]:
         by_row.setdefault(cell["row"], []).append(cell)
@@ -251,9 +271,9 @@ def parse_comparison(table):
                 and compact(headings[0]["text"]) == compact(headings[1]["text"])):
             dividers.append((row, headings[1]["col"]))
     old, failures_left, rows_left = side_rows(
-        table, left, shared, [(row, (left[0], col)) for row, col in dividers])
+        table, left, shared, [(row, (left[0], col)) for row, col in dividers], extend_body=extend_body)
     new, failures_right, rows_right = side_rows(
-        table, right, shared, [(row, (col, right[1])) for row, col in dividers])
+        table, right, shared, [(row, (col, right[1])) for row, col in dividers], extend_body=extend_body)
     issues = [{"reason": reason, "locator": locator(table, cells, row, row),
                "side": side}
               for side, failures in (("현행", failures_left), ("개정", failures_right))
@@ -333,11 +353,30 @@ def instructions_from(text):
             for n, (begin, match) in enumerate(_instruction_spans(text), 1)]
 
 
+def instruction_title(value):
+    return re.sub(r"[^\w]|_", "", compact(value)).casefold()
+
+
 def instruction_targets(instruction, entries):
     text = compact(instruction["text"])
-    return [index for index, entry in enumerate(entries)
-            if any(identity and compact(identity["제목"]) and compact(identity["제목"]) in text
-                   for identity in (entry, entry["old_identity"]))]
+    normalized = instruction_title(text)
+    matches = [index for index, entry in enumerate(entries)
+               if any(title in text or (len(key) >= 8 and key in normalized)
+                      for identity in (entry, entry["old_identity"]) if identity
+                      if (title := compact(identity["제목"]))
+                      and (key := instruction_title(title)))]
+    if matches:
+        return matches
+    action = next((value for value in ("신설", "삭제", "변경") if text.endswith(value + "한다.")), None)
+    subject = instruction_title(text.rsplit("다음에", 1)[-1] if action == "신설" else text)
+    matches = [
+        index for index, entry in enumerate(entries)
+        if (action is None and entry["action"] == "변경" or entry["action"] == action)
+        and any(re.match(r"[가-힣]{1,2}\d", item) and len(item) >= 7 and item in subject
+                for identity in (entry, entry["old_identity"]) if identity
+                if (item := instruction_title(identity["항목"])))
+    ]
+    return matches if len(matches) == 1 else []
 
 
 def _instruction_spans(text):

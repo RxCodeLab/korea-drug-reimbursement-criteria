@@ -12,7 +12,7 @@ from typing import Any
 
 from drug_criteria.infra.common import (
     DATA, DB_PATH, RAW, atomic_json, file_sha256, has_credential_query,
-    supported_attachment_type, validate_notice_dates,
+    supported_attachment_type, validate_credential_urls, validate_notice_dates,
 )
 from drug_criteria.parsing.criteria_annex import _existing_annex_text, parse_annex_entries, split_annex, split_blocks
 from drug_criteria.contracts.criteria_constants import CRITERIA_SCHEMA_VERSION as _SCHEMA_VERSION
@@ -22,8 +22,9 @@ from drug_criteria.storage.normalized import NORMALIZED
 from drug_criteria.storage.fingerprints import normalized_set_sha256
 from drug_criteria.ingest.paragraphs import with_source_paragraphs
 from drug_criteria.sources.law.renditions import _attachment_path, _canonical, _fingerprint, select_renditions
-from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document
+from drug_criteria.parsing.documents import PARSER_VERSION, ExtractionError, RhwpVersionError, extract_document, reviewed_qa_body
 from drug_criteria.parsing.shared_qa import attachment_records
+from drug_criteria.storage.qa_sources import load_qa_reviews, standalone_qa_metadata, with_qa_attachments
 from drug_criteria.storage.shared_qa import load_records
 from drug_criteria.contracts.text_normalization import normalize_punctuation
 
@@ -115,7 +116,15 @@ def _prepare_version(version_dir: Path, meta: dict[str, Any], qa_records=None) -
                 output_attachments.append(previous)
                 entries.extend(cached_entries[attachment["ordinal"]])
                 continue
-            text = extract_document(path, attachment["format"], annex=attachment["role"] == "annex")
+            qa_body = None
+            if "qa_source" in attachment:
+                qa_body = reviewed_qa_body(path, attachment, extract=extract_document)
+                text = qa_body["body"]
+                validate_credential_urls(qa_body.get("source_body", text))
+                if qa_body.get("tables"):
+                    record["table_count"] = len(qa_body["tables"])
+            else:
+                text = extract_document(path, attachment["format"], annex=attachment["role"] == "annex")
             if not text.strip():
                 raise ExtractionError("문서에서 텍스트를 추출하지 못했습니다")
             record["parser_status"] = "complete"
@@ -126,7 +135,7 @@ def _prepare_version(version_dir: Path, meta: dict[str, Any], qa_records=None) -
             else:
                 identity = f"__{attachment['role']}__{attachment['sha256']}"
                 entries.append({"action": attachment["role"], "class_no": "", "class_header": "",
-                                "title": attachment["original_name"], "body": str(text),
+                                "title": attachment["original_name"], **(qa_body or {"body": str(text)}),
                                 "attachment_ordinal": attachment["ordinal"], "attachment_sha256": attachment["sha256"],
                                 "block_identity": identity})
                 if getattr(text, "line_cells", None) is not None:
@@ -137,7 +146,7 @@ def _prepare_version(version_dir: Path, meta: dict[str, Any], qa_records=None) -
         except (ExtractionError, RuntimeError) as exc:
             record["parser_status"] = "failed"
             record["parser_error"] = str(exc)
-            if attachment["role"] in _REQUIRED_ROLES:
+            if attachment["role"] in _REQUIRED_ROLES or "qa_source" in attachment:
                 raise RuntimeError(f"필수 {attachment['role']} 파일을 파싱하지 못했습니다: {version_dir.name}/{attachment['stored_name']}: {exc}") from exc
         output_attachments.append(record)
     normalized = {"schema_version": _SCHEMA_VERSION, "complete": True, "input_fingerprint": fingerprint,
@@ -183,6 +192,9 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
           size INTEGER NOT NULL CHECK(size >= 0), sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
           parser_version TEXT NOT NULL, parser_status TEXT NOT NULL CHECK(parser_status IN ('complete','failed','not_selected')),
           UNIQUE(ver_id, ordinal));
+        CREATE TABLE qa_sources(
+          attachment_id INTEGER PRIMARY KEY REFERENCES attachments(attachment_id),
+          source_page TEXT NOT NULL, source_ordinal INTEGER NOT NULL, attribution TEXT NOT NULL);
         CREATE TABLE entries(
           id INTEGER PRIMARY KEY, ver_id INTEGER NOT NULL REFERENCES versions(ver_id),
           attachment_id INTEGER NOT NULL REFERENCES attachments(attachment_id), action TEXT NOT NULL,
@@ -214,6 +226,10 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
                 cur = con.execute("INSERT INTO attachments(ver_id,ordinal,source_url,original_name,stored_name,format,role,size,sha256,parser_version,parser_status) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                                   (ver_id, attachment["ordinal"], attachment["source_url"], attachment["original_name"], attachment["stored_name"], attachment["format"], attachment["role"], attachment["size"], attachment["sha256"], attachment["parser_version"], attachment["parser_status"]))
                 attachment_ids[attachment["ordinal"]] = cur.lastrowid
+                if "qa_source" in attachment:
+                    source = attachment["qa_source"]
+                    con.execute("INSERT INTO qa_sources VALUES(?,?,?,?)",
+                                (cur.lastrowid, source["source_page"], source["source_ordinal"], source["attribution"]))
             for entry in document["entries"]:
                 ordinal = entry["attachment_ordinal"]
                 wraps = criterion_wraps(entry, attachments[ordinal])
@@ -232,13 +248,21 @@ def _rebuild_database(documents: list[dict[str, Any]]) -> tuple[int, int]:
 
 def _notice_metadata() -> tuple[list[tuple[Path, dict[str, Any]]], Exception | None]:
     notices = []
+    reviews = load_qa_reviews(DATA)
     for version_dir in sorted(RAW.iterdir()):
         meta_path = version_dir / "meta.json"
         try:
             if version_dir.is_dir() and meta_path.is_file():
-                notices.append((version_dir, _validate_meta(meta_path)))
+                notices.append((version_dir, with_qa_attachments(_validate_meta(meta_path), reviews)))
         except Exception as exc:
             return notices, exc
+    for folder, meta in standalone_qa_metadata(RAW, reviews).values():
+        if any(meta["version"]["행정규칙일련번호"] == original["version"]["행정규칙일련번호"]
+               for _, original in notices):
+            return notices, ValueError("독립 질의응답의 고시 식별자가 중복되었습니다")
+        notices.append((folder, with_qa_attachments(meta, reviews)))
+    if reviews.keys() - {meta["version"]["행정규칙일련번호"] for _, meta in notices}:
+        return notices, ValueError("이용 검토 기록의 연결 고시가 없습니다")
     return notices, None
 
 

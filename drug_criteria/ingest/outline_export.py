@@ -24,7 +24,7 @@ def _reflow_outline(tree, wraps):
         return
     nodes = {node["source_lines"][0] - 1: node for node in walk_nodes(tree)}
     previous = -2
-    for index, separator in wraps.items():
+    for index, separator in sorted(wraps.items()):
         if previous != index - 1:
             first = nodes[index - 1]
         continuation = nodes[index]

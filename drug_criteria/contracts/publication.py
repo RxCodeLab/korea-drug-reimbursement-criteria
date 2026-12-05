@@ -1,14 +1,16 @@
 from dataclasses import dataclass
 from hashlib import sha256
 
+from drug_criteria.contracts.site_series import notice_attribution
+
 
 class SourceParagraphError(RuntimeError):
     pass
 
 
 class PublicationInputError(RuntimeError):
-    def __init__(self):
-        super().__init__("게시 입력을 확인할 수 없습니다. `python ingest.py`를 실행하세요.")
+    def __init__(self, message="게시 입력을 확인할 수 없습니다. `python ingest.py`를 실행하세요."):
+        super().__init__(message)
 
 
 class HiraPublicationError(RuntimeError):
@@ -41,5 +43,6 @@ def hira_document(row: dict) -> dict:
             "class_no": class_no, "class_header": f"[{class_no}]",
             "block_identity": row["item_id"], "attachment_ordinal": 1,
             "attachment_sha256": checksum, "hira_url": url,
+            "attribution": notice_attribution(row["notice_no"], url),
         }],
     }

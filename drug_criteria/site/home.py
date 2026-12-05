@@ -5,6 +5,7 @@ import json
 from html import escape as html_escape
 
 from drug_criteria.contracts.criteria_constants import ACTION_LABELS, FORM_SUFFIX, ROLE_ORDER
+from drug_criteria.contracts.site_series import SERIES_LABELS
 from drug_criteria.search.names import PRODUCT_STRIPPED, iso_date, title_head
 from drug_criteria.site.assets import ASSETS, compact_css, search_script
 from drug_criteria.site.metadata import FOOTER_LABEL_PLACEHOLDER, json_ld, latest_effective_date, social_meta
@@ -13,34 +14,39 @@ from drug_criteria.site.urls import DB_DOWNLOAD_URL, SITE_NAME, SITE_URL
 
 HTML = r'''<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>약제 급여기준 변경 이력 검색 - 건강보험 약제 급여기준·식약처 허가사항 조회</title>
+<title>__MAIN_TITLE__ - 건강보험 급여기준·식약처 허가사항 조회</title>
 __HEAD_META__
 <style>
 __BASE_CSS__
 __SEARCH_CSS__
-</style></head><body>
-<h1>약제 급여기준 변경 이력 검색</h1>
-<div class="bar"><div class="bar-input" role="search" aria-label="약제 급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="성분명·제품명·시행일" aria-label="검색어" aria-describedby="query-help" enterkeyhint="search"><p id="query-help">시행일 형식 <span>YYYY-MM-DD</span></p></div><nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
-<div id="search-guidance">
-<p class="scope">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다.</p>
-<p>입력한 문구가 포함된 결과를 바로 표시합니다.</p>
-</div>
+</style>__SEMANTIC_STYLE__</head><body>
+<h1>__MAIN_TITLE__</h1>
+<div class="bar"><div class="bar-input" role="search" aria-label="급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="__PLACEHOLDER__" aria-label="검색어" aria-describedby="search-scope query-help" enterkeyhint="search"><p id="search-scope">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다. 심평원 책자 기준은 제목·분류·날짜로 찾습니다.</p><p id="query-help">시행일 형식 <span>YYYY-MM-DD</span></p></div><nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
 __INTRO__
 <div id="search-recovery" aria-live="polite"></div>
 <main><div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
-<div id="results"></div><div id="section-recovery"></div></main>
-<aside id="search-resources">__DRUG_CATALOG__<p id="catalog-stats" class="meta"></p></aside>
+<div id="results"></div>__SEMANTIC_SECTION__<div id="section-recovery"></div></main>
+<aside id="search-resources">__DRUG_CATALOG____SERIES_CATALOG__<p id="catalog-stats" class="meta"></p></aside>
 <footer>__FOOTER_LABEL__<a href="https://github.com/RxCodeLab/korea-drug-reimbursement-criteria">데이터 수집·검증 과정 보기</a></footer>
 <script>
 __SEARCH_JS__
 </script></body></html>'''
 
+SEMANTIC_SECTION = '''
+<section id="semantic-results" class="block" aria-labelledby="semantic-heading" hidden>
+  <h2 id="semantic-heading">현재 시행 중인 급여기준 의미 검색</h2>
+  <p id="semantic-help">처음 실행하면 모델과 검색 색인 등 약 159 MB를 내려받습니다.</p>
+  <button id="semantic-start" class="retry" type="button" aria-describedby="semantic-help">모델 내려받고 의미 검색</button>
+  <p id="semantic-status" class="meta" role="status"></p>
+  <ol id="semantic-list"></ol>
+</section>
+'''
 
 def class_sort_key(class_no: str) -> tuple:
     return (0, 0) if not class_no.isdigit() else (1, int(class_no))
 
 
-def static_drug_list(catalog: list[dict]) -> str:
+def static_drug_list(catalog: list[dict], *, label: str = "전체 수록 기준 목록") -> str:
     """Static list of criteria pages grouped by class, so crawlers can reach them without JS."""
     if not catalog:
         return ""
@@ -53,8 +59,33 @@ def static_drug_list(catalog: list[dict]) -> str:
         + "</ul>"
         for class_no in sorted(by_class, key=class_sort_key)
     )
-    return (f'<details class="catalog"><summary><h2>전체 수록 기준 목록 {len(catalog):,}개</h2></summary>'
+    return (f'<details class="catalog"><summary><h2>{label} {len(catalog):,}개</h2></summary>'
             f"{sections}</details>")
+
+
+def series_catalog(catalog: list[dict], notes: dict[str, dict]) -> str:
+    sections = []
+    for series, label in SERIES_LABELS.items():
+        if series not in notes:
+            continue
+        entries = [entry for entry in catalog if entry.get("series") == series]
+        count = notes[series]
+        links = "".join(
+            f'<li><a href="{entry["path"]}">{html_escape(entry["title"])}</a>'
+            + (f' <span class="meta">{html_escape(entry["class_header"])}</span>' if entry["class_header"] else "")
+            + '</li>'
+            for entry in entries
+        )
+        sections.append(
+            f'<details class="catalog" id="{series}"><summary><h2>{label} {len(entries):,}개</h2></summary>'
+            f'<p class="meta">수집 원장 집계 · 미배치 {count["unplaced"]:,}건 · 미분류 {count["unclassified"]:,}건 · '
+            f'시행일 미상 {count["start_unknown"]:,}건 · 종료일 미확인 {count["end_unknown"]:,}건 · '
+            f'일부만 확인 {count["partial"]:,}건 · 검토에만 사용 {count.get("review_only", 0):,}건</p>'
+            + (f'<p class="meta">공개 책자 · 책자 미배치 {count.get("book_unplaced", 0):,}건 · 수록 후 종료일 미확인 {count["published_end_unknown"]:,}건</p>'
+               if series.startswith("hira_") else "")
+            + f'<ul>{links}</ul></details>'
+        )
+    return "".join(sections)
 
 
 def search_chips(examples: list[tuple[str, str]]) -> str:
@@ -107,18 +138,26 @@ def index_head(latest_notice: str) -> str:
 
 
 def render_index_page(catalog: list[dict], footer_label: str, documents: list[dict] | None = None,
-                      latest_notice: str = "", mfds_build: str = "", *, product_suffixes: tuple[str, ...] = PRODUCT_STRIPPED) -> str:
+                      latest_notice: str = "", mfds_build: str = "", *, product_suffixes: tuple[str, ...] = PRODUCT_STRIPPED,
+                      semantic: bool = False, series_notes: dict[str, dict] | None = None) -> str:
+    notes = series_notes or {}
     role_ranks = {role: rank for rank, role in enumerate(ROLE_ORDER)}
     return (
         HTML.replace("__HEAD_META__", index_head(latest_notice))
+        .replace("__MAIN_TITLE__", "급여기준 변경 이력 검색" if notes else SITE_NAME)
+        .replace("__PLACEHOLDER__", "기준명·성분명·제품명·시행일" if notes else "성분명·제품명·시행일")
         .replace("__BASE_CSS__", compact_css("site.css"))
         .replace("__SEARCH_CSS__", (ASSETS / "search.css").read_text(encoding="utf-8").rstrip("\n"))
         .replace("__INTRO__", intro_html(documents or []))
-        .replace("__SEARCH_JS__", search_script())
+        .replace("__SEMANTIC_STYLE__", '<link rel="stylesheet" href="semantic/published.css">' if semantic else "")
+        .replace("__SEMANTIC_SECTION__", SEMANTIC_SECTION if semantic else "")
+        .replace("__SEARCH_JS__", search_script(semantic=semantic))
         .replace("__ACTION_LABELS__", json.dumps(ACTION_LABELS, ensure_ascii=False, separators=(",", ":")))
         .replace("__ROLE_RANKS__", json.dumps(role_ranks, ensure_ascii=False, separators=(",", ":")))
         .replace("__MFDS_BUILD__", json.dumps(mfds_build))
         .replace("__PRODUCT_SUFFIXES__", json.dumps(product_suffixes, ensure_ascii=False, separators=(",", ":")))
         .replace(FOOTER_LABEL_PLACEHOLDER, footer_label)
-        .replace("__DRUG_CATALOG__", static_drug_list(catalog))
+        .replace("__DRUG_CATALOG__", static_drug_list([entry for entry in catalog if not entry.get("series")],
+                                                         label="약제 기준 목록" if notes else "전체 수록 기준 목록"))
+        .replace("__SERIES_CATALOG__", series_catalog(catalog, notes))
     )

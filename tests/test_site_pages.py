@@ -430,10 +430,12 @@ def test_mobile_sticky_search_keeps_date_hint_with_input_and_navigation_below():
     assert re.search(r"@media\(width > 600px\)\{\.bar\{position:sticky;", page)
     assert re.search(r"@media\(max-width:600px\)\{\.bar\{display:contents\}\.bar-input\{position:sticky;", page)
     assert re.search(
-        r'id="q"[^>]*aria-describedby="query-help"[^>]*><p id="query-help">[^<]*'
+        r'id="q"[^>]*aria-describedby="search-scope query-help"[^>]*><p id="search-scope">[^<]*</p><p id="query-help">[^<]*'
         r'<span>YYYY-MM-DD</span></p></div><nav[^>]*aria-label="검색 결과 바로가기"><p id="result-counts"',
         page,
     )
+    assert re.search(r'<p id="search-scope">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다\. 심평원 책자 기준은 제목·분류·날짜로 찾습니다\.</p>', page)
+    assert "바로 표시합니다" not in page and "search-guidance" not in page
 
 
 def test_product_prose_wraps_by_word_without_the_latest_revision_box():

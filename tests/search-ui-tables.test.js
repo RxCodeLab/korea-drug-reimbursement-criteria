@@ -155,3 +155,21 @@ test('a short first line of a long full-width first cell names the table', () =>
     ],0))`);
   assert.match(output,/^표: 이해관계확인서$/m);
 });
+
+test('compact reviewed questions group answers and notes while retaining the source table', () => {
+  const {run}=page();
+  const section=run(`{
+    matchMedia=()=>({matches:true});
+    renderTable('질의응답',1,[
+      [['연번',1,1,9],['질의',1,1,1],['답변',1,1,1],['비고',1,1,1]],
+      [['1',1,1,8],['질문',1,1,0],['답변 원문',1,1,0],['보완',1,1,0]],
+    ],{attribution:'보건복지부'});
+  }`);
+  const [tools,reading,original]=section.children;
+  assert.equal(reading.hidden,false);
+  assert.match(reading.textContent,/1질의질문답변답변 원문비고보완/);
+  assert.equal(original.hidden,true);
+  tools.children[1].children.find(button=>button.textContent==='원문 보기').fire('click');
+  assert.equal(reading.hidden,true);
+  assert.equal(original.hidden,false);
+});

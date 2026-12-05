@@ -109,6 +109,19 @@ class Popup(HTMLParser):
         return normalize_punctuation("".join(self.fields[field])).strip()
 
 
+def popup_notice(payload):
+    parser = Popup()
+    parser.feed(payload.decode("utf-8"))
+    lines = parser.text("writer").splitlines()
+    classification = [line.removeprefix("분류").strip() for line in lines if line.startswith("분류")]
+    basis = [line.removeprefix("관련근거").strip() for line in lines if line.startswith("관련근거")]
+    if classification == ["고시"] and len(basis) == 1:
+        match = re.fullmatch(r"(?:(고시)\s*)?제\s*([0-9]{4}-[0-9]+)\s*(호)?\s*\(\s*약제\s*\)", basis[0])
+        if match and (match[1] or match[3]):
+            return match[2]
+    return None
+
+
 SECTION = re.compile(
     r"(?m)^[^\S\n]*[■□◆][^\S\n]*(?P<heading>"
     r"(?:고시\s*)?(?:신설\s*/\s*개정|신설|개정|변경|삭제)\s*"

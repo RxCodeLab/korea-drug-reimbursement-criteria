@@ -24,7 +24,7 @@ h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
 .recovery-documents{font-size:.875rem;color:var(--muted)}
 .failure-source{display:grid;justify-items:start;gap:.5rem}.failure-source p{margin:0}
 #section-recovery .search-failure{margin-top:2rem}
-#search-guidance p{margin:.35rem 0;font-size:.875rem;line-height:1.5;color:var(--muted)}
+#search-scope{margin:.35rem 0 0;word-break:keep-all;font-size:.875rem;line-height:1.5;color:var(--muted)}
 #query-help{margin:.2rem 0 0;font-size:.8125rem;line-height:1.4;color:var(--muted)}
 #query-help span{white-space:nowrap;font-variant-numeric:tabular-nums}
 .intro{margin:.5rem 0 0}.examples{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:0}

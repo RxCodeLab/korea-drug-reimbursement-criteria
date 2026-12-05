@@ -3,6 +3,7 @@ from pathlib import Path
 
 from drug_criteria.contracts.research_paths import HIRA_RAW
 from drug_criteria.infra.checked_files import write_manifest
+from drug_criteria.parsing.hira_guideline_pdf import GUIDELINE_BOOK, GUIDELINE_URL
 from drug_criteria.parsing.hira_onc_history import COMPILATION, COMPILATION_URL, compilation_history
 from drug_criteria.sources.hira.boards import (
     ONC,
@@ -80,9 +81,13 @@ def main():
     parser = argparse.ArgumentParser(prog="python -m drug_criteria.cli.fetch_hira", description="HIRA 항암 공고 및 심사지침 수집")
     parser.add_argument("--raw-dir", type=Path, default=HIRA_RAW, help="HIRA 원본 캐시 경로")
     parser.add_argument("--offline", action="store_true", help="캐시에서만 읽습니다")
+    parser.add_argument("--publication", action="store_true", help="게시 허용 심사지침 책자도 수집")
     args = parser.parse_args()
     try:
-        collect(Cache(args.raw_dir, offline=args.offline))
+        cache = Cache(args.raw_dir, offline=args.offline)
+        if args.publication:
+            cache.get(GUIDELINE_URL, GUIDELINE_BOOK)
+        collect(cache)
     except (OSError, RuntimeError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
 

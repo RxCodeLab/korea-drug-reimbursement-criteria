@@ -8,6 +8,7 @@ import tempfile
 import time
 import urllib.parse
 import zipfile
+from xml.etree.ElementTree import iterparse, ParseError
 from pathlib import Path
 
 from drug_criteria.infra.common import (
@@ -46,6 +47,15 @@ def format_for_name(name: str) -> str:
     return Path(name).suffix.lower().lstrip(".") or "unknown"
 
 
+def is_hwpml(path: Path) -> bool:
+    try:
+        with path.open("rb") as stream:
+            _, root = next(iterparse(stream, events=("start",)))
+        return root.tag == "HWPML"
+    except (ParseError, StopIteration):
+        return False
+
+
 def validate_payload(path: Path, fmt: str) -> tuple[int, str]:
     size = path.stat().st_size
     if not size:
@@ -59,6 +69,8 @@ def validate_payload(path: Path, fmt: str) -> tuple[int, str]:
             raise ValueError(f"첨부파일이 .{fmt} 형식이 아닙니다")
     if fmt == "hwp" and not header.startswith(CFB_SIGNATURE):
         raise ValueError("첨부파일이 .hwp 형식이 아닙니다")
+    if fmt == "hml" and not is_hwpml(path):
+        raise ValueError("첨부파일이 HWPML 형식이 아닙니다")
     digest = hashlib.sha256()
     with path.open("rb") as source:
         for block in iter(lambda: source.read(1024 * 1024), b""):
@@ -102,7 +114,8 @@ def completed_meta_valid(meta_path: Path, item: dict, *, extra_formats=()) -> bo
         return False
 
 
-def list_versions() -> list[dict]:
+def list_versions(*, rule_id=RULE_ID, query=RULE_NAME.removesuffix("(약제)"),
+                  first_effective=FIRST_EFFECTIVE) -> list[dict]:
     oc = require_oc()
     versions: list[dict] = []
     for nw in (1, 2):
@@ -112,7 +125,7 @@ def list_versions() -> list[dict]:
         while True:
             j = api_json(LIST_URL, {
                 "OC": oc, "target": "admrul", "type": "JSON", "nw": nw,
-                "query": RULE_NAME.removesuffix("(약제)"), "display": 100, "page": page, "sort": "efdes",
+                "query": query, "display": 100, "page": page, "sort": "efdes",
             })
             body = j.get("AdmRulSearch")
             if not isinstance(body, dict) or "totalCnt" not in body:
@@ -137,7 +150,7 @@ def list_versions() -> list[dict]:
                 page_serials.add(serial)
             versions.extend(
                 it for it in page_items
-                if str(it.get("행정규칙ID")) == RULE_ID and it.get("시행일자", "") >= FIRST_EFFECTIVE
+                if str(it.get("행정규칙ID")) == rule_id and it.get("시행일자", "") >= first_effective
             )
             if page * 100 >= total:
                 break
@@ -177,11 +190,27 @@ def attachment_pairs(links: object, names: object) -> list[tuple[int, str, str]]
     return unique
 
 
-def download_attachment(vdir: Path, ordinal: int, url: str, name: str, *, extra_formats=()) -> tuple[dict, Path]:
+def detected_document_format(path: Path, *, allow_hwpml=False) -> str:
+    with path.open("rb") as source:
+        header = source.read(8)
+    if header.startswith(CFB_SIGNATURE):
+        return "hwp"
+    if header.startswith(b"%PDF-"):
+        return "pdf"
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as archive:
+            if "Contents/content.hpf" in archive.namelist():
+                return "hwpx"
+    if allow_hwpml and is_hwpml(path):
+        return "hml"
+    raise ValueError("첨부 문서 형식을 확인할 수 없습니다")
+
+
+def download_attachment(vdir: Path, ordinal: int, url: str, name: str, *, extra_formats=(),
+                        detect_format=False) -> tuple[dict, Path]:
     fmt = format_for_name(name)
-    if fmt not in LAW_ATTACHMENT_FORMAT_RANK and fmt not in extra_formats:
+    if not detect_format and fmt not in LAW_ATTACHMENT_FORMAT_RANK and fmt not in extra_formats:
         raise ValueError("지원하지 않는 첨부파일 형식입니다")
-    stored_name = safe_filename(name, ordinal)
     source_url = credential_free_url(url)
     fd, temporary_name = tempfile.mkstemp(prefix=".download-", suffix=".tmp", dir=vdir)
     try:
@@ -191,13 +220,21 @@ def download_attachment(vdir: Path, ordinal: int, url: str, name: str, *, extra_
             finally:
                 time.sleep(0.3)
         temporary = Path(temporary_name)
+        if detect_format:
+            fmt = detected_document_format(temporary, allow_hwpml="hml" in extra_formats)
+            name = f"{name}.{fmt}"
+        elif fmt == "hwp" and "hml" in extra_formats:
+            with temporary.open("rb") as source:
+                header = source.read(8)
+            if not header.startswith(CFB_SIGNATURE) and is_hwpml(temporary):
+                fmt = "hml"
         size, digest = validate_payload(temporary, fmt)
     except Exception:
         Path(temporary_name).unlink(missing_ok=True)
         raise
     return {
         "ordinal": ordinal, "source_url": source_url,
-        "original_name": name, "stored_name": stored_name, "format": fmt,
+        "original_name": name, "stored_name": safe_filename(name, ordinal), "format": fmt,
         "role": attachment_role(name), "size": size, "sha256": digest, "status": "complete",
     }, temporary
 

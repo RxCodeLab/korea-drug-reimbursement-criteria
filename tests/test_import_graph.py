@@ -15,6 +15,7 @@ PACKAGE = "drug_criteria"
 ROOT_SHIMS = {"build_site", "ingest", "search"}
 CLI_MODULES = {
     f"{PACKAGE}.cli.{name}" for name in (
+        "adjacent",
         "audit_attachment_cache",
         "audit_hira_drug",
         "build_mfds_db",
@@ -27,8 +28,10 @@ CLI_MODULES = {
         "fetch_law",
         "fetch_law_benefit",
         "fetch_mfds",
+        "fetch_qa_sources",
         "hira_drug",
         "ingest",
+        "ontology",
         "outline_export",
         "parse_benefit",
         "parse_hira_guideline",
@@ -43,7 +46,7 @@ IMPLEMENTATION_ENTRIES = {
 }
 PURE_MODULES = {
     "ontology.aliases", "rules.compare", "rules.evaluate",
-    "contracts.hira_records", "parsing.hira_dates",
+    "contracts.hira_records", "contracts.site_series", "parsing.hira_dates",
     "contracts.drug_l1", "contracts.law_fields",
     "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization", "parsing.outline",
     "contracts.table_records", "parsing.annex_titles", "parsing.hira_drug", "parsing.mfds_text",
@@ -69,6 +72,14 @@ UNSAFE_NAMES = {
 }
 
 ALLOWED_IMPORTS = {
+    "cli.adjacent": {"l1.adjacent", "l1.drug_price", "sources.law.adjacent"},
+    "l1.drug_price": {"infra.common", "l1.adjacent", "parsing.documents", "parsing.drug_price", "sources.law.adjacent",
+                      "sources.law.benefit", "storage.l1"},
+    "parsing.drug_price": {"parsing.adjacent", "parsing.documents"},
+    "l1.adjacent": {"infra.common", "parsing.adjacent", "parsing.documents", "sources.law.adjacent",
+                    "sources.law.benefit", "storage.l1"},
+    "parsing.adjacent": {"parsing.documents"},
+    "sources.law.adjacent": {"infra.checked_files", "infra.common", "sources.law.benefit", "sources.law.drug"},
     "cli.audit_attachment_cache": {
         "contracts.research_paths", "infra.attachment_urls", "infra.common", "sources.hira.cache",
     },
@@ -82,12 +93,13 @@ ALLOWED_IMPORTS = {
     "cli.embed_items": {"contracts.paths", "contracts.research_paths", "infra.common", "search.semantic.build"},
     "cli.rules": {
         "contracts.paths", "contracts.research_paths", "ontology.aliases", "rules.compare", "rules.evaluate",
-        "storage.rule_audit", "storage.rule_review",
+        "rules.ontology", "sources.law.adjacent", "storage.rule_audit", "storage.rule_review",
     },
     "cli.build_site": {
-        "contracts.paths", "contracts.publication", "infra.common", "ingest.publication", "site.build",
-        "site.inputs", "site.publish", "storage.criteria_db", "storage.fingerprints", "storage.normalized",
-        "l1.drug_evidence", "verify.hira_snapshot",
+        "contracts.paths", "contracts.publication", "contracts.site_series", "infra.common", "ingest.publication", "site.build",
+        "site.inputs", "site.publish", "storage.criteria_db", "storage.fingerprints", "storage.normalized", "storage.qa_sources",
+        "l1.drug_evidence", "parsing.documents", "verify.hira_audit", "verify.hira_snapshot", "verify.series",
+        "site.semantic.publication",
     },
     "cli.consolidate_benefit": {
         "contracts.paths", "contracts.research_paths", "l1.benefit_audit", "sources.law.benefit",
@@ -96,12 +108,17 @@ ALLOWED_IMPORTS = {
         "infra.common", "l1.drug_evidence", "l1.mohw_drug", "parsing.hira_drug", "storage.l1",
     },
     "cli.fetch_hira": {
-        "contracts.research_paths", "infra.checked_files", "parsing.hira_onc_history", "sources.hira.boards",
+        "contracts.research_paths", "infra.checked_files", "parsing.hira_guideline_pdf", "parsing.hira_onc_history",
+        "sources.hira.boards",
         "sources.hira.cache", "sources.hira.guideline", "sources.hira.onc",
     },
     "cli.fetch_law": {"sources.law.drug"},
     "cli.fetch_law_benefit": {
         "contracts.research_paths", "infra.checked_files", "sources.law.benefit", "storage.l1",
+    },
+    "cli.fetch_qa_sources": {
+        "contracts.paths", "infra.attachment_urls", "infra.checked_files", "infra.common",
+        "sources.hira.qa", "sources.law.drug", "sources.law.mohw", "sources.law.renditions", "storage.qa_sources",
     },
     "cli.fetch_mfds": {"infra.common", "sources.mfds.collector", "storage.mfds_state"},
     "cli.hira_drug": {
@@ -110,6 +127,7 @@ ALLOWED_IMPORTS = {
         "verify.hira_audit", "verify.hira_snapshot",
     },
     "cli.ingest": {"contracts.publication", "ingest.drug", "parsing.documents", "verify.hira_snapshot"},
+    "cli.ontology": {"contracts.paths", "ontology.build", "ontology.hira_snapshot", "ontology.output", "ontology.schema"},
     "cli.outline_export": {"ingest.outline_export"},
     "cli.parse_benefit": {
         "contracts.research_paths", "infra.checked_files", "infra.common", "l1.benefit_inputs",
@@ -118,7 +136,7 @@ ALLOWED_IMPORTS = {
     "cli.parse_hira_guideline": {"contracts.research_paths", "l1.hira_guideline"},
     "cli.parse_hira_onc": {"contracts.research_paths", "l1.hira_onc"},
     "cli.search": {"search.local"},
-    "cli.verify": {"verify.runner"},
+    "cli.verify": {"contracts.paths", "contracts.site_series", "verify.runner", "verify.series"},
     "contracts.criteria_constants": set(),
     "contracts.criterion_text": {
         "contracts.criteria_constants", "contracts.table_records", "contracts.text_normalization",
@@ -130,7 +148,8 @@ ALLOWED_IMPORTS = {
     "contracts.paths": set(),
     "contracts.product_names": set(),
     "contracts.public_paths": set(),
-    "contracts.publication": set(),
+    "contracts.publication": {"contracts.site_series"},
+    "contracts.site_series": set(),
     "contracts.research_paths": {"contracts.paths"},
     "contracts.table_records": set(),
     "contracts.table_text": {"contracts.table_records"},
@@ -143,7 +162,7 @@ ALLOWED_IMPORTS = {
         "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization",
         "infra.common", "ingest.paragraphs", "parsing.criteria_annex",
         "parsing.documents", "parsing.shared_qa", "sources.law.renditions", "storage.fingerprints",
-        "storage.normalized", "storage.shared_qa",
+        "storage.normalized", "storage.qa_sources", "storage.shared_qa",
     },
     "ingest.outline_export": {
         "contracts.table_records", "contracts.table_text", "infra.common", "parsing.outline",
@@ -213,6 +232,7 @@ ALLOWED_IMPORTS = {
     "parsing.hira_dates": set(),
     "parsing.hira_drug": {"contracts.text_normalization"},
     "parsing.hira_guideline": {"contracts.hira_records", "parsing.documents", "parsing.hira_dates"},
+    "parsing.hira_guideline_pdf": set(),
     "parsing.hira_onc": {
         "contracts.hira_records", "contracts.text_normalization", "parsing.documents", "parsing.hira_dates",
     },
@@ -231,16 +251,26 @@ ALLOWED_IMPORTS = {
         "contracts.table_records", "contracts.table_text", "contracts.text_normalization", "parsing.table_grid",
     },
     "ontology.aliases": {"contracts.text_normalization"},
+    "ontology.build": {"ontology.clinical", "ontology.drugs", "ontology.schema", "ontology.vocabulary",
+                       "storage.fingerprints", "storage.hira_snapshot"},
+    "ontology.clinical": {"ontology.schema", "ontology.vocabulary"},
+    "ontology.drugs": {"contracts.product_names", "ontology.clinical", "ontology.schema", "storage.mfds_public"},
+    "ontology.hira_snapshot": set(),
+    "ontology.output": {"ontology.schema"},
+    "ontology.schema": set(),
+    "ontology.vocabulary": {"ontology.schema"},
     "rules.evaluate": set(),
+    "rules.ontology": {"ontology.schema"},
     "rules.compare": {"contracts.text_normalization", "ontology.aliases", "rules.evaluate", "storage.rule_defaults"},
     "search.semantic.build": {"storage.semantic"},
     "site.semantic.build": {"search.semantic.build", "site.publish"},
+    "site.semantic.publication": {"infra.common", "search.semantic.build", "site.urls", "storage.semantic"},
     "storage.rule_audit": {"contracts.paths", "storage.rule_defaults"},
     "storage.rule_defaults": set(),
     "storage.rule_review": {"contracts.paths", "storage.rule_defaults"},
     "storage.semantic": {"infra.common"},
-    "search.indexes": {"contracts.criteria_constants", "contracts.criterion_text"},
-    "search.local": {"contracts.criteria_constants", "contracts.paths", "storage.fingerprints"},
+    "search.indexes": {"contracts.criteria_constants", "contracts.criterion_text", "contracts.site_series"},
+    "search.local": {"contracts.criteria_constants", "contracts.paths", "contracts.site_series", "storage.fingerprints"},
     "search.mfds_indexes": {"contracts.product_names", "search.names"},
     "search.mfds_match": set(),
     "search.names": {"contracts.criteria_constants", "contracts.product_names", "search.mfds_match"},
@@ -250,9 +280,9 @@ ALLOWED_IMPORTS = {
         "search.indexes", "search.mfds_indexes", "search.names", "site.annex", "site.assets", "site.criterion",
         "site.data", "site.home", "site.inputs", "site.metadata", "site.presentation.tables", "site.urls",
     },
-    "site.criterion": {"search.names", "site.assets", "site.metadata", "site.presentation.body", "site.urls"},
-    "site.data": {"contracts.criterion_text"},
-    "site.home": {"contracts.criteria_constants", "search.names", "site.assets", "site.metadata", "site.urls"},
+    "site.criterion": {"contracts.site_series", "search.names", "site.assets", "site.metadata", "site.presentation.body", "site.urls"},
+    "site.data": {"contracts.criterion_text", "contracts.site_series"},
+    "site.home": {"contracts.criteria_constants", "contracts.site_series", "search.names", "site.assets", "site.metadata", "site.urls"},
     "site.inputs": {
         "contracts.publication", "storage.class_names", "storage.hira_snapshot", "storage.mfds_public",
     },
@@ -274,12 +304,20 @@ ALLOWED_IMPORTS = {
         "contracts.law_fields", "infra.checked_files", "infra.common", "parsing.hira_drug", "sources.law.drug",
     },
     "sources.hira.guideline": {"parsing.hira_dates", "sources.hira.boards"},
+    "sources.hira.qa": {
+        "infra.checked_files", "infra.common", "parsing.documents", "parsing.hira_drug",
+        "sources.hira.boards", "sources.hira.cache", "sources.law.drug",
+    },
     "sources.hira.onc": {"parsing.documents", "parsing.hira_dates", "parsing.hira_onc_history"},
     "sources.law.benefit": {
         "contracts.research_paths", "infra.attachment_urls", "infra.checked_files", "infra.common", "parsing.hira_drug",
         "sources.hira.drug_portal", "sources.law.drug",
     },
     "sources.law.drug": {"infra.common"},
+    "sources.law.mohw": {
+        "infra.attachment_urls", "infra.checked_files", "infra.common", "parsing.documents",
+        "parsing.hira_dates", "sources.law.drug", "sources.law.renditions",
+    },
     "sources.law.renditions": {"infra.common"},
     "sources.mfds.client": {
         "contracts.criteria_constants", "infra.common", "parsing.mfds_text", "sources.mfds.history_html",
@@ -304,6 +342,7 @@ ALLOWED_IMPORTS = {
     "storage.mfds_public": {"infra.common"},
     "storage.mfds_state": {"infra.common"},
     "storage.normalized": {"contracts.criteria_constants", "contracts.paths"},
+    "storage.qa_sources": {"contracts.criteria_constants", "infra.checked_files", "infra.common"},
     "storage.shared_qa": {"infra.common"},
     "verify.db": {"contracts.criteria_constants"},
     "verify.hira_audit": {
@@ -316,7 +355,7 @@ ALLOWED_IMPORTS = {
     },
     "verify.law": {
         "contracts.criteria_constants", "contracts.text_normalization", "infra.common", "parsing.documents",
-        "parsing.shared_qa", "sources.law.renditions", "storage.class_names", "storage.shared_qa",
+        "parsing.shared_qa", "sources.law.renditions", "storage.class_names", "storage.qa_sources", "storage.shared_qa",
         "verify.hira_snapshot", "verify.outline", "verify.tables",
     },
     "verify.mfds": {"storage.mfds"},
@@ -324,6 +363,10 @@ ALLOWED_IMPORTS = {
     "verify.runner": {
         "infra.common", "parsing.documents", "parsing.outline", "storage.mfds", "storage.normalized",
         "verify.db", "verify.law", "verify.mfds", "verify.outline", "verify.tables",
+    },
+    "verify.series": {
+        "contracts.site_series", "infra.common", "l1.benefit_inputs", "l1.mohw_benefit",
+        "parsing.hira_dates", "parsing.hira_guideline_pdf", "parsing.hira_onc", "parsing.hira_onc_history", "parsing.hira_onc_pdf", "sources.law.benefit",
     },
     "verify.tables": {
         "contracts.criteria_constants", "contracts.table_records", "contracts.table_text",
@@ -340,10 +383,10 @@ LAYER_IMPORTS = {
     "ingest": {"contracts", "infra", "parsing", "sources", "storage"},
     "l1": {"contracts", "infra", "parsing", "sources", "storage"},
     "verify": {"contracts", "infra", "l1", "parsing", "sources", "storage"},
-    "ontology": {"contracts", "l1", "storage"},
+    "ontology": {"contracts", "storage"},
     "rules": {"contracts", "l1", "ontology", "storage"},
     "search": {"contracts", "storage"},
-    "site": {"contracts", "storage", "search"},
+    "site": {"contracts", "infra", "storage", "search"},
 }
 CROSS_LAYER_EXCEPTIONS = set()
 
@@ -575,5 +618,5 @@ def test_publication_cannot_import_rules_or_semantic_preview(import_graph):
         if name not in seen:
             pending.extend(import_graph[name])
             seen.add(name)
-    forbidden = ("ontology.", "rules.", "storage.rule_", "search.semantic.", "site.semantic.")
+    forbidden = ("ontology.", "rules.", "storage.rule_", "site.semantic.build")
     assert not sorted(name for name in seen if implementation_name(name).startswith(forbidden))

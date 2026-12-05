@@ -201,6 +201,84 @@ test('groupCriteria ranks title matches before body-only matches', () => {
   assert.deepEqual(core.groupCriteria(records).map(g => g[0].key), ['class', 'drug']);
 });
 
+test('groupCriteria ranks 당뇨병용제 between title or alias hits and body hits', () => {
+  const records = [
+    ['aflibercept', 'Aflibercept', '20261101', '[131] 안과용제', '당뇨병성 황반부종'],
+    ['ranibizumab', 'Ranibizumab', '20261101', '[131] 안과용제', '당뇨병성 황반부종'],
+    ['empagliflozin', 'Empagliflozin', '20260801', '[396] 당뇨병용제', '급여 기준'],
+    ['dapagliflozin', 'Dapagliflozin', '20250701', '[396]', '당뇨병'],
+    ['dapagliflozin', 'Dapagliflozin', '20240701', '[396] 당뇨병용제', '급여 기준'],
+    ['general', '당뇨병용제', '20240101', '[일반원칙] 당뇨병용제', '급여 기준'],
+    ['antithrombotic', '경구용 항혈전제', '20261001', '[일반원칙] 경구용 항혈전제', '허가사항 범위 내에서 급여를 인정함.\n위험인자: 당뇨병'],
+    ['empty', '분류명 없음', '20260901', '', '당뇨병'],
+    ['missing', '분류 헤더 누락', '20260902', undefined, '당뇨병'],
+    ['alias', '복합경구제', '20230101', '[219] 기타', '급여 기준', '당뇨병 복합제'],
+    ['number', '기타 약제', '20261201', '[219] 기타', '고시번호 396'],
+  ].map(([key, title, date, class_header, body, aliases]) => core.searchableCriterion({
+    ...criterion(key, title, date), class_header, body, aliases, notice_number: '2026-1',
+  }));
+  const groupsFor = query => {
+    const terms = core.searchTerms(query);
+    return core.groupCriteria(records.filter(row => row.searchFields.some(field => field.includes(terms[0]))), terms);
+  };
+  const groups = groupsFor('당뇨병');
+  assert.deepEqual(groups.map(g => g[0].key), [
+    'general', 'alias', 'empagliflozin', 'dapagliflozin', 'aflibercept', 'ranibizumab', 'antithrombotic', 'missing', 'empty',
+  ]);
+  assert.deepEqual(groups[3].map(row => row.effective_date), ['20250701', '20240701']);
+  assert.equal(groupsFor('396')[0][0].key, 'number');
+  assert.deepEqual(groupsFor('일반원칙').map(g => g[0].key), ['antithrombotic', 'general']);
+});
+
+test('groupCriteria ranks opening class lists like class headers and keeps prose scope below them', () => {
+  const hypertension = '동반질환 및 합병증이 없는 고혈압 환자에게 투여하는 혈압강하제는 허가사항 범위 내에서 요양급여를 인정함.';
+  const cancer = '1） 약제의 범위： 가) 항암요법제 사용 관련 ● 245 부신호르몬제； ' +
+    '313 비타민B제(비타민B1（참고: 117 정신신경용제）, 396 당뇨병용제는 제외), ' +
+    '399 따로 분류되지 않는 대사성 의약품 421\n항악성종양제, ' +
+    '429 기타의 종양치료제, 431 방사성\n의약품, 항암면역요법제 ' +
+    '나. 암성통증치료제 사용 관련\n○ 117 정신신경용제 (2) 비용부담\n○ 218 동맥경화용제';
+  const records = [
+    ['hypertension', '고혈압약제', '20230101', '[일반원칙] 고혈압약제', `1. ${hypertension.replace('고혈압 환자에게', '고혈압\n환자에게')}`],
+    ['hypertension-drug', '혈압약 성분', '20260101', '[214] 혈압강하제', '급여 기준'],
+    ['other', '다른 약제', '20270101', '[219] 기타', hypertension],
+    ['cancer', '암환자 약제의 범위 및 비용부담', '20250101', '[일반원칙]', cancer],
+    ['cancer-drug', '항암 성분', '20240101', '[421] 항악성종양제', '급여 기준'],
+    ['tumor-drug', '종양 약제 성분', '20240101', '[429] 기타의 종양치료제', '급여 기준'],
+    ['mental-drug', '루라시돈', '20240101', '[117] 정신신경용제', '급여 기준'],
+    ['later', '다른 일반원칙', '20260101', '[일반원칙]', `별도 고시 참조.\n${cancer}`],
+    ['diabetes-drug', '당뇨 약제 성분', '20240101', '[396] 당뇨병용제', '급여 기준'],
+  ].map(([key, title, date, class_header, body]) => core.searchableCriterion({
+    ...criterion(key, title, date), class_header, body, notice_number: '2026-1',
+  }));
+  const keysFor = (query, candidates = records) => {
+    const terms = core.searchTerms(query);
+    return core.groupCriteria(candidates.filter(row => row.searchFields.some(field => field.includes(query))), terms)
+      .map(group => group[0].key);
+  };
+  assert.deepEqual(keysFor('혈압강하'), ['hypertension-drug', 'hypertension', 'other']);
+  assert.deepEqual(keysFor('항악성종양제'), ['cancer', 'cancer-drug', 'later']);
+  assert.deepEqual(keysFor('421'), ['later', 'cancer', 'cancer-drug']);
+  for (const name of ['부신호르몬제', '비타민b제', '방사성 의약품']) {
+    assert.deepEqual(keysFor(name), ['cancer', 'later']);
+  }
+  for (const name of ['비타민b1', '항암면역요법제', '동맥경화용제']) {
+    assert.deepEqual(keysFor(name), ['later', 'cancer']);
+  }
+  for (const bullet of ['', '○ ', '· ', '- ']) {
+    const candidates = records.map(row => row.key === 'cancer'
+      ? core.searchableCriterion({ ...row, body: cancer.replace('： 가)', `： ${bullet}가)`) })
+      : row);
+    for (const name of ['종양치료', '종양치료제', '기타의 종양치료제']) {
+      assert.deepEqual(keysFor(name, candidates), ['cancer', 'tumor-drug', 'later']);
+    }
+    assert.deepEqual(keysFor('항악성종양제', candidates), ['cancer', 'cancer-drug', 'later']);
+  }
+  assert.deepEqual(keysFor('당뇨병용제'), ['diabetes-drug', 'later', 'cancer']);
+  for (const name of ['정신', '정신신경용제']) {
+    assert.deepEqual(keysFor(name), ['mental-drug', 'later', 'cancer']);
+  }
+});
+
 test('ingredientLabel joins ingredients', () => {
   assert.equal(core.ingredientLabel('다파글리플로진|글리메피리드'), '다파글리플로진 + 글리메피리드');
   assert.equal(core.ingredientLabel(''), '성분 미상');

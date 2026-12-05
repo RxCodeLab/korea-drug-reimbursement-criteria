@@ -21,7 +21,7 @@ export function substringMatches(items, query) {
     .map(({ index }) => index);
 }
 
-export function cosineRank(manifest, vectors, query) {
+function cosineScores(manifest, vectors, query) {
   const { items, dimensions } = manifest;
   return items.map((item, index) => {
     let best = -Infinity;
@@ -39,7 +39,19 @@ export function cosineRank(manifest, vectors, query) {
     return { index, score: best };
   }).sort((a, b) => b.score - a.score
     || Number(items[b.index].valid_from) - Number(items[a.index].valid_from)
-    || a.index - b.index).map(({ index }) => index);
+    || a.index - b.index);
+}
+
+export function cosineRank(manifest, vectors, query) {
+  return cosineScores(manifest, vectors, query).map(({ index }) => index);
+}
+
+export function relatedCriteria(manifest, vectors, query) {
+  const ranked = cosineScores(manifest, vectors, query);
+  const best = ranked[0]?.score ?? 0;
+  const maxGap = Math.max(0.005, 0.8825 - best);
+  const minimum = Math.max(0.847, best - maxGap);
+  return ranked.filter(({ score }) => score >= minimum).map(({ index }) => manifest.items[index]);
 }
 
 export function semanticSupplement(lexical, semantic) {

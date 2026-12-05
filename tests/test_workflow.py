@@ -52,10 +52,19 @@ def test_code_and_workflow_changes_trigger_publication():
     assert {'python -m drug_criteria.cli.fetch_law --changes-since "$law_changes_since"',
             "python -m drug_criteria.cli.fetch_law"} <= law_commands
     assert _step("build", "Normalize and build SQLite")["run"] == "python -m drug_criteria.cli.ingest"
-    assert _step("build", "Verify candidate publication")["run"] == "python -m drug_criteria.cli.verify"
+    assert _step("build", "Verify candidate publication")["run"] == "python -m drug_criteria.cli.verify --require-series"
 
 
-def test_transient_upstream_failures_do_not_block_verified_pages_build():
+def test_supplement_collection_failure_blocks_publication():
+    steps = [step.get("name") for step in _steps("build")]
+    supplement = "Check ministry supplementary attachments"
+    assert steps.index("Fetch law notices") < steps.index(supplement) < steps.index("Normalize and build SQLite")
+    step = _step("build", supplement)
+    assert not step.get("continue-on-error", False)
+    assert "mohw --new" in step["run"] and "fetch_qa_sources restore" in step["run"]
+
+
+def test_upstream_failures_block_publication_and_are_reported():
     jobs = _workflow()["jobs"]
     assert jobs["build"]["outputs"]["mfds_fetch"] == "${{ steps.fetch_mfds.outcome }}"
     mfds = _step("build", "Fetch MFDS permit data")
@@ -63,9 +72,13 @@ def test_transient_upstream_failures_do_not_block_verified_pages_build():
     assert (mfds["id"], law["id"]) == ("fetch_mfds", "fetch_law")
     assert mfds["continue-on-error"] is True and law["continue-on-error"] is True
     assert 'test -n "$DATA_GO_KEY" || {' in mfds["run"]
-    assert jobs["report-upstream"]["if"] == (
-        "needs.build.outputs.law_fetch == 'failure' || needs.build.outputs.mfds_fetch == 'failure'"
-    )
+    sources = ("law", "mfds", "benefit", "hira")
+    gate = _step("build", "Require successful collection")
+    assert gate["if"].split(" || ") == [f"steps.fetch_{source}.outcome != 'success'" for source in sources]
+    assert gate["run"] == "exit 1"
+    assert jobs["report-upstream"]["if"] == "always() && !cancelled() && (" + " || ".join(
+        f"needs.build.outputs.{source}_fetch == 'failure'" for source in sources
+    ) + ")"
 
 
 def test_secret_audit_is_a_fail_closed_step_before_publication():
@@ -166,7 +179,7 @@ def test_build_site_no_longer_receives_collection_status():
     """푸터는 실패·시도 정보를 담지 않으므로 COLLECTION_STATUS 경로는 사라져야 한다."""
     build = _step("build", "Build static search")
     assert {"COLLECTION_STATUS", "LAW_FETCH"}.isdisjoint(build.get("env", {}))
-    assert build["run"] == "python -m drug_criteria.cli.build_site"
+    assert build["run"] == 'time python -m drug_criteria.cli.build_site --require-series --hira-book-mode links --semantic-cache "$RUNNER_TEMP/semantic-cache"'
 
 
 def test_last_success_recorded_only_when_both_fetches_succeed_before_build():
@@ -174,7 +187,9 @@ def test_last_success_recorded_only_when_both_fetches_succeed_before_build():
     "안전한 날짜"로 신뢰할 수 없다."""
     record_name = "Record last successful collection date"
     record_step = _step("build", record_name)
-    assert record_step["if"] == "steps.fetch_law.outcome == 'success' && steps.fetch_mfds.outcome == 'success'"
+    assert record_step["if"].split(" && ") == [
+        f"steps.fetch_{source}.outcome == 'success'" for source in ("law", "mfds", "benefit", "hira")
+    ]
     assert "data/collection.json" in record_step["run"]
     assert "last_success_date" in record_step["run"]
 
@@ -396,6 +411,7 @@ def test_secret_audit_rejects_decoded_mfds_key_across_chunks(tmp_path, artifact)
     "data/collection.json",
     "data/criteria.db",
     "public/nested/page.html",
+    "public/semantic/index.bin",
 ])
 def test_secret_audit_rejects_leaks_from_publication_paths(tmp_path, relative_path):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
@@ -516,6 +532,7 @@ def test_secret_audit_and_publish_use_identical_canonical_paths(tmp_path):
         "data/mfds/items/extra.txt",
         "data/versions.json",
         "data/collection.json",
+        "data/qa_pending.json",
     }
     other = {"data/criteria.db", "data/raw/notice/notes.txt", "data/normalized/ignored.tmp"}
     for relative_path in canonical | other:
@@ -523,12 +540,15 @@ def test_secret_audit_and_publish_use_identical_canonical_paths(tmp_path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(os.fsencode(relative_path))
 
-    env = {**os.environ, "LAW_OC": "", "DATA_GO_KEY": ""}
+    qa_review = tmp_path / "qa-review.json"
+    qa_review.write_text("[]", encoding="utf-8")
+    env = {**os.environ, "LAW_OC": "", "DATA_GO_KEY": "", "QA_REVIEW_PATH": str(qa_review)}
     subprocess.run(["bash", "-e", "-c", _step("build", AUDIT)["run"]], cwd=tmp_path, env=env, check=True)
     candidate = tmp_path / "candidate"
     manifest = set(os.fsdecode((candidate / "canonical-paths").read_bytes()).rstrip("\0").split("\0"))
     assert manifest == canonical
     assert (candidate / "criteria.db").read_bytes() == b"data/criteria.db"
+    assert (candidate / "qa-review.json").read_bytes() == qa_review.read_bytes()
     assert {str(path.relative_to(candidate / "canonical"))
             for path in (candidate / "canonical").rglob("*") if path.is_file()} == canonical
 

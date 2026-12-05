@@ -1,14 +1,14 @@
-import { MODEL, MODEL_OPTIONS } from './search.mjs';
+import { MODEL, MODEL_OPTIONS, REVISION } from './search.mjs';
 
 let extractor;
 self.addEventListener('message', async ({ data }) => {
   try {
     if (!extractor) {
-      const { env, pipeline } = await import('./runtime/transformers.min.js');
+      const runtime = new URL(data.published ? './runtime/3.8.1/' : './runtime/', import.meta.url);
+      const { env, pipeline } = await import(new URL('transformers.min.js', runtime));
       env.allowLocalModels = true;
       env.allowRemoteModels = false;
-      env.localModelPath = new URL('./models/', import.meta.url).href;
-      const runtime = new URL('./runtime/', import.meta.url);
+      env.localModelPath = new URL(data.published ? `./models/${REVISION}/` : './models/', import.meta.url).href;
       env.backends.onnx.wasm.wasmPaths = runtime.href;
       const response = await fetch(new URL('ort-wasm-simd-threaded.jsep.wasm', runtime));
       if (!response.ok) throw new Error('로컬 추론 런타임을 불러올 수 없습니다.');

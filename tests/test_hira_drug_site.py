@@ -65,7 +65,8 @@ def hira_input(tmp_path, monkeypatch, site_class_names):
     title = "Celecoxib 경구제(품명: 쎄레브렉스캡슐)"
     body = "첫 줄\n둘째 줄"
     payload = (
-        f'<div class="title">{title}</div><ul class="writer"><li>게시일 2017.12.01</li></ul>'
+        f'<div class="title">{title}</div><ul class="writer"><li><span>분류</span>고시</li>'
+        f'<li><span>관련근거</span>고시 제2017-215호(약제)</li><li>게시일 2017.12.01</li></ul>'
         f'<div class="view">{body}\n■ 고시 개정 고시번호\n고시 제2017-215호 (2017.12.01)</div>'
     ).encode()
     evidence = {"notice_no": "2017-215", "effective": "20171201"}
@@ -122,10 +123,10 @@ def test_default_ingest_build_and_gate_use_same_hira_input_without_local_cache(h
     assert json.loads((public / "documents-index.json").read_text()) == []
     (page,) = (public / "criteria").glob("*.html")
     html = page.read_text(encoding="utf-8")
-    assert "건강보험심사평가원 보험인정기준" in html
-    assert "기준 본문 출처" in html
+    assert "건강보험심사평가원 보험인정기준 · 관련근거 보건복지부 고시 제2017-215호(약제)" in html
+    assert "공공누리" not in html
     assert row["popup_url"].replace("&", "&amp;") in html
-    assert "2017-12-01 시행" in html and "· 관련 고시 제2017-215호" in html
+    assert "2017-12-01 시행" in html
     assert "기준 1건 수록" in html
     assert "수록 기준" in html
     assert row["text"] in html
@@ -373,27 +374,21 @@ def test_audit_rejects_eligible_candidate_moved_to_typed_exclusions(hira_input):
     assert "검토 기록" in verify.validate_hira_baselines([], data)[0]
 
 
-def test_publish_ignores_research_ledger_that_fails_explicit_audit(hira_input, monkeypatch, capsys):
+def test_build_rejects_missing_ledger_notice_and_changed_popup_hash(hira_input):
     data, popup, row, _ = hira_input
-    (data / "versions.json").write_text("[]")
     expected = build_site.prepare_publication(data, [], paired=False, include_hira=True)
-    assert expected.hira_documents
-    assert verify.validate_hira_baselines([], data, required=True) == []
     ledger = data / "items/mohw_drug.jsonl"
     ledger.parent.mkdir()
-    ledger.write_text(json.dumps({"source": {"publisher": "MOHW"}}) + "\n")
+    source = {"publisher": "HIRA", "locator": row["popup_id"], "notice_no": "2017-216"}
+    ledger.write_text(json.dumps({"source": source}) + "\n")
+    with pytest.raises(HiraPublicationError, match="약제 원장과 다릅니다"):
+        build_site.prepare_publication(data, [], paired=False, include_hira=True)
+    source["notice_no"] = row["notice_no"]
+    ledger.write_text(json.dumps({"source": source}) + "\n")
     assert build_site.prepare_publication(data, [], paired=False, include_hira=True) == expected
-    assert verify.validate_hira_baselines([], data, required=True) == []
-    with monkeypatch.context() as patch:
-        patch.setattr(sys, "argv", ["audit_hira_drug", "--check-snapshot", "--data-dir", str(data)])
-        with pytest.raises(SystemExit) as failure:
-            audit_hira_drug()
-        assert failure.value.code == 1
-        assert "후보 목록이 약제 원장" in capsys.readouterr().err
     popup.write_bytes(popup.read_bytes() + b"\n")
-    with pytest.raises(ValueError, match="팝업 SHA-256"):
-        check_snapshot(data, "20261204")
-    assert build_site.prepare_publication(data, [], paired=False, include_hira=True) == expected
+    with pytest.raises(HiraPublicationError, match="팝업 SHA-256"):
+        build_site.prepare_publication(data, [], paired=False, include_hira=True)
 
 
 def test_cache_free_gate_rejects_coordinated_source_claim_changes(hira_input):
@@ -532,6 +527,20 @@ def test_cached_sources_reject_coordinated_snapshot_edits(hira_input, field, dia
     save()
     with pytest.raises(ValueError, match=diagnostic):
         check_cached_sources(data)
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("</span>고시</li>", "</span>심사지침</li>"),
+    ("고시 제2017-215호(약제)", "공고 제2017-215호(약제)"),
+    ("고시 제2017-215호(약제)", "제2017-216호(약제)"),
+])
+def test_build_rejects_popup_notice_mismatch(hira_input, tmp_path, old, new):
+    data, popup, _, _ = hira_input
+    popup.write_text(popup.read_text().replace(old, new))
+    output = tmp_path / "preview"
+    with pytest.raises(HiraPublicationError, match="분류·관련근거"):
+        publish(data, output, replace_output=False)
+    assert not output.exists()
 
 
 @pytest.mark.parametrize("damage", ["missing_snapshot", "missing_manifest", "both_missing", "empty", "truncated"])

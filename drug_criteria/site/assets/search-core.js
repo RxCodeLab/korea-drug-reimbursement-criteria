@@ -1,14 +1,16 @@
 // Pure search logic, shared by the page and tests/search-core.test.js. Must not touch the DOM.
 const SearchCore=(()=>{
 const MFDS_DETAIL_URL='https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=';
-const dateLabel=date=>`${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6)}`;
+const dateLabel=date=>date?`${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6)}`:'';
+const criterionNoticeHeading=record=>record.series&&!record.notice_number?'':`${record.notice_label||'고시'} 제${record.notice_number}호`;
 const byNewest=(a,b)=>b.effective_date.localeCompare(a.effective_date)||b.sequence.localeCompare(a.sequence);
 const baseName=name=>name.replace(/[(].*$/,'');
 const brandName=name=>baseName(name).replace(/[0-9][0-9./]*(밀리그램|밀리그람|그램|그람|밀리리터|리터|마이크로그램|mg|㎎|㎍|ml|㎖|g|iu|%|만단위|단위).*$/i,'').trim().toLowerCase();
 const normalizeSearchText=text=>text.toLowerCase().replace(/\s+/g,' ').trim();
 const searchableCriterion=record=>({...record,searchFields:[
   record.title,record.body,record.class_header||'',dateLabel(record.effective_date),
-  record.effective_date,`고시 제${record.notice_number}호`,record.aliases||'',
+  record.effective_date,criterionNoticeHeading(record),record.aliases||'',record.series_label||'',
+  record.baseline_date||'',dateLabel(record.baseline_date),
 ].map(normalizeSearchText)});
 const distinctClassHeader=record=>{const header=record.class_header.replace(/^\[[^\]]+\]\s*/,'').replace(/\s+/g,''),title=record.title.replace(/\s+/g,'');return header&&!header.startsWith(title)&&!title.startsWith(header)};
 const TRUNCATED='\n\n[검색 색인에는 본문 일부만 표시됩니다. 전체 내용은 DB에서 확인하세요.]';
@@ -18,15 +20,70 @@ const MFDS_GROUP_LIMIT=200,CRITERIA_LIMIT=50;
 // build_site.MFDS_GRAM_BUCKETS. Past FULL_INDEX_BLOCKS candidate blocks the full index is the cheaper download.
 const GRAM_BUCKETS=256,FULL_INDEX_BLOCKS=80,MIN_PRODUCT_TERM=2;
 function groupsBy(records,field){const groups=new Map();for(const record of records){if(!groups.has(record[field]))groups.set(record[field],[]);groups.get(record[field]).push(record)}return[...groups.values()]}
-// Title or alias (Korean ingredient/product name) matches rank above body-only matches, then newest first.
-const titleHit=(record,terms)=>{
+const PARAGRAPH_NUMBER=/[（(]?[0-9]{1,2}[.)．）] *|[①-⑳] */;
+const SUBSECTION_NUMBER=/[가나다라마바사아자차카타파하][.)．）] */;
+const SCOPE_HEADING=new RegExp(
+  `^(?:${PARAGRAPH_NUMBER.source})?(?:약(?:효분류|제)의? +(?:적용 +)?범위|적용 +범위)`+
+  '(?=$|[ :：.．○●◦•·–—-])[ :：.．]*'
+);
+const SCOPE_OPENING=/^(?:[○●◦•·–—-] *)*가[.)．）] *(?:항암요법제 사용 관련 *)?/;
+const SCOPE_END=new RegExp(` +(?:(?:${PARAGRAPH_NUMBER.source})(?=[가-힣])|(?:${SUBSECTION_NUMBER.source}))`);
+const SCOPE_STATEMENT=new RegExp(
+  `^(?:${PARAGRAPH_NUMBER.source})?[^.!?:：]*?환자에게[,， ]*투여하는 +`+
+  '([가-힣]+(?: [가-힣]+)*?제)(?:은|는)[ ,，:：]*허가사항 범위'
+);
+function withoutScopeParentheses(text){
+  const parts=[];
+  let depth=0,start=0;
+  for(const token of text.matchAll(/[（(][0-9]{1,2}[)）]|[()（）]/g)){
+    if(token[0]==='('||token[0]==='（'){
+      if(depth===0)parts.push(text.slice(start,token.index),',');
+      depth++;
+    }else if((token[0]===')'||token[0]==='）')&&depth){
+      depth--;
+      start=token.index+token[0].length;
+    }
+  }
+  if(depth===0)parts.push(text.slice(start));
+  return parts.join('');
+}
+function scopeClassNames(text){
+  const opening=text.replace(SCOPE_OPENING,'');
+  const section=withoutScopeParentheses(opening).split(SCOPE_END,1)[0];
+  const names=[];
+  for(const segment of section.replace(/^[○●◦• ]+/,'').split(/[○●◦•]/)){
+    const part=segment.trim();
+    const entries=[...part.matchAll(/(?:^|[ ,，;；/、.．])\[?([0-9]{3})\]? *(?=[가-힣])/g)];
+    if(!entries.length||entries[0].index!==0)break;
+    for(const [index,entry] of entries.entries()){
+      const start=entry.index+entry[0].length,end=entries[index+1]?.index??part.length;
+      const name=part.slice(start,end).split(/[(（,，;；/、.．:：]/,1)[0].trim();
+      if(name)names.push(name);
+    }
+  }
+  return names;
+}
+const criterionRank=(record,terms)=>{
   const title=normalizeSearchText(record.title),aliases=normalizeSearchText(record.aliases||'');
-  return terms.some(term=>title.includes(term)||aliases.includes(term));
+  if(terms.some(term=>title.includes(term)||aliases.includes(term)))return 3;
+  const className=normalizeSearchText(record.class_header||'').replace(/^\[\d+\] */,'');
+  if(terms.some(term=>className.includes(term)))return 2;
+  if(className.startsWith('[일반원칙]')){
+    const text=normalizeSearchText(record.body||'');
+    const heading=text.match(SCOPE_HEADING);
+    if(heading){
+      const names=scopeClassNames(text.slice(heading[0].length));
+      return names.some(name=>terms.some(term=>name.includes(term)))?2:0;
+    }
+    const statement=text.match(SCOPE_STATEMENT);
+    if(statement&&terms.some(term=>statement[1].includes(term)))return 1;
+  }
+  return 0;
 };
 function groupCriteria(records,terms=[]){
   const groups=groupsBy(records,'key').map(items=>items.sort(byNewest));
-  const hit=new Map(groups.map(items=>[items,items.some(record=>titleHit(record,terms))]));
-  return groups.sort((a,b)=>Number(hit.get(b))-Number(hit.get(a))||byNewest(a[0],b[0]));
+  const ranks=new Map(groups.map(items=>[items,items.reduce((rank,record)=>Math.max(rank,criterionRank(record,terms)),0)]));
+  return groups.sort((a,b)=>ranks.get(b)-ranks.get(a)||byNewest(a[0],b[0]));
 }
 // Kept column-oriented as shipped (build_site.encode_mfds_index): building ~40k row objects is too slow on
 // mobile. Use materializeMfds for rows being drawn.
@@ -208,6 +265,6 @@ function numberedLines(text){
     return(next===2&&!space?'':'\n')+number+'. ';
   }).replace(/^\n/,'');
 }
-return {productBase,productBaseLabel,baseProductRows,groupRepresentative,shortProductName,numberedLines,MFDS_DETAIL_URL,GRAM_BUCKETS,searchTerms,NOTICE_TERM,FULL_INDEX_BLOCKS,MIN_PRODUCT_TERM,productTerms,gramsOf,gramBucket,candidateBlocks,mergeBlocks,productResults,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,baseName,brandName,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,ingredientParts,ingredientLabel,indicationGroups};
+return {productBase,productBaseLabel,baseProductRows,groupRepresentative,shortProductName,numberedLines,MFDS_DETAIL_URL,GRAM_BUCKETS,searchTerms,NOTICE_TERM,FULL_INDEX_BLOCKS,MIN_PRODUCT_TERM,productTerms,gramsOf,gramBucket,candidateBlocks,mergeBlocks,productResults,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeading,baseName,brandName,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,ingredientParts,ingredientLabel,indicationGroups};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SearchCore;

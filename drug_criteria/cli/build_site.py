@@ -3,16 +3,20 @@ import sys
 from pathlib import Path
 
 from drug_criteria.contracts.paths import BASE, DATA
+from drug_criteria.contracts.site_series import SERIES_LABELS
 from drug_criteria.contracts.publication import (
     HiraPublicationError, PublicationInputError, PublicationRecords, SourceParagraphError,
 )
 from drug_criteria.infra.common import atomic_json, file_sha256
+from drug_criteria.parsing.documents import PARSER_VERSION
 from drug_criteria.site.build import build_output
 from drug_criteria.site.inputs import load_site_inputs
 from drug_criteria.site.publish import publish_output
 from drug_criteria.storage.criteria_db import IngestedWrapsError, database_snapshot, with_ingested_wraps
 from drug_criteria.storage.fingerprints import matches_ingest_run
 from drug_criteria.storage.normalized import load_normalized
+from drug_criteria.verify.series import load_series
+from drug_criteria.storage.qa_sources import validate_public_qa
 
 
 class FingerprintWriteError(RuntimeError):
@@ -23,10 +27,12 @@ def prepare_publication(data_root: Path, documents: list[dict], *, paired: bool,
                         include_hira: bool) -> PublicationRecords:
     from drug_criteria.ingest.publication import with_source_wraps
     from drug_criteria.l1.drug_evidence import baseline_documents
+    from drug_criteria.verify.hira_audit import validate_publication_notices
     from drug_criteria.verify.hira_snapshot import select_baselines
 
     try:
         rows, excluded = select_baselines(documents, data_root, required=include_hira)
+        validate_publication_notices([*rows, *(row for row, _ in excluded)], data_root)
     except FileNotFoundError as error:
         raise HiraPublicationError(f"HIRA 검증에 필요한 파일이 없습니다. {error.filename}") from error
     except (OSError, ValueError, KeyError, TypeError) as error:
@@ -38,7 +44,14 @@ def prepare_publication(data_root: Path, documents: list[dict], *, paired: bool,
                               frozenset(row["popup_id"] for row, _ in excluded))
 
 
-def publish(data_root: Path, public: Path, *, include_hira: bool = False, replace_output: bool = True) -> None:
+def publish(data_root: Path, public: Path, *, include_hira: bool = False, replace_output: bool = True,
+            include_series: tuple[str, ...] = (), hira_book_mode: str = "links",
+            semantic_cache: Path | None = None, semantic_threads: int = 4) -> None:
+    if hira_book_mode == "body":
+        if replace_output:
+            raise ValueError("HIRA 책자 본문 모드에는 명시적인 --output이 필요합니다")
+        if public.resolve().is_relative_to((BASE / "public").resolve()):
+            raise ValueError("HIRA 책자 본문 모드는 표준 public 디렉터리에 출력할 수 없습니다")
     database = data_root / "criteria.db"
     normalized = data_root / "normalized"
     fingerprint = database.with_name("site-build.json")
@@ -47,12 +60,33 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
         snapshot = database_snapshot(database)
         paired = snapshot is not None and matches_ingest_run(database, normalized, snapshot)
         documents = load_normalized(normalized)
+        if any(document.get("parser_version", PARSER_VERSION) != PARSER_VERSION for document in documents):
+            raise PublicationInputError()
+        try:
+            validate_public_qa(data_root, documents)
+        except (OSError, ValueError) as error:
+            raise PublicationInputError(f"보충 첨부 게시 입력을 검증할 수 없습니다. {error}") from error
         publication = prepare_publication(data_root, documents, paired=paired, include_hira=include_hira)
         if paired and (snapshot != database_snapshot(database)
                        or not matches_ingest_run(database, normalized, snapshot)):
             raise IngestedWrapsError()
-        inputs = load_site_inputs(data_root, publication=publication, include_hira=include_hira)
-        counts = build_output(staged, inputs)
+        series_documents, series_notes = [], {}
+        for series in SERIES_LABELS:
+            if series not in include_series and not (data_root / "items" / f"{series}.jsonl").exists():
+                continue
+            additions, series_notes[series] = load_series(data_root, series, hira_book_mode=hira_book_mode)
+            series_documents.extend(additions)
+        inputs = load_site_inputs(data_root, publication=publication, include_hira=include_hira,
+                                  series_documents=series_documents, series_notes=series_notes)
+        if semantic_cache is None:
+            counts = build_output(staged, inputs)
+        else:
+            from drug_criteria.site.semantic.publication import build_semantic
+
+            def semantic_builder(public, groups, catalog):
+                build_semantic(public, groups, catalog, semantic_cache, semantic_threads)
+
+            counts = build_output(staged, inputs, semantic_builder=semantic_builder)
         stamp = None
         if (replace_output and paired and snapshot == database_snapshot(database)
                 and matches_ingest_run(database, normalized, snapshot)):
@@ -89,13 +123,28 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m drug_criteria.cli.build_site")
     parser.add_argument("--output", type=Path, help="새 로컬 출력 디렉터리")
     parser.add_argument("--include-hira", action="store_true", help="HIRA 스냅샷이 없으면 빌드를 중단")
+    parser.add_argument("--semantic-cache", type=Path, help="의미 검색을 게시하고 이 경로에 추론 캐시를 저장")
+    parser.add_argument("--semantic-threads", type=int, default=4, help="문서 임베딩에 사용할 CPU 스레드 수")
+    parser.add_argument("--require-series", action="store_true", help="보험급여·항암요법·심사지침 원장 필수")
+    parser.add_argument("--hira-book-mode", choices=("links", "body"), default="links",
+                        help="심평원 책자 게시 방식 (기본값: links)")
     args = parser.parse_args()
+    selected = tuple(SERIES_LABELS) if args.require_series else ()
     if args.output is not None and (args.output.exists() or args.output.is_symlink()):
         parser.error("--output은 새 디렉터리여야 합니다")
+    if args.semantic_threads < 1:
+        parser.error("--semantic-threads는 1 이상이어야 합니다")
+    output = args.output or BASE / "public"
+    if args.semantic_cache is not None:
+        cache = args.semantic_cache.resolve()
+        if cache.is_relative_to(output.resolve()) or cache.is_relative_to(DATA.resolve()):
+            parser.error("--semantic-cache는 게시 디렉터리와 데이터 디렉터리 밖에 있어야 합니다")
     try:
-        publish(DATA, args.output or BASE / "public", include_hira=args.include_hira, replace_output=args.output is None)
+        publish(DATA, output, include_hira=args.include_hira, replace_output=args.output is None,
+                include_series=selected, hira_book_mode=args.hira_book_mode,
+                semantic_cache=args.semantic_cache, semantic_threads=args.semantic_threads)
     except (FingerprintWriteError, HiraPublicationError, IngestedWrapsError, PublicationInputError,
-            SourceParagraphError, FileNotFoundError) as error:
+            SourceParagraphError, OSError, ValueError, TypeError, KeyError) as error:
         raise SystemExit(str(error)) from None
 
 

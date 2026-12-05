@@ -6,6 +6,7 @@ from pathlib import Path
 
 from drug_criteria.contracts.criteria_constants import MAX_BODY_CHARS
 from drug_criteria.contracts.criterion_text import criterion_text
+from drug_criteria.contracts.site_series import SERIES_FIELDS
 
 
 BRAND_ALIASES = 3
@@ -54,9 +55,12 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
                 "source_sha256": source["sha256"],
                 "role": "" if entry["class_no"] else source["role"],
                 "ordinal": source["ordinal"],
+                **{field: entry[field] for field in SERIES_FIELDS if field in entry},
+                **source.get("qa_source", {}),
+                **({"source_url": source["source_url"]} if source.get("qa_source", {}).get("has_source_figure") else {}),
                 **({"hira_url": source["hira_url"]} if "hira_url" in source else {}),
             })
-            aliases = name_aliases(names.get(entry["block_identity"])) if entry["class_no"] else ""
+            aliases = entry.get("aliases") or (name_aliases(names.get(entry["block_identity"])) if class_no else "")
             if aliases:
                 records[-1]["aliases"] = aliases
     return sorted(records, key=lambda r: (r["key"], r["effective_date"], r["sequence"], r["source_sha256"]))
@@ -64,9 +68,10 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
 
 # Fields the search page reads. Hashes and the other bookkeeping fields stay in the SQLite snapshot.
 CRITERIA_INDEX_FIELDS = ("key", "title", "body", "action", "class_header", "effective_date", "notice_number",
-                         "sequence", "source_name", "aliases", "hira_url", "table_views")
+                         "sequence", "source_name", "aliases", "hira_url", "table_views", *SERIES_FIELDS)
 DOCUMENT_INDEX_FIELDS = ("title", "body", "role", "ordinal", "effective_date", "notice_number", "sequence",
-                         "table_views", "annex_path")
+                         "table_views", "annex_path", "source_page", "attribution", "source_ordinal", "publisher",
+                         "has_source_figure", "source_url")
 
 
 def browser_record(record: dict, fields: tuple[str, ...]) -> dict:
