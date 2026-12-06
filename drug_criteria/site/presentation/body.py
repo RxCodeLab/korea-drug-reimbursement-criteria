@@ -9,25 +9,26 @@ from drug_criteria.site.presentation.tables import body_views, human_view
 
 NOTICE_HEADING = rf"(?:^|(?<=[\r\n]))([ \t]{{0,2}}(?:[{KOREAN_MARKERS}]|[1-9][0-9]?)\.)[ \t]+\S[^\r\n]*"
 NOTICE_LINE_BREAK = r"(?:\r\n|\r(?!\n)|\n)"
-HIRA_BODY_PARTS = rf"{NOTICE_HEADING}|{NOTICE_LINE_BREAK}(?:[ \t]*{NOTICE_LINE_BREAK})+"
-SENTENCE_END = r"(?:[.!?。！？]|함|됨|임|있음|없음|한다|된다|있다|없다)[ \t]*$"
+CLAUSE_MARKER = rf"(?:^|(?<=[\r\n]))[ \t]*((?:[{KOREAN_MARKERS}]|[1-9][0-9]?)[.)])(?=[ \t]+\S)"
+HIRA_BODY_PARTS = rf"{CLAUSE_MARKER}|{NOTICE_LINE_BREAK}(?:[ \t]*{NOTICE_LINE_BREAK})+"
 
 
 def notice_body_html(body: str, hira: bool, has_sections: bool | None = None) -> tuple[str, bool]:
-    matches = list(re.finditer(HIRA_BODY_PARTS if hira else NOTICE_HEADING, body))
     if has_sections is None:
-        has_sections = sum(match[1] is not None for match in matches) >= 2
+        has_sections = len(re.findall(NOTICE_HEADING, body)) >= 2
     parts = []
     start = 0
-    for match in matches:
-        part, marker = match[0], match[1]
-        if marker and not hira and not has_sections:
-            continue
-        styled = marker if marker and hira and re.search(SENTENCE_END, part) else part
-        css_class = "notice-heading" if marker else "notice-paragraph-gap"
-        parts.append(html_escape(body[start:match.start()]))
-        parts.append(f'<span class="{css_class}">{html_escape(styled)}</span>')
-        start = match.start() + len(styled)
+    for match in re.finditer(HIRA_BODY_PARTS if hira else CLAUSE_MARKER, body):
+        marker = match[1]
+        if marker:
+            first, last = match.span(1)
+            css_class = "notice-clause" if marker.endswith(".") else "notice-subclause"
+        else:
+            first, last = match.span()
+            css_class = "notice-paragraph-gap"
+        parts.append(html_escape(body[start:first]))
+        parts.append(f'<span class="{css_class}">{html_escape(body[first:last])}</span>')
+        start = last
     parts.append(html_escape(body[start:]))
     return "".join(parts).replace("\r", "&#13;"), has_sections
 

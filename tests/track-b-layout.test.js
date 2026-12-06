@@ -1,0 +1,181 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const vm = require('node:vm');
+const { page, settled, criterion } = require('./search-ui-helpers.js');
+const coverage = require('../drug_criteria/site/assets/coverage-date.js');
+
+const book = {
+  ...criterion, title: 'atezolizumab주1+etoposide+carboplatin', series: 'hira_onc',
+  effective_date: '', baseline_date: '20251001', end_unknown: true, book_pages: [17, 17],
+  class_header: 'Ⅰ. 항암요법 › 주요 암종별 항암요법 › 1. 소세포폐암(Small Cell Lung Cancer) › 2. 일차요법(primary therapy) › 가. 투여단계: 1차(first-line)',
+  hira_url: 'https://www.hira.or.kr/book.pdf#page=25', link_only: true, body: '',
+};
+const unspecified = {
+  ...book, key: 'b', title: 'carboplatin',
+  class_header: book.class_header.split(' › ').slice(0, -1).join(' › '),
+};
+const other = { ...criterion, key: 'c', title: 'carboplatin 약제' };
+
+function setup(params, mobile = false, documents = []) {
+  return page('?' + new URLSearchParams({ q: 'carboplatin', date: '20191101', ...params }),
+    url => {
+      if (url === 'search-index.json') return [book, unspecified, other];
+      if (url.startsWith('mfds/grams/')) return { build: 'current', grams: {} };
+      if (url === 'documents-index.json') return documents;
+      return [];
+    }, {}, { filters: true, mobile });
+}
+
+test('address filters restore the exact oncology match and its official link and clear without disturbing the date', async () => {
+  let finishDocuments;
+  const delayed = new Promise(resolve => { finishDocuments = resolve; });
+  const { nodes, document, run } = setup({ cancer: '소세포폐암', line: '1차' }, false, delayed);
+  await settled();
+  const section = document.getElementById('sec-criteria');
+  assert.equal(section.firstElementChild.textContent, '급여기준');
+  assert.equal(run('view.criteria.length'), 1);
+  const facts = section.children[1].children[1].firstElementChild;
+  assert.equal(facts.children[0].textContent, '약제 · 소세포폐암 · 1차');
+  assert.match(facts.textContent, /시행일 미상.*해당일 확인 불가.*책자 17쪽/);
+  assert.match(section.textContent, /종료일 미확인/);
+  assert.equal(facts.children[2].firstElementChild.href, book.hira_url);
+  assert.equal(section.children[1].children[1].children.some(element => element.tagName === 'DETAILS'), false);
+  finishDocuments([{ ...other, key: 'doc', role: '개정문', ordinal: 1 }]);
+  await settled();
+  assert.equal(document.getElementById('sec-docs').hidden, true);
+  assert.equal(section.firstElementChild.textContent, '급여기준 1개');
+  nodes.get('#search-filters').children[2].children.at(-1).fire('click');
+  assert.equal(run('location.search'), '?q=carboplatin&date=20191101');
+  assert.equal(run('view.criteria.length'), 3);
+  assert.equal(document.getElementById('sec-docs').hidden, false);
+});
+
+test('desktop chips update immediately and mobile choices apply as a batch', async () => {
+  for (const mobile of [false, true]) {
+    const { nodes, run } = setup({}, mobile);
+    await settled();
+    const [toggle, panel, selected] = nodes.get('#search-filters').children;
+    if (mobile) {
+      assert.equal(panel.hidden, true);
+      toggle.fire('click');
+      assert.equal(panel.hidden, false);
+    }
+    const [fields, apply] = panel.children;
+    const [area, type, cancer, line] = fields.children.map(label => label.children[1]);
+    area.value = '약제';
+    area.fire('change');
+    type.value = '심평원 항암요법';
+    type.fire('change');
+    assert.equal(run('view.criteria.length'), mobile ? 3 : 2);
+    cancer.value = '소세포폐암';
+    cancer.fire('change');
+    line.value = '1차';
+    line.fire('change');
+    if (mobile) {
+      assert.equal(selected.children.length, 0);
+      assert.equal(run("location.searchParams.has('line')"), false);
+      apply.fire('click');
+      assert.equal(panel.hidden, true);
+    }
+    assert.equal(run('view.criteria.length'), 1);
+    assert.equal(run("location.searchParams.get('line')"), '1차');
+    selected.children[3].fire('click');
+    assert.equal(run('view.criteria.length'), 2);
+    assert.equal(run("location.searchParams.has('line')"), false);
+  }
+});
+
+test('the detail layout promotes the supported revision, preserves conflicts, and opens deep links', () => {
+  const layout = fs.readFileSync(require.resolve('../drug_criteria/site/assets/criterion-layout.js'), 'utf8');
+  const { element } = page();
+  const current = element('section'), history = element('section'), note = element('p');
+  const reviewed = [
+    { kind: 'operative', valid_from: '20191101', conflicts: [['20191115', '20261201']], proof: [{ checked_through: '20261130' }] },
+    { kind: 'operative', valid_from: '20190801', valid_to: '20191101', proof: [{ checked_through: '20261130' }] },
+  ];
+  const editions = reviewed.map((_, index) => {
+    const details = element('details'), target = element('h3'), state = element('span');
+    target.id = 'revision-' + (index + 1);
+    target.closest = () => details;
+    details.append(target);
+    details.querySelector = () => state;
+    return details;
+  });
+  current.append(editions[0]);
+  history.append(editions[1]);
+  const nodes = {
+    'criterion-current': current, 'criterion-history': history, 'criterion-date-status': note,
+    'revision-1': editions[0].firstElementChild, 'revision-2': editions[1].firstElementChild,
+  };
+  let change, hashchange;
+  const location = { hash: '' };
+  vm.runInNewContext(layout, {
+    document: { getElementById: id => nodes[id], querySelectorAll: () => editions, addEventListener() {} },
+    window: { addEventListener: (_, callback) => { hashchange = callback; } },
+    coverageDate: { onChange: callback => { change = callback; } }, location,
+  });
+  function select(date) {
+    editions.forEach((edition, index) => {
+      const state = edition.querySelector();
+      state.textContent = coverage.state(reviewed[index], date);
+      state.dataset.active = String(state.textContent === '시행 중');
+    });
+    change(date);
+  }
+  select('20191031');
+  assert.deepEqual(current.children, [editions[1]]);
+  assert.equal(editions[1].open, true);
+  assert.equal(editions[0].open, false);
+  select('20191101');
+  assert.deepEqual(current.children, [editions[0]]);
+  assert.equal(editions[0].open, true);
+  assert.equal(editions[1].open, false);
+  select('20191115');
+  assert.match(note.textContent, /적용판을 확인할 수 없습니다/);
+  assert.equal(editions[0].querySelector().textContent, '이력 상충');
+  assert.equal(editions[0].open, false);
+  location.hash = '#revision-2';
+  hashchange();
+  assert.equal(editions[1].open, true);
+  assert.equal(nodes['revision-2'].scrolled, true);
+});
+
+test('section hashes focus and scroll to headings on load and jump menu activation', () => {
+  const layout = fs.readFileSync(require.resolve('../drug_criteria/site/assets/criterion-layout.js'), 'utf8');
+  const { element, document } = page();
+  const nodes = {};
+  for (const id of ['criterion-current', 'criterion-history']) {
+    const section = element('section');
+    section.append(element('h2'));
+    section.querySelector = selector => selector === ':scope > h2[tabindex="-1"]' ? section.firstElementChild : null;
+    nodes[id] = section;
+  }
+  const [current, history] = Object.values(nodes).map(section => section.firstElementChild);
+  const location = { hash: '#criterion-history' };
+  let click, hashchange;
+  vm.runInNewContext(layout, {
+    document: { getElementById: id => nodes[id], querySelectorAll: () => [], addEventListener: (_, callback) => { click = callback; } },
+    window: { addEventListener: (_, callback) => { hashchange = callback; } },
+    coverageDate: { onChange() {} }, location,
+  });
+  assert.equal(document.activeElement, history);
+  assert.equal(history.scrolled, true);
+
+  const link = element('a');
+  link.href = '#criterion-current';
+  link.closest = () => element('nav');
+  const event = { target: { closest: () => link }, button: 0, preventDefault() { this.defaultPrevented = true; } };
+  click({ ...event, ctrlKey: true });
+  assert.equal(location.hash, '#criterion-history');
+  click(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(location.hash, '#criterion-current');
+  hashchange();
+  assert.equal(document.activeElement, current);
+  assert.equal(current.scrolled, true);
+
+  link.focus();
+  click({ ...event, defaultPrevented: false });
+  assert.equal(document.activeElement, current);
+});

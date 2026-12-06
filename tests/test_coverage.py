@@ -14,6 +14,7 @@ from drug_criteria.contracts.publication import PublicationRecords
 from drug_criteria.site import build as site_build
 from drug_criteria.site.build import approved_output, build_output
 from drug_criteria.site.coverage import coverage_page
+from drug_criteria.site.criterion import criteria_page
 from drug_criteria.site.home import render_index_page
 from drug_criteria.site.inputs import SiteInputs
 from drug_criteria.site.urls import page_slugs
@@ -487,3 +488,62 @@ def test_book_text_allows_sentences_quoted_from_published_permit_records(tmp_pat
     target.write_text(json.dumps({"revisions": [{"ee": [other]}]}, ensure_ascii=False), encoding="utf-8")
     with pytest.raises(ValueError, match=r"^mfds/items/1\.json:[0-9]+$"):
         restricted.validate(tmp_path, ["mfds/items/1.json"])
+
+
+def test_detail_uses_stable_revision_anchors_and_links_inside_collapsed_history(tmp_path, coil_inputs):
+    inputs, documents, _, revisions = coil_inputs
+    content, _ = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
+                                   as_of="20261206")
+    output = tmp_path / "public"
+    build_output(output, replace(inputs, series_documents=documents, coverage=content))
+    procedure = (output / f"criteria/mohw-benefit-{revisions[0][0]}.html").read_text()
+    material = (output / f"criteria/mohw-benefit-{revisions[1][0]}.html").read_text()
+    assert '<nav class="criterion-jump"' not in procedure
+    assert '<a href="#criterion-current">기준</a>' in material
+    assert '<a href="#criterion-history">개정 이력</a>' in material
+    assert '<h2 tabindex="-1">기준</h2>' in material
+    assert '<h2 tabindex="-1">개정 이력</h2>' in material
+    current, history = material.split('<section id="criterion-history">')
+    marker = '<details class="criterion-edition" data-criterion-edition'
+    assert marker + " open>" in current
+    assert marker + ">" in history
+    for number, edition in enumerate((current, history), 1):
+        summary, body = edition.split("</summary>", 1)
+        assert f'id="revision-{number}"' in summary
+        assert "Detachable coil의 급여기준" in summary
+        assert "data-coverage-state" in summary
+        assert 'target="_blank" rel="noopener">보건복지부 보험급여 고시 원문</a>' in body
+
+
+def test_long_criterion_keeps_one_section_open_without_a_jump_menu():
+    record = dict(title="시술 기준", class_no="", class_header="", sequence="1", action="기준",
+                  notice_number="2026-1", effective_date="20260101", notice_date="20260101",
+                  body="1. 급여대상\n" + "조건\n" * 250 + "나. 별도 산정")
+    detail = criteria_page(record, [record], "criteria/one.html", coverage_members={})
+    assert '<nav class="criterion-jump"' not in detail
+    assert '<section id="criterion-current">' in detail
+    assert '<details class="criterion-edition" data-criterion-edition open>' in detail
+    assert detail.index("급여대상") < detail.index("별도 산정") < detail.index("</details>")
+
+    detail = criteria_page(record, [record], "criteria/one.html", coverage_members={},
+                           related=[("일반원칙", "general.html")], siblings=[("다른 기준", "sibling.html")])
+    assert '<a href="#criterion-related">관련 근거</a>' in detail
+    assert '<a href="#criterion-siblings">같은 분류의 급여기준</a>' in detail
+    assert '<section id="criterion-related"><h2 tabindex="-1">관련 근거</h2>' in detail
+    assert '<section class="siblings" id="criterion-siblings"><h2 tabindex="-1">같은 분류의 급여기준</h2>' in detail
+    assert re.search(r'</section>\s*<section id="criterion-related">', detail)
+
+
+def test_short_book_detail_keeps_only_the_approved_link_and_visible_date_evidence(tmp_path, series_inputs):
+    content, books, inputs, sentinels = series_inputs
+    output = tmp_path / "public"
+    approved = stage_fixture(output, content, books, inputs)
+    validate_staged(output, content, books, approved, restricted=BookText())
+    for row, _ in books.values():
+        detail = (output / row["page_path"]).read_text()
+        assert '<nav class="criterion-jump"' not in detail
+        assert 'id="revision-1"' in detail
+        assert "시행일 미상" in detail and "해당일 확인 불가" in detail
+        assert row["title"] not in detail.split("<summary>", 1)[1].split("</summary>", 1)[0]
+        assert row["source_url"] in detail
+        assert all(marker not in detail for marker in sentinels)

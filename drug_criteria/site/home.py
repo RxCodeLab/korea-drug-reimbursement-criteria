@@ -27,6 +27,7 @@ __SEARCH_CSS__
 __INTRO__
 <div id="search-recovery" aria-live="polite"></div>
 <main><div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
+<section id="search-filters" aria-label="검색 결과 필터" hidden></section>
 <div id="results"></div>__SEMANTIC_SECTION__<div id="section-recovery"></div></main>
 <aside id="search-resources">__DRUG_CATALOG____SERIES_CATALOG__<p id="catalog-stats" class="meta"></p></aside>
 <footer>__FOOTER_LABEL__<a href="https://github.com/RxCodeLab/korea-drug-reimbursement-criteria">데이터 수집·검증 과정 보기</a></footer>

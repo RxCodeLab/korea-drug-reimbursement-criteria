@@ -233,7 +233,7 @@ function updateMfdsNotice(){
   }else if(view.criteria.length){
     notice.replaceChildren('급여 적용 여부는 급여기준의 공식 고시에서 확인하세요. ',jump('급여기준으로 이동','sec-criteria'));
   }else{
-    if(data.criteria.state==='ready'&&!document.getElementById('sec-criteria'))root.prepend(criteriaNode([]));
+    if(!Object.keys(activeFilters).length&&data.criteria.state==='ready'&&!document.getElementById('sec-criteria'))root.prepend(criteriaNode([]));
     notice.replaceChildren('급여 적용 여부 확인 ',officialDrugNoticeLink());
   }
 }

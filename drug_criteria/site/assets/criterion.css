@@ -19,3 +19,30 @@ article>:is(.notice-body,.notice-content){margin:.5rem 0}
 .siblings a,article a,.ingredient-search a,.general-principles a,.crumbs a,footer a{display:inline-flex;align-items:center;min-height:44px}}
 article>.hira-credit a{display:inline;font:inherit}
 .crumbs{overflow-wrap:anywhere}
+.criterion-layout{margin-top:.8rem}
+.criterion-sections{min-width:0}
+.criterion-sections>section{scroll-margin-top:1rem}
+.criterion-sections>section+section{margin-top:1.4rem}
+.criterion-sections>section>h2{margin:0 0 .45rem;font-size:1rem;font-weight:650}
+.criterion-sections>section>h2[tabindex]{scroll-margin-top:1rem}
+.criterion-sections>section>h2[tabindex]:focus{outline:2px solid var(--accent);outline-offset:2px}
+.criterion-jump{font-size:.875rem;margin:0 0 .85rem}
+.criterion-jump ul{display:flex;flex-wrap:wrap;gap:.35rem .7rem;list-style:none;padding:0;margin:0}
+.criterion-jump a{display:inline-flex;align-items:center;padding:0 .55rem;min-height:44px;border:1px solid var(--line);border-radius:.35rem}
+.criterion-edition{border:1px solid var(--line);border-radius:.4rem;margin:.45rem 0;overflow-wrap:anywhere}
+.criterion-edition summary{padding:.55rem .7rem;cursor:pointer;background:var(--soft);border-radius:.4rem}
+.criterion-edition summary h3{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:.1rem .6rem;font-size:.9375rem;margin:0;vertical-align:top}
+.criterion-edition .edition-title{flex-basis:100%;font-weight:650}
+.criterion-edition .edition-date{font-size:.875rem;line-height:1.45}
+.criterion-edition .edition-date .revision-date{white-space:normal}
+.criterion-edition article{padding:.4rem .7rem .7rem}
+.notice-body{font-weight:400}
+.notice-clause{font-weight:700}
+.notice-subclause{font-weight:600}
+#criterion-date-status{margin:0 0 .5rem}
+@media(min-width:70rem){
+  .criterion-layout:has(.criterion-jump){display:grid;grid-template-columns:10rem minmax(0,1fr);gap:1.5rem;align-items:start}
+  .criterion-jump{position:sticky;top:1rem;max-height:calc(100vh - 2rem);overflow:auto;border-inline-start:1px solid var(--line)}
+  .criterion-jump ul{display:grid;gap:.15rem}
+  .criterion-jump a{border:0;border-radius:0;min-height:2rem;padding-inline:.75rem}
+}

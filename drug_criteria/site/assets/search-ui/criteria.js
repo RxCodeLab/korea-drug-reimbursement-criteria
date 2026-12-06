@@ -26,11 +26,16 @@ function revisionNode(record,latest,primary=false,recent=null){
     const state=el('span',undefined,'coverage-state');
     Object.assign(state.dataset,{coverageState:'',kind:member.kind,start:member.valid_from||'',
       end:member.valid_to||'',unverified:member.unverified_from||'',
-      checked:member.proof[0]?.checked_through||'',conflicts:JSON.stringify(member.conflicts||[])});
+      checked:member.proof.reduce((latest,item)=>item.checked_through>latest?item.checked_through:latest,''),conflicts:JSON.stringify(member.conflicts||[])});
     coverageDates.paintState(state);
     badges.append(state);
   }
-  head.append(versionHeader(record,' '),badges);
+  if(filterHost&&!record.coverageMember){
+    const status=el('span','해당일 확인 불가','coverage-state');
+    badges.append(status);
+  }
+  if(filterHost&&primary)head.append(el('span',criterionRevisionDate(record),'criterion-care-date'),badges);
+  else head.append(versionHeader(record,' '),badges);
   if(recent)head.append(el('span',`${recent.series?"최근 기록":"최근 개정"} ${criterionRevisionDate(recent)}`,'recent-revision'));
   head.id=`revision-${++revisionId}`;head.tabIndex=-1;
   const source=el('p',undefined,'meta revision-source');
@@ -46,7 +51,8 @@ function revisionNode(record,latest,primary=false,recent=null){
       link.href=url;link.target='_blank';link.rel='noopener';source.append(link);
     }else source.append(label);
   }else{
-    const link=noticeLink(record.sequence,record.series?'보건복지부 보험급여 고시 원문':'보건복지부 고시 원문');
+    const sourceName=record.series?'보건복지부 보험급여 고시 원문':'보건복지부 고시 원문';
+    const link=noticeLink(record.sequence,filterHost&&primary?criterionNoticeHeading(record)||sourceName:sourceName);
     if(record.source_url)link.href=record.source_url;
     source.append(link);
   }
@@ -57,10 +63,17 @@ function revisionNode(record,latest,primary=false,recent=null){
     credit.append(link,record.attribution.terms?` · ${record.attribution.terms}`:'');
   }
   const summary=el('summary');
-  const openLabel=record.book_pages?'수록 본문 보기':
+  const openLabel=filterHost&&primary?'관련 근거':record.book_pages?'수록 본문 보기':
     primary?(latest?'최신 기준 본문 보기':'일치 개정 본문 보기'):'기준 본문 펼치기';
-  summary.append(el('span',openLabel,'show-body'),el('span','기준 본문 접기','hide-body'));
-  revision.append(head,source);
+  summary.append(el('span',openLabel,'show-body'),el('span',filterHost&&primary?'관련 근거 접기':'기준 본문 접기','hide-body'));
+  if(filterHost&&primary){
+    const {area,cancer,line}=criterionFacets(record);
+    const row=el('div',undefined,'criterion-facts');
+    const areaText=[area,cancer,line].filter(Boolean).join(' · ')||'영역 미확인';
+    row.append(el('span',areaText,'criterion-area'),head,source);
+    revision.append(row);
+  }else revision.append(head,source);
+  let attachment;
   if(record.attachment_name){
     const locator=record.source_locator.comparison||record.source_locator;
     const position=[`첨부 ${record.attachment_ordinal}번`,record.attachment_name];
@@ -69,7 +82,8 @@ function revisionNode(record,latest,primary=false,recent=null){
       const [first,last]=locator.rows;
       position.push(`행 ${first===last?first:`${first}~${last}`}`);
     }
-    revision.append(el('p',position.join(' · '),'meta attachment'));
+    attachment=el('p',position.join(' · '),'meta attachment');
+    if(!filterHost||!primary)revision.append(attachment);
   }
   const evidence=[
     record.valid_to?`${dateLabel(record.valid_to)} 종료 (해당일 제외)`:'',
@@ -78,9 +92,14 @@ function revisionNode(record,latest,primary=false,recent=null){
     record.partial?'본문 일부만 확인':'',
   ].filter(Boolean);
   if(evidence.length)revision.append(el('p',evidence.join(' · '),'meta'));
-  if(record.link_only)return revision;
+  if(record.link_only){if(filterHost&&primary&&attachment)revision.append(attachment);return revision;}
   if(record.series&&record.attribution)revision.append(credit);
   revision.append(lazyDetails(summary,details=>{
+    if(filterHost&&primary){
+      if(attachment)details.append(attachment);
+      const classification=record.classDisplay||record.class_header;
+      if(classification)details.append(el('p',classification,'meta'));
+    }
     const {body,hasSections}=noticeBody(record);
     details.append(body);
     if(hasSections||Array.from(record.body).length>=600)details.append(jump('시행일·원문 링크로 돌아가기',head.id));
@@ -112,11 +131,13 @@ function criterionNode(items){
   };
   article.append(drawRevision(newest,true));
   const meta=[];
-  if(newest.series_label)meta.push(newest.series_label);
-  if(newest.classDisplay)meta.push(newest.classDisplay);
-  else if(distinctClassHeader(newest))meta.push(newest.class_header);
+  if(newest.series_label&&!filterHost)meta.push(newest.series_label);
+  if(!filterHost){
+    if(newest.classDisplay)meta.push(newest.classDisplay);
+    else if(distinctClassHeader(newest))meta.push(newest.class_header);
+  }
   const revisionCount=data.criteria.revisionsOf.get(newest.key)||items.length;
-  if(!newest.book_pages)meta.push(newest.hira_url&&revisionCount===1?'기준 1건 수록':`개정 이력 ${revisionCount.toLocaleString()}건`);
+  if(!filterHost&&!newest.book_pages)meta.push(newest.hira_url&&revisionCount===1?'기준 1건 수록':`개정 이력 ${revisionCount.toLocaleString()}건`);
   if(meta.length)article.append(el('p',meta.join(' · '),'meta'));
   if(newest.aliases&&!newest.book_pages){
     const[ingredient,brands]=newest.aliases.split('\n');
@@ -133,7 +154,16 @@ function criterionNode(items){
   criterionParts.set(article,{items,latest,heading,earlier,partsByRevision});
   return article;
 }
+function filteredCriteria(terms){
+  const records=matching(data.criteria.rows,terms);
+  return groupCriteria(records.filter(record=>matchesFilters(criterionFacets(record))),terms);
+}
+function countsComplete(){
+  return data.criteria.state==='ready'&&data.documents.state==='ready'&&
+    ['ready','short','none'].includes(view.products.state)&&(!coveragePin||data.coverage.state==='ready');
+}
 function criteriaCount(count){
+  if(filterHost&&count&&!countsComplete())return '급여기준';
   if(!count)return coveragePin&&data.coverage.state!=='ready'?'현재 검색 자료에서 일치하는 급여기준 없음':'일치하는 급여기준 없음';
   return `급여기준 ${count.toLocaleString()}개${coveragePin&&data.coverage.state!=='ready'?' (현재 검색 자료)':''}`;
 }
@@ -227,14 +257,14 @@ function reconcileCriteria(list,groups){
   }
   const left=groups.length-shown.length;
   more.hidden=!left;
-  if(left)more.textContent=`남은 급여기준 ${left.toLocaleString()}개 더 보기`;
+  if(left)more.textContent=filterHost&&!countsComplete()?'급여기준 더 보기':`남은 급여기준 ${left.toLocaleString()}개 더 보기`;
   if(focused===more&&!left)focusTarget=heading;
   if(focusTarget&&focusTarget!==document.activeElement)focusTarget.focus({preventScroll:true});
 }
 function updateCriteria(){
   const terms=queryTerms();
   if(!view||view.query!==terms.join(' ')){render();return}
-  view.criteria=groupCriteria(matching(data.criteria.rows,terms),terms);
+  view.criteria=filteredCriteria(terms);
   if(view.criteria.length&&view.criteriaList)reconcileCriteria(view.criteriaList,view.criteria);
   else{
     document.getElementById('sec-criteria')?.remove();

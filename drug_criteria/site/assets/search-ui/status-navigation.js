@@ -52,10 +52,10 @@ function setStatus(links=[],empty=false){
   const local=failures.filter(failure=>!top.includes(failure));
   updateRows(status,statusRows,stateNotes(empty,local));
   const documentCount=view?.documents.length||0;
-  updateRows(recovery,recoveryRows,top.length?[[`${top.map(failure=>failure.id+failure.message).join('|')}:${documentCount}:${view?.query}`,()=>{
+  updateRows(recovery,recoveryRows,top.length?[[`${top.map(failure=>failure.id+failure.message).join('|')}:${documentCount}:${view?.query}:${matchesFilters(documentFacets)}`,()=>{
     const panel=failurePanel(allFailed?'검색 자료를 불러오지 못했습니다':criteriaFailure.message,top);
-    if(documentCount){
-      const link=jump(resultCountLabel(documentsLabel,documentCount,'건'),'sec-docs');
+    if(documentCount&&matchesFilters(documentFacets)){
+      const link=jump(filterHost?documentsLabel:resultCountLabel(documentsLabel,documentCount,'건'),'sec-docs');
       link.className='jump-link recovery-documents';panel.append(link);
     }
     return panel;
@@ -119,10 +119,10 @@ function stateNotes(empty,localFailures){
       }]);
     }else message(`failed:${failure.id}`,failure.message);
   }
-  if(empty)notes.push([`empty:${view.query}:${data.coverage.state}`,()=>{
+  if(empty)notes.push([`empty:${view.query}:${data.coverage.state}:${JSON.stringify(activeFilters)}`,()=>{
     const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
     edit.type='button';edit.addEventListener('click',()=>{q.focus();q.select()});
-    const note=el('p','기준명, 성분명, 제품명 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요.');
+    const note=el('p',Object.keys(activeFilters).length?'필터를 해제하거나 조건을 바꿔 보세요.':'기준명, 성분명, 제품명 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요.');
     const source=el('p',undefined,'empty-official-source');
     source.append(officialDrugNoticeLink(),' 또는 ',officialHiraCriteriaLink(),'에서 급여기준을 확인하세요.');
     if(coveragePin){
@@ -137,14 +137,17 @@ function stateNotes(empty,localFailures){
   return notes;
 }
 const syncUrl=()=>{
-  if(!coveragePin){
+  if(!coveragePin&&!filterHost){
     history.replaceState(null,'',queryTerms().length?`?q=${encodeURIComponent(committedQuery.trim())}`:location.pathname);
     return;
   }
   const url=new URL(location.href);
   if(queryTerms().length)url.searchParams.set('q',committedQuery.trim());else url.searchParams.delete('q');
+  if(filterHost)for(const key of Object.keys(filterFields)){
+    if(activeFilters[key])url.searchParams.set(key,activeFilters[key]);else url.searchParams.delete(key);
+  }
   history.replaceState(null,'',url);
-  coverageDates.refreshLinks();
+  coverageDates?.refreshLinks();
 };
 let renderTimer=null;const scheduleRender=()=>{clearTimeout(renderTimer);renderTimer=setTimeout(render,150)};
 function render(){
@@ -158,12 +161,13 @@ function render(){
   if(document.body.className!==layout)document.body.className=layout;
   document.title=terms.length?`${committedQuery.trim()} - ${pageTitle}`:pageTitle;
   if(!terms.length){
+    updateFilters?.();
     setStatus();
     return;
   }
   const products=productTerms(terms);
   const productState=products.length?'loading':terms.some(term=>Array.from(term).length<2)?'short':'none';
-  view={query:terms.join(' '),criteria:groupCriteria(matching(data.criteria.rows,terms),terms),
+  view={query:terms.join(' '),criteria:filteredCriteria(terms),
         products:{state:productState},documents:matching(data.documents.rows,terms)};
   if(view.criteria.length)root.append(criteriaNode(view.criteria));
   view.documentsSection=documentsNode(view.documents,terms);
@@ -173,20 +177,35 @@ function render(){
   ensureDocuments();
 }
 function renderStatus(){
-  const productCount=view.products.state==='ready'?view.products.matches.length:0;
+  updateFilters?.();
+  const showProductsSection=matchesFilters(productFacets);
+  const showDocumentsSection=matchesFilters(documentFacets);
+  const productsSection=document.getElementById('sec-mfds');
+  if(productsSection)productsSection.hidden=!showProductsSection;
+  if(view.documentsSection)view.documentsSection.hidden=!showDocumentsSection;
+  const productCount=showProductsSection&&view.products.state==='ready'?view.products.matches.length:0;
   const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&['ready','short','none'].includes(view.products.state);
+  const documentCount=showDocumentsSection?view.documents.length:0;
   const coveragePending=coveragePin&&['idle','loading'].includes(data.coverage.state);
   const provisional=coveragePin&&data.coverage.state!=='ready';
+  const hasCounts=!filterHost||countsComplete();
+  if(filterHost&&view.criteriaList&&!view.criteriaList.more.hidden){
+    const left=view.criteria.length-view.criteriaList.visible;
+    view.criteriaList.more.textContent=hasCounts?`남은 급여기준 ${left.toLocaleString()}개 더 보기`:'급여기준 더 보기';
+  }
+  const title=view.documentsSection?.firstElementChild?.firstElementChild;
+  if(filterHost&&title?.firstElementChild)title.firstElementChild.textContent=hasCounts
+    ?`${documentsLabel} ${documentCount.toLocaleString()}건`:documentsLabel;
   const heading=document.getElementById('sec-criteria')?.firstElementChild;
   if(heading){
     const label=criteriaCount(view.criteria.length);
     if(heading.textContent!==label)heading.textContent=label;
   }
-  const documentsOnly=complete&&!provisional&&view.documents.length>0&&!view.criteria.length&&!productCount;
+  const documentsOnly=complete&&!provisional&&documentCount>0&&!view.criteria.length&&!productCount;
   const count=(n,label,unit,id,destinationLabel)=>{
     if(!n)return null;
     const shortcut=documentsOnly&&id==='sec-docs';
-    const text=destinationLabel||(shortcut?'고시 목록으로 이동':`${label} ${n.toLocaleString()}${unit}`);
+    const text=!hasCounts?label:destinationLabel||(shortcut?'고시 목록으로 이동':`${label} ${n.toLocaleString()}${unit}`);
     const link=countRows.get(id)||jump(text,id);
     if(link.textContent!==text)link.textContent=text;
     link.className=shortcut?'jump-link documents-shortcut':'jump-link';
@@ -198,9 +217,9 @@ function renderStatus(){
     count(view.criteria.length,'급여기준','개','sec-criteria',
       provisional?criteriaCount(view.criteria.length):null),
     count(productCount,'식약처 허가 품목','개',productName?'mfds-product':'sec-mfds',productLabel),
-    data.criteria.state!=='failed'&&count(view.documents.length,'관련 고시·첨부','건','sec-docs'),
+    data.criteria.state!=='failed'&&count(documentCount,'관련 고시·첨부','건','sec-docs'),
   ].filter(Boolean);
   const empty=complete&&!coveragePending&&!links.length;
   setStatus(links,empty);
-  updateDocumentScope(documentsOnly);
+  updateDocumentScope(documentsOnly&&!Object.keys(activeFilters).length);
 }

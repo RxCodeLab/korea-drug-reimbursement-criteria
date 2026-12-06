@@ -40,7 +40,7 @@ const CoverageDate=(()=>{
     const done=document.getElementById('care-date-done');
     const cancel=document.getElementById('care-date-cancel');
     const error=document.getElementById('care-date-error');
-    const originalHrefs=new WeakMap();
+    const originalHrefs=new WeakMap(),listeners=[];
     function carry(anchor){
       if(!anchor)return;
       const raw=originalHrefs.get(anchor)??anchor.getAttribute('href');
@@ -51,6 +51,9 @@ const CoverageDate=(()=>{
       const params=new URLSearchParams(location.search);
       if(params.has('date'))url.searchParams.set('date',params.get('date'));
       if(params.has('q')&&!url.searchParams.has('q'))url.searchParams.set('q',params.get('q'));
+      for(const key of ['area','type','cancer','line']){
+        if(params.has(key)&&!url.searchParams.has(key))url.searchParams.set(key,params.get(key));
+      }
       anchor.href=url.href;
     }
     function paintState(element){
@@ -77,6 +80,7 @@ const CoverageDate=(()=>{
       }
       for(const element of document.querySelectorAll('[data-coverage-state]'))paintState(element);
       refreshLinks();
+      for(const listener of listeners)listener(value);
     }
     function refreshDay(){
       clearTimeout(midnightTimer);
@@ -148,7 +152,7 @@ const CoverageDate=(()=>{
     document.addEventListener('click',onLink,true);
     document.addEventListener('auxclick',onLink,true);
     paint();
-    return {paintState,refreshLinks,carry};
+    return {paintState,refreshLinks,carry,onChange:listener=>{listeners.push(listener);listener(current())}};
   }
   return {valid,today,iso,state,memberKey,forRecord,init};
 })();

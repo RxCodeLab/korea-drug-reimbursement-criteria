@@ -8,7 +8,7 @@ const script = fs.readFileSync(require.resolve('../drug_criteria/site/assets/sea
   .replace('__ACTION_LABELS__', '{}').replace('__ROLE_RANKS__', '{}')
   .replace('__PRODUCT_SUFFIXES__', '[]').replace('__MFDS_BUILD__', '"current"');
 
-function page(search = '', respond = () => [], coverage = {}) {
+function page(search = '', respond = () => [], coverage = {}, {filters = false, mobile = false} = {}) {
   const nodes = new Map(), calls = [], urls = [];
   const descendants = node => node.children.flatMap(child => typeof child === 'object' ? [child, ...descendants(child)] : []);
   const document = {
@@ -83,10 +83,12 @@ function page(search = '', respond = () => [], coverage = {}) {
   document.createDocumentFragment = () => element('#fragment');
   for (const key of ['#q', '.bar', '.bar-input', '#search-scope', '#query-help', '#search-resources', '#result-counts', '#status', '#results', '#intro',
     '#search-recovery', '#section-recovery', '#catalog-stats']) nodes.set(key, element('div'));
+  if (filters) nodes.set('#search-filters', element('section'));
   nodes.get('.bar').height = 85.5;
   nodes.get('.bar-input').height = 53.5;
   nodes.get('.bar-input').append(nodes.get('#q'), nodes.get('#query-help'));
   const guidance = nodes.get('#search-scope'), main = element('main');
+  if (filters) main.append(nodes.get('#search-filters'));
   main.append(nodes.get('#results'), nodes.get('#section-recovery'));
   const resources = nodes.get('#search-resources');
   resources.append(nodes.get('#catalog-stats'));
@@ -111,7 +113,7 @@ function page(search = '', respond = () => [], coverage = {}) {
       if (url === coverage.pin?.content) return coverage.fetch();
       return { ok: true, json: async () => respond(url, options) };
     },
-    setTimeout, clearTimeout, matchMedia: query => ({ matches: query.includes('coarse') }), console,
+    setTimeout, clearTimeout, matchMedia: query => ({ matches: query.includes('coarse') || (mobile && query.includes('max-width')) }), console,
   });
   const run = code => vm.runInContext(code, context);
   if (coverage.useDateController) {

@@ -149,3 +149,29 @@ details[open]>summary::after{transform:translateY(-30%) rotate(225deg)}
   .criterion-revision.is-primary>.rev{margin-top:0}
   .catalog ul{columns:1}
 }
+#search-filters{margin:.65rem 0 .85rem}
+#search-filters [hidden],#results>section[hidden],.filter-panel[hidden]{display:none}
+.filter-fields,.filter-selected{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.filter-field{display:inline-flex;align-items:center;gap:.45rem;max-width:100%;padding:0 .65rem;border:1px solid var(--control-line);border-radius:1.4rem;background:var(--soft);font-size:.875rem}
+.filter-field span{font-weight:600;white-space:nowrap}
+.filter-field select{font:inherit;color:var(--fg);background:transparent;border:0;min-height:2.25rem;min-width:0;max-width:100%}
+.filter-selected:not(:empty){margin-top:.45rem}
+#search-filters button{min-height:2.25rem;padding:.2rem .7rem;border:1px solid var(--control-line);border-radius:1.4rem;background:var(--bg);color:var(--accent);font:inherit;font-size:.875rem;cursor:pointer}
+#search-filters .filter-remove{background:var(--soft)}
+#search-filters .filter-clear{border-color:transparent;text-decoration:underline}
+.filter-open,.filter-apply,.filter-cancel{display:none}
+.criterion-revision.is-primary:has(.criterion-facts){display:block}
+.criterion-facts{display:grid;grid-template-columns:minmax(6rem,1fr) minmax(12rem,2fr) minmax(9rem,1.2fr);gap:.25rem .75rem;align-items:baseline;margin:.1rem 0 .45rem;font-size:.875rem}
+.criterion-facts .revision{font-size:inherit}
+.criterion-facts .revision-badges{display:inline-flex;flex-wrap:wrap;gap:.2rem;white-space:normal}
+.criterion-facts .revision-source{margin:0}
+.criterion-area{color:var(--muted);font-weight:600}
+@media(max-width:600px){
+  .filter-open,.filter-apply,.filter-cancel{display:inline-block}
+  #search-filters button,.filter-field select{min-height:44px}
+  .filter-panel:not([hidden]){margin-top:.45rem;padding:.65rem;border:1px solid var(--line);border-radius:.45rem}
+  .filter-fields{display:grid;margin-bottom:.45rem}
+  .filter-field{justify-content:space-between}
+  .filter-apply{margin-inline-end:.45rem}
+  .criterion-facts{grid-template-columns:minmax(0,1fr);gap:.15rem}
+}

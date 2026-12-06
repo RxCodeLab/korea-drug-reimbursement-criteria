@@ -60,6 +60,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             return members.get((record["identity"], record["sequence"].rsplit(":", 1)[-1]))
         return None
 
+    layout = coverage_members is not None
     current = member_for(newest)
     if current is not None:
         heading = f'{current["title_display"]} · {newest["series_label"]}'
@@ -95,21 +96,38 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         f'<link rel="canonical" href="{html_escape(canonical)}">',
         json_ld({"@context": "https://schema.org", "@graph": graph}),
         f"<style>{compact_css('site.css')}{compact_css('criterion.css')}</style>"
-        + (coverage_style() if current is not None else "") + "</head><body>",
+        + (coverage_style() if layout else "") + "</head><body>",
         f'<nav class="crumbs meta"><a href="../"{coverage_link}>{site_name}</a> › '
         f'{crumb}</nav>',
         f"<main><h1>{html_escape(title)}</h1>",
     ]
     if current is not None:
         parts.append('<p class="meta"><a href="../coverage/index.html" data-coverage-link>수록 범위</a></p>' + DATE_CONTROL)
-    if series and len(items) > 1:
+    elif layout:
+        parts.append(DATE_CONTROL.replace("보험급여 기준 이력에 적용", "진료일 기준"))
+    if layout:
+        sections = [("criterion-current", "기준")]
+        if len(items) > 1:
+            sections.append(("criterion-history", "개정 이력"))
+        if names or related:
+            sections.append(("criterion-related", "관련 근거"))
+        if siblings:
+            sections.append(("criterion-siblings", "같은 분류의 급여기준"))
+        long_page = len(items) > 1 or sum(len(row["body"]) for row in items) >= 600 or len(sections) > 2
+        parts.append('<div class="criterion-layout">')
+        if len(sections) > 1 and long_page:
+            links = "".join(f'<li><a href="#{key}">{label}</a></li>' for key, label in sections)
+            parts.append(f'<nav class="criterion-jump" aria-label="구역 바로가기"><ul>{links}</ul></nav>')
+        parts.append('<div class="criterion-sections"><section id="criterion-current">'
+                     '<h2 tabindex="-1">기준</h2><p id="criterion-date-status" class="meta" role="status" hidden></p>')
+    if not layout and series and len(items) > 1:
         revisions = "".join(
             f'<li><a href="#revision-{i}">{revision_date(record)}</a></li>'
             for i, record in enumerate(items, 1)
         )
         parts.append(f'<details class="catalog"><summary>시행일별 이력 {len(items)}건</summary><ul>{revisions}</ul></details>')
     context = []
-    if not series:
+    if not series and not layout:
         label = "기준 1건 수록" if len(items) == 1 and newest.get("hira_url") else f"개정 이력 {len(items)}건"
         context.append(f'<p class="meta">{label}</p>')
     if names:
@@ -143,7 +161,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         body, has_sections = ("", False) if record.get("link_only") else criterion_body_html(
             record, hira, revision_id, record["title"])
         revision_title = (f'<p class="revision-title">{html_escape(record["title"])}</p>'
-                          if record["title"] != title else "")
+                          if not layout and record["title"] != title else "")
         back_link = ""
         if has_sections or len(raw_body) >= 600:
             back_link = f'<a href="#{revision_id}">시행일·원문 링크로 돌아가기</a>'
@@ -155,6 +173,8 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             badge += f'<span class="badge" data-kind="{action}">{action}</span>'
         if member is not None:
             badge += state_markup(member)
+        elif layout:
+            badge += '<span class="coverage-state">해당일 확인 불가</span>'
         notice = "" if hira and not series else notice_heading(record)
         notice_html = f'<span class="revision-date">{html_escape(notice)}</span> ' if notice else ""
         effective = revision_date(record)
@@ -171,23 +191,54 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         evidence_html = f'<p class="meta">{" · ".join(evidence)}</p>' if evidence else ""
         recent = (f'<span>최근 개정 {html_escape(iso_date(newest["effective_date"]))} 시행</span>'
                   if number == 1 and record is not newest else "")
+        heading_html = (
+            f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date">{html_escape(effective)}</span> '
+            f'{notice_html}<span class="revision-badges">{badge}</span>{recent}</h2>'
+        )
+        if layout:
+            evidence_badge = ' · 종료일 미확인' if record.get("end_unknown") else ""
+            edition_title = (f'<span class="edition-title">{html_escape(record["title"])}</span>'
+                             if len(items) > 1 else "")
+            heading_html = (
+                f'<h3 id="{revision_id}" tabindex="-1">{edition_title}'
+                f'<span class="edition-date">{html_escape(effective)}{evidence_badge} {notice_html}</span>'
+                f'<span class="revision-badges">{badge}</span>{recent}</h3>'
+            )
+            if number == 2:
+                parts.append('</section><section id="criterion-history"><h2 tabindex="-1">개정 이력</h2>')
+            opened = " open" if number == 1 else ""
+            parts.append(f'<details class="criterion-edition" data-criterion-edition{opened}>'
+                         f'<summary>{heading_html}</summary>')
+            heading_html = ""
         parts.append(
             f'<article data-title="{html_escape(record["title"])}" data-date="{html_escape(date)}" '
             f'data-notice="{html_escape(record["notice_number"])}" data-url="{html_escape(notice_url)}">'
-            f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date">{html_escape(effective)}</span> '
-            f'{notice_html}'
-            f'<span class="revision-badges">{badge}</span>{recent}</h2>'
+            f"{heading_html}"
             f'{revision_title}<p class="meta">{source}</p>{attachment}{credit_html}{evidence_html}'
             f'{body}{back_link}</article>'
         )
+        if layout:
+            parts.append("</details>")
         if number == 1 and related:
             links = ", ".join(f'<a href="{path}">{html_escape(label)}</a>' for label, path in related)
-            parts.append(f'<p class="meta general-principles">함께 적용되는 일반원칙: {links}</p>')
+            general = f'<p class="meta general-principles">함께 적용되는 일반원칙: {links}</p>'
+            (context if layout else parts).append(general)
+    if layout:
+        parts.append("</section>")
+    if layout and context:
+        parts.append('<section id="criterion-related"><h2 tabindex="-1">관련 근거</h2>')
     if context:
         parts.append('<div class="criterion-context">' + "".join(context) + '</div>')
+        if layout:
+            parts.append("</section>")
     if siblings:
         links = "".join(f'<li><a href="{path}">{html_escape(label)}</a></li>' for label, path in siblings)
-        parts.append(f'<section class="siblings"><h2>같은 분류의 급여기준</h2><ul>{links}</ul></section>')
+        sibling_id = ' id="criterion-siblings"' if layout else ""
+        focusable = ' tabindex="-1"' if layout else ""
+        parts.append(f'<section class="siblings"{sibling_id}><h2{focusable}>같은 분류의 급여기준</h2>'
+                     f'<ul>{links}</ul></section>')
+    if layout:
+        parts.append("</div></div>")
     parts.append("</main>\n<footer>" + FOOTER_LABEL_PLACEHOLDER + '<a href="'
                  + REPO_URL + '">데이터 수집·검증 과정 보기</a></footer>')
     if any('class="notice-table"' in part for part in parts):
@@ -197,8 +248,9 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                      'for(const table of article.querySelectorAll(".notice-table"))'
                      'NoticeTables.detail(table,{title,effective_date:date,notice_number:notice,url});'
                      '}</script>')
-    if coverage_members is not None:
+    if layout:
         parts.append(date_script())
+        parts.append(f'<script>{(ASSETS / "criterion-layout.js").read_text(encoding="utf-8")}</script>')
     parts.append("</body></html>")
     return chr(10).join(parts)
 

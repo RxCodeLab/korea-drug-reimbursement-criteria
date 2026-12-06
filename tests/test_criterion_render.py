@@ -1,8 +1,10 @@
 import hashlib
 import json
+import re
 import shutil
 import sqlite3
 from collections import Counter
+from html import unescape
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -25,6 +27,18 @@ from drug_criteria.search.indexes import build_index, criteria_index_bytes, docu
 from drug_criteria.site.criterion import criteria_page
 from drug_criteria.site.presentation.body import criterion_body_html
 from drug_criteria.contracts.table_records import view_ranges
+
+
+@pytest.mark.parametrize("hira", [False, True])
+def test_criterion_prose_emphasizes_only_source_clause_markers(hira):
+    body = ("1. 적용 기준\r\n  가. 급여대상: 1)~2) 중 하나\r\n\r\n"
+            "   1) STS score > 8%\n     가) 기존 조건 & 각주\n  나. 별도 산정\n"
+            "3.5 mg 투여\n* 각주에 있는 1) 참조")
+    markup, has_sections = criterion_body_html({"body": body}, hira, "revision-1")
+    assert has_sections
+    assert re.findall(r'<span class="notice-clause">(.*?)</span>', markup) == ["1.", "가.", "나."]
+    assert re.findall(r'<span class="notice-subclause">(.*?)</span>', markup) == ["1)", "가)"]
+    assert unescape(re.sub(r"<[^>]+>", "", markup))[1:] == body
 
 
 def load_criterion(sequence, title):

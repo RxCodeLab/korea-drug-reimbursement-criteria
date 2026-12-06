@@ -14,6 +14,9 @@ const countRows=new Map(),statusRows=new Map(),recoveryRows=new Map(),sectionRec
 if(status.firstElementChild)statusRows.set('criteria-loading',status.firstElementChild);
 const data={coverage:{state:'idle',members:null},criteria:{rows:null,latest:new Map(),revisionsOf:new Map(),state:'loading'},mfds:{full:null,promise:null,state:'idle'},documents:{rows:null,state:'idle'}};
 let view=null;
+const filterHost=document.querySelector('#search-filters');
+let activeFilters=filterHost?filtersFromUrl():{};
+const updateFilters=filterHost?createFilters(filterHost):null;
 const initialQuery=new URLSearchParams(location.search).get('q');
 if(initialQuery!==null)q.value=initialQuery;
 let committedQuery=q.value,composing=false;
