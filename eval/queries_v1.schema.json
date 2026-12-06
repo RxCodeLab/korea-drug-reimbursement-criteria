@@ -1,0 +1,563 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Unified coverage search evaluation query v1",
+  "description": "Validate each UTF-8 JSONL record separately.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "query_id": {
+      "type": "string",
+      "pattern": "^A[0-9]{3}$"
+    },
+    "split": {
+      "enum": [
+        "tuning",
+        "locked_regression"
+      ]
+    },
+    "query": {
+      "type": "string",
+      "minLength": 1
+    },
+    "care_date": {
+      "$ref": "#/$defs/date"
+    },
+    "area": {
+      "enum": [
+        "약제",
+        "행위",
+        "치료재료",
+        "본인부담·제도"
+      ]
+    },
+    "intent": {
+      "enum": [
+        "exact_code",
+        "name",
+        "alias",
+        "clinical_phrase",
+        "related_billing",
+        "date_specific"
+      ]
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "regime": {
+          "const": "국민건강보험"
+        },
+        "projection": {
+          "enum": [
+            "citation_targets",
+            "ledger_research"
+          ]
+        },
+        "source_series": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "filters": {
+          "type": "object",
+          "properties": {
+            "cancer": {
+              "type": "string",
+              "minLength": 1
+            },
+            "line": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "regime",
+        "projection",
+        "source_series",
+        "filters"
+      ],
+      "additionalProperties": false
+    },
+    "verification": {
+      "enum": [
+        "verified",
+        "unverified"
+      ]
+    },
+    "expected_date_state": {
+      "enum": [
+        "in_force",
+        "prior_text_observed",
+        "snapshot",
+        "unverified",
+        "mixed"
+      ]
+    },
+    "rank_mode": {
+      "enum": [
+        "ordered",
+        "relevance_sample"
+      ]
+    },
+    "expected_top_subjects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/subject"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "allowed_related": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/subject"
+      },
+      "uniqueItems": true
+    },
+    "forbidden": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/forbidden"
+      },
+      "uniqueItems": true
+    },
+    "assertions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "unknown": {
+      "type": "string",
+      "minLength": 1
+    },
+    "broad": {
+      "type": "object",
+      "properties": {
+        "matching_ledger_items_all_revisions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matching_ledger_items_active_on_care_date": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "published_explorable_count": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "matching_ledger_items_all_revisions",
+        "matching_ledger_items_active_on_care_date",
+        "published_explorable_count"
+      ],
+      "additionalProperties": false
+    },
+    "history": {
+      "type": "object",
+      "properties": {
+        "total_items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "items_with_date_active_revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "series": {
+                "type": "string",
+                "minLength": 1
+              },
+              "item_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "revision_id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{16}$"
+              }
+            },
+            "required": [
+              "series",
+              "item_id",
+              "revision_id"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "basis": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "total_items",
+        "items_with_date_active_revision",
+        "references",
+        "basis"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "query_id",
+    "split",
+    "query",
+    "care_date",
+    "area",
+    "intent",
+    "scope",
+    "verification",
+    "expected_date_state",
+    "rank_mode",
+    "expected_top_subjects",
+    "allowed_related",
+    "forbidden"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "verification": {
+            "const": "unverified"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "unknown"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "unknown"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "rank_mode": {
+            "const": "relevance_sample"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "broad"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$",
+      "description": "Calendar service date in KST, YYYYMMDD."
+    },
+    "subject": {
+      "type": "object",
+      "properties": {
+        "series": {
+          "type": "string",
+          "minLength": 1
+        },
+        "item_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date_state": {
+          "enum": [
+            "in_force",
+            "prior_text_observed",
+            "snapshot",
+            "unverified"
+          ]
+        },
+        "valid_from": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "valid_to": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "clauses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/clause"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "series",
+        "item_id",
+        "revision_id",
+        "title",
+        "date_state",
+        "valid_from",
+        "valid_to",
+        "clauses"
+      ],
+      "additionalProperties": false
+    },
+    "clause": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expected": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "path",
+        "expected",
+        "sources"
+      ],
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "publisher": {
+          "enum": [
+            "보건복지부",
+            "건강보험심사평가원"
+          ]
+        },
+        "notice_no": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]+$"
+        },
+        "edition": {
+          "type": "string",
+          "minLength": 1
+        },
+        "issued": {
+          "$ref": "#/$defs/date"
+        },
+        "attachment": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attachment_ordinal": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "archive_member": {
+          "type": "string",
+          "minLength": 1
+        },
+        "archive_member_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://([a-z0-9-]+\\.)*(law\\.go\\.kr|hira\\.or\\.kr)/"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ledger_locator": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "object",
+                      "minProperties": 1
+                    }
+                  ]
+                },
+                "physical_pages": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                },
+                "clause_or_row": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "ledger_locator"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ledger_locator": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "cells": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[A-Z]+[1-9][0-9]*$"
+                      },
+                      "minItems": 1,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "sheet",
+                    "cells"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "ledger_locator"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "publisher",
+        "notice_no",
+        "edition",
+        "issued",
+        "attachment",
+        "sha256",
+        "url",
+        "location"
+      ],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "archive_member": [
+          "archive_member_sha256"
+        ],
+        "archive_member_sha256": [
+          "archive_member"
+        ]
+      }
+    },
+    "forbidden": {
+      "type": "object",
+      "properties": {
+        "series": {
+          "type": "string",
+          "minLength": 1
+        },
+        "item_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "surface": {
+          "enum": [
+            "applicable_results"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "series",
+        "item_id",
+        "surface",
+        "reason",
+        "sources"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
