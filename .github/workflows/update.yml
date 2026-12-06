@@ -33,6 +33,7 @@ on:
     - cron: "23 12 * * 1-5"
     # 토요일 저녁: 전량 열거 (`python -m drug_criteria.cli.fetch_mfds --full`). 일요일은 실행하지 않는다.
     - cron: "23 12 * * 6"
+    - cron: "23 14 * * 1-6"
 
 concurrency:
   group: drug-criteria-publication
@@ -42,7 +43,42 @@ permissions:
   contents: read
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Decide whether to run
+        id: decide
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+          run = "true"
+          if os.environ.get("SCHEDULE") == "23 14 * * 1-6":
+              today = datetime.now(timezone(timedelta(hours=9))).strftime("%Y%m%d")
+              try:
+                  last = json.loads(Path("data/collection.json").read_text(encoding="utf-8")).get("last_success_date")
+              except (OSError, ValueError):
+                  last = None
+              if last == today:
+                  run = "false"
+                  print(f"오늘({today}) 수집이 이미 완료되어 보충 실행을 건너뜁니다.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"run={run}\n")
+          PY
   build:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     outputs:
@@ -53,7 +89,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || 'refs/heads/main' }}
+          fetch-depth: ${{ github.event_name == 'push' && 1 || 0 }}
           persist-credentials: false
       - name: Install rhwp
         shell: bash
@@ -86,6 +123,7 @@ jobs:
       - name: Run search script tests
         run: node --test tests/*.test.js
       - name: Fetch law notices
+        if: github.event_name != 'push'
         id: fetch_law
         continue-on-error: true
         env:
@@ -108,21 +146,30 @@ jobs:
           restore-keys: |
             qa-reviewed-v1-
       - name: Check ministry supplementary attachments
+        if: github.event_name != 'push'
+        run: python -m drug_criteria.cli.fetch_qa_sources mohw --new --output "$RUNNER_TEMP/qa-review"
+      - name: Restore reviewed supplementary attachments
+        env:
+          OFFLINE: ${{ github.event_name == 'push' }}
+        shell: bash
         run: |
-          python -m drug_criteria.cli.fetch_qa_sources mohw --new --output "$RUNNER_TEMP/qa-review"
-          python -m drug_criteria.cli.fetch_qa_sources restore --cache "$RUNNER_TEMP/qa-cache"
+          args=(--cache "$RUNNER_TEMP/qa-cache")
+          if [ "$OFFLINE" = true ]; then args+=(--offline); fi
+          python -m drug_criteria.cli.fetch_qa_sources restore "${args[@]}"
       - name: Save verified supplement cache
-        if: steps.qa_cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'push' && steps.qa_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/qa-cache
           key: ${{ steps.qa_cache.outputs.cache-primary-key }}
       - name: Identify MFDS checkpoint base
+        if: github.event_name != 'push'
         id: mfds_checkpoint_base
         run: |
           base=$(git rev-parse --verify HEAD:data/mfds 2>/dev/null || echo empty)
           echo "tree=$base" >> "$GITHUB_OUTPUT"
       - name: Restore MFDS collection checkpoint
+        if: github.event_name != 'push'
         id: mfds_checkpoint
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -132,13 +179,14 @@ jobs:
           restore-keys: |
             mfds-checkpoint-v1-${{ steps.mfds_checkpoint_base.outputs.tree }}-
       - name: Apply verified MFDS checkpoint
-        if: steps.mfds_checkpoint.outcome == 'success'
+        if: github.event_name != 'push' && steps.mfds_checkpoint.outcome == 'success'
         env:
           DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}
           LAW_OC: ${{ secrets.LAW_OC }}
           PYTHONPATH: .
         run: python .github/scripts/mfds_checkpoint.py restore "$RUNNER_TEMP/mfds-checkpoint.zip"
       - name: Fetch MFDS permit data
+        if: github.event_name != 'push'
         id: fetch_mfds
         timeout-minutes: 90
         continue-on-error: true
@@ -159,7 +207,7 @@ jobs:
           fi
       - name: Validate MFDS collection checkpoint
         id: prepare_mfds_checkpoint
-        if: always() && !cancelled() && (steps.fetch_mfds.outcome == 'success' || steps.fetch_mfds.outcome == 'failure')
+        if: always() && !cancelled() && github.event_name != 'push' && (steps.fetch_mfds.outcome == 'success' || steps.fetch_mfds.outcome == 'failure')
         continue-on-error: true
         env:
           DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}
@@ -170,13 +218,14 @@ jobs:
           python .github/scripts/mfds_checkpoint.py save "$checkpoint"
           if [ -s "$checkpoint" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; fi
       - name: Save verified MFDS checkpoint
-        if: always() && !cancelled() && steps.prepare_mfds_checkpoint.outputs.ready == 'true' && steps.mfds_checkpoint.outputs.cache-hit != 'true'
+        if: always() && !cancelled() && github.event_name != 'push' && steps.prepare_mfds_checkpoint.outputs.ready == 'true' && steps.mfds_checkpoint.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/mfds-checkpoint.zip
           key: ${{ steps.mfds_checkpoint.outputs.cache-primary-key }}
       - name: Fetch MOHW benefit notices
+        if: github.event_name != 'push'
         id: fetch_benefit
         continue-on-error: true
         env:
@@ -208,6 +257,7 @@ jobs:
         shell: bash
         env:
           HIRA_CACHE_KEY: ${{ secrets.HIRA_CACHE_KEY }}
+          OFFLINE: ${{ github.event_name == 'push' }}
         run: |
           set +x
           encrypted="$RUNNER_TEMP/hira-cache.tar.gz.gpg"
@@ -222,16 +272,33 @@ jobs:
               [ -d "$staging/raw_hira" ]; then
             mv "$staging/raw_hira" data/raw_hira 3<&-
           else
-            echo "심평원 캐시 복원 실패. 원본을 다시 수집합니다."
+            if [ "$OFFLINE" != true ]; then
+              echo "심평원 캐시 복원 실패. 원본을 다시 수집합니다."
+            fi
           fi
           exec 3<&-
       - name: Fetch HIRA oncology and guidelines
+        if: github.event_name != 'push'
         id: fetch_hira
         continue-on-error: true
         run: python -m drug_criteria.cli.fetch_hira --publication
       - name: Require successful collection
-        if: steps.fetch_law.outcome != 'success' || steps.fetch_mfds.outcome != 'success' || steps.fetch_benefit.outcome != 'success' || steps.fetch_hira.outcome != 'success'
+        if: github.event_name != 'push' && (steps.fetch_law.outcome != 'success' || steps.fetch_mfds.outcome != 'success' || steps.fetch_benefit.outcome != 'success' || steps.fetch_hira.outcome != 'success')
         run: exit 1
+      - name: Require restored HIRA publication cache
+        if: github.event_name == 'push'
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from drug_criteria.parsing.hira_guideline_pdf import GUIDELINE_BOOK
+          from drug_criteria.parsing.hira_onc_history import COMPILATION
+          required = ("onc.json", "guideline.json", "guideline_amendment.json", "listings.json", COMPILATION, GUIDELINE_BOOK)
+          for name in required:
+              path = Path("data/raw_hira") / name
+              if not path.is_file() or not path.stat().st_size:
+                  print(f"::error::심평원 게시 원본 캐시를 확인할 수 없습니다 ({name}). 예약 또는 수동 수집을 먼저 실행하세요.")
+                  raise SystemExit(1)
+          PY
       - name: Normalize benefit and HIRA series
         run: |
           python -m drug_criteria.cli.parse_benefit
@@ -249,7 +316,7 @@ jobs:
           python -m drug_criteria.cli.build_mfds_db --output data/mfds.db --current-full-verified \
             --release-notes "$RUNNER_TEMP/mfds-release.md"
       - name: Record last successful collection date
-        if: steps.fetch_law.outcome == 'success' && steps.fetch_mfds.outcome == 'success' && steps.fetch_benefit.outcome == 'success' && steps.fetch_hira.outcome == 'success'
+        if: github.event_name != 'push' && steps.fetch_law.outcome == 'success' && steps.fetch_mfds.outcome == 'success' && steps.fetch_benefit.outcome == 'success' && steps.fetch_hira.outcome == 'success'
         run: |
           python - <<'PY'
           import json
@@ -270,6 +337,7 @@ jobs:
             ${{ runner.temp }}/semantic-cache/models
             ${{ runner.temp }}/semantic-cache/runtime
           key: semantic-assets-v1-${{ hashFiles('drug_criteria/search/semantic/build.py', 'drug_criteria/site/semantic/publication.py') }}
+          restore-keys: ${{ github.event_name == 'push' && 'semantic-assets-v1-' || '' }}
       - name: Restore semantic vectors
         id: semantic_vectors
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -278,6 +346,19 @@ jobs:
           key: semantic-vectors-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-semantic.txt', 'drug_criteria/search/semantic/build.py', 'drug_criteria/site/semantic/publication.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             semantic-vectors-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-semantic.txt', 'drug_criteria/search/semantic/build.py', 'drug_criteria/site/semantic/publication.py') }}-
+      - name: Require cached semantic assets
+        if: github.event_name == 'push'
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from drug_criteria.site.semantic.publication import COMMIT, MODEL_HASHES, RUNTIME_HASHES, RUNTIME_VERSION
+          cache = Path(os.environ["RUNNER_TEMP"]) / "semantic-cache"
+          required = [*(cache / "models" / COMMIT / name for name in MODEL_HASHES),
+                      *(cache / "runtime" / RUNTIME_VERSION / name for name in RUNTIME_HASHES)]
+          if not all(path.is_file() for path in required):
+              raise SystemExit("::error::의미 검색 자산 캐시를 확인할 수 없습니다. 예약 또는 수동 수집을 먼저 실행하세요.")
+          PY
       - name: Build static search
         run: time python -m drug_criteria.cli.build_site --require-series --hira-book-mode links --semantic-cache "$RUNNER_TEMP/semantic-cache"
       - name: Audit research caches
@@ -287,7 +368,8 @@ jobs:
         run: python -m drug_criteria.cli.audit_attachment_cache --rescan
       - name: Audit collected data for leaked secrets
         env:
-          QA_REVIEW_PATH: ${{ runner.temp }}/qa-review/qa-review.json
+          PREPARE_CANDIDATE: ${{ github.event_name != 'push' }}
+          QA_REVIEW_PATH: ${{ github.event_name != 'push' && format('{0}/qa-review/qa-review.json', runner.temp) || '' }}
           LAW_OC: ${{ secrets.LAW_OC }}
           DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}
         run: |
@@ -385,6 +467,10 @@ jobs:
                       print(repr(str(path)))
               sys.exit(1)
 
+          print(f"비밀값 누출 없음 ({len(paths)}개 경로 검사)")
+          if os.environ.get("PREPARE_CANDIDATE") == "false":
+              sys.exit(0)
+
           candidate = Path("candidate")
           candidate.mkdir()
           if qa_review is not None:
@@ -396,10 +482,9 @@ jobs:
           (candidate / "canonical-paths").write_bytes(b"".join(os.fsencode(path) + b"\0" for path in canonical))
           (candidate / "canonical-withdrawals").write_bytes(b"".join(os.fsencode(path) + b"\0" for path in withdrawals))
           shutil.copyfile("data/criteria.db", candidate / "criteria.db")
-          print(f"비밀값 누출 없음 ({len(paths)}개 경로 검사)")
           PY
       - name: Save verified semantic assets
-        if: success() && steps.semantic_assets.outputs.cache-hit != 'true'
+        if: github.event_name != 'push' && steps.semantic_assets.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
@@ -419,6 +504,7 @@ jobs:
           mv data/mfds.db.gz data/mfds.db.gz.sha256 candidate/
           cp "$RUNNER_TEMP/mfds-release.md" candidate/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name != 'push'
         with:
           name: publication-candidate
           path: candidate
@@ -430,7 +516,7 @@ jobs:
           include-hidden-files: 'false'
       - name: Encrypt audited HIRA cache
         id: encrypt_hira_cache
-        if: steps.hira_cache_config.outputs.enabled == 'true'
+        if: github.event_name != 'push' && steps.hira_cache_config.outputs.enabled == 'true'
         continue-on-error: true
         shell: bash
         env:
@@ -450,7 +536,7 @@ jobs:
           exec 3<&-
           mv "$staging" "$encrypted"
       - name: Save audited encrypted HIRA cache
-        if: success() && steps.encrypt_hira_cache.outcome == 'success' && steps.hira_cache.outputs.cache-hit != 'true'
+        if: success() && github.event_name != 'push' && steps.encrypt_hira_cache.outcome == 'success' && steps.hira_cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -459,6 +545,7 @@ jobs:
 
   publish-data:
     needs: build
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -486,13 +573,41 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          if ! git diff --cached --quiet --no-renames -- . ':(top,exclude)data/**'; then
+            echo "::error::데이터 경로 밖의 변경은 게시할 수 없습니다."
+            exit 1
+          fi
           git config user.name "RxCodeLab"
           git config user.email "40620480+RxCodeLab@users.noreply.github.com"
+          base=$(git rev-parse HEAD)
           git commit -m "급여기준 데이터 갱신"
-          git push
-          tag="data-${GITHUB_RUN_ID}"
-          echo "changed=true" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2 3; do
+            git fetch origin "$GITHUB_REF"
+            upstream=$(git rev-parse FETCH_HEAD)
+            if [ "$base" != "$upstream" ]; then
+              if ! git rebase --onto "$upstream" "$base"; then
+                git rebase --abort
+                echo "::error::최신 브랜치에 데이터 변경을 적용하는 중 충돌했습니다."
+                exit 1
+              fi
+              base=$upstream
+            fi
+            if ! git diff --quiet --no-renames "$upstream" HEAD -- . ':(top,exclude)data/**'; then
+              echo "::error::최신 브랜치에 적용한 변경에 데이터 경로 밖의 파일이 포함되어 있습니다."
+              exit 1
+            fi
+            if git diff --quiet "$upstream" HEAD; then
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if git push origin "HEAD:$GITHUB_REF"; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              echo "tag=data-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::데이터 변경 푸시가 3회 실패했습니다."
+          exit 1
       - name: Publish downloadable SQLite snapshot
         if: steps.commit.outputs.changed == 'true'
         env:
@@ -514,7 +629,7 @@ jobs:
 
   report-upstream:
     needs: build
-    if: always() && !cancelled() && (needs.build.outputs.law_fetch == 'failure' || needs.build.outputs.mfds_fetch == 'failure' || needs.build.outputs.benefit_fetch == 'failure' || needs.build.outputs.hira_fetch == 'failure')
+    if: always() && !cancelled() && github.event_name != 'push' && (needs.build.outputs.law_fetch == 'failure' || needs.build.outputs.mfds_fetch == 'failure' || needs.build.outputs.benefit_fetch == 'failure' || needs.build.outputs.hira_fetch == 'failure')
     runs-on: ubuntu-latest
     permissions:
       issues: write

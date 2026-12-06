@@ -38,13 +38,28 @@ def fake_io(monkeypatch, tmp_path):
     return folder, tmp_path / "cache", calls
 
 
-def test_verified_cache_copy_is_used_without_downloading(fake_io):
+@pytest.mark.parametrize("offline", [False, True])
+def test_verified_cache_copy_is_used_without_downloading(fake_io, offline):
     folder, cache, calls = fake_io
     cache.mkdir()
     (cache / f"{record()['sha256']}.pdf").write_bytes(PAYLOAD)
     calls.append(AssertionError("download must not run"))
-    assert qa._reviewed_payload(folder, ROW, record(), cache) == PAYLOAD
+    assert qa._reviewed_payload(folder, ROW, record(), cache, offline=offline) == PAYLOAD
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+def test_offline_restore_fails_closed_for_missing_or_invalid_cache(fake_io, invalid):
+    folder, cache, calls = fake_io
+    cached = cache / f"{record()['sha256']}.pdf"
+    if invalid:
+        cache.mkdir()
+        cached.write_bytes(b"tampered")
+    calls.append(AssertionError("download must not run"))
+    with pytest.raises(ValueError, match="보충 첨부 캐시"):
+        qa._reviewed_payload(folder, ROW, record(), cache, offline=True)
+    assert len(calls) == 1
+    assert cached.exists() == invalid
 
 
 def test_mismatched_cache_copy_is_replaced_by_verified_download(fake_io):

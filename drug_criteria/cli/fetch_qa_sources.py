@@ -143,14 +143,17 @@ def _verified_payload(path, fmt, expected):
     return payload
 
 
-def _reviewed_payload(folder, row, record, cache, *, wait=time.sleep):
+def _reviewed_payload(folder, row, record, cache, *, offline=False, wait=time.sleep):
     expected = record["size"], record["sha256"]
     cached = cache / f'{record["sha256"]}.{record["format"]}' if cache is not None else None
     if cached is not None and cached.is_file():
         try:
             return _verified_payload(cached, record["format"], expected)
         except (OSError, ValueError):
-            cached.unlink(missing_ok=True)
+            if not offline:
+                cached.unlink(missing_ok=True)
+    if offline:
+        raise ValueError("검토한 보충 첨부 캐시가 없거나 검증에 실패했습니다. 예약 또는 수동 수집을 먼저 실행하세요.")
     for attempt in range(RESTORE_ROUNDS):
         try:
             _, temporary = download_attachment(folder, row["ordinal"], row["source_url"], row["original_name"])
@@ -170,7 +173,7 @@ def _reviewed_payload(folder, row, record, cache, *, wait=time.sleep):
     return payload
 
 
-def _restore_reviewed(cache=None):
+def _restore_reviewed(cache=None, *, offline=False):
     reviews = load_qa_reviews(DATA)
     if not reviews:
         return
@@ -195,7 +198,7 @@ def _restore_reviewed(cache=None):
             except (OSError, ValueError):
                 restored = False
             if not restored:
-                write_bytes(target, _reviewed_payload(folder, row, record, cache))
+                write_bytes(target, _reviewed_payload(folder, row, record, cache, offline=offline))
             body = mohw.body_hash(target, record["format"])
             if not body:
                 raise ValueError(f"검토한 보충 첨부의 본문을 확인할 수 없습니다: {seq}")
@@ -222,10 +225,11 @@ def main():
     hira.add_argument("--output", type=Path, required=True)
     restore = modes.add_parser("restore", help="이용 검토가 끝난 첨부 원본 복원")
     restore.add_argument("--cache", type=Path, help="해시로 검증할 첨부 원본 캐시 디렉터리")
+    restore.add_argument("--offline", action="store_true", help="검증된 로컬 원본과 캐시만 사용")
     args = parser.parse_args()
     try:
         if args.mode == "restore":
-            _restore_reviewed(args.cache.resolve() if args.cache else None)
+            _restore_reviewed(args.cache.resolve() if args.cache else None, offline=args.offline)
         else:
             args.output = args.output.resolve()
             if args.output.is_relative_to(BASE):

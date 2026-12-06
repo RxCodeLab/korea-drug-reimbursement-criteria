@@ -25,6 +25,7 @@ def _source() -> str:
 
 
 AUDIT = "Audit collected data for leaked secrets"
+COLLECTION_ONLY = "github.event_name != 'push'"
 
 
 def _workflow() -> dict:
@@ -71,7 +72,7 @@ def benefit_candidate(tmp_path, monkeypatch):
 
 
 def test_workflow_parses_as_yaml():
-    assert set(_workflow()["jobs"]) == {"build", "publish-data", "report-upstream", "deploy-pages"}
+    assert set(_workflow()["jobs"]) == {"gate", "build", "publish-data", "report-upstream", "deploy-pages"}
     assert "Run tests" in [step.get("name") for step in _steps("build")]
 
 
@@ -89,20 +90,58 @@ def test_code_and_workflow_changes_trigger_publication():
     assert _step("build", "Verify candidate publication")["run"] == "python -m drug_criteria.cli.verify --require-series"
 
 
+def test_push_builds_from_cache_and_collection_still_runs_on_schedule_and_dispatch():
+    workflow = _workflow()
+    triggers = workflow["on"]
+    assert triggers["push"]["branches"] == ["main"]
+    assert [entry["cron"] for entry in triggers["schedule"]] == ["23 12 * * 1-5", "23 12 * * 6", "23 14 * * 1-6"]
+    assert set(triggers["workflow_dispatch"]["inputs"]) == {"law_changes_since", "mfds_changes_since", "full_sweep"}
+    assert workflow["concurrency"] == {"group": "drug-criteria-publication", "cancel-in-progress": False}
+    for name in ("Fetch law notices", "Check ministry supplementary attachments", "Identify MFDS checkpoint base",
+                 "Restore MFDS collection checkpoint", "Fetch MFDS permit data", "Fetch MOHW benefit notices",
+                 "Fetch HIRA oncology and guidelines"):
+        assert _step("build", name)["if"] == COLLECTION_ONLY
+    for name in ("Apply verified MFDS checkpoint", "Validate MFDS collection checkpoint", "Save verified MFDS checkpoint",
+                 "Save verified supplement cache", "Require successful collection", "Record last successful collection date",
+                 "Encrypt audited HIRA cache", "Save audited encrypted HIRA cache"):
+        assert COLLECTION_ONLY in _step("build", name)["if"]
+    assert _step("build", "Fetch HIRA oncology and guidelines")["run"].endswith(" --publication")
+    mfds = _step("build", "Fetch MFDS permit data")
+    assert "github.event.schedule == '23 12 * * 6' || inputs.full_sweep" in mfds["env"]["MFDS_FULL_SWEEP"]
+    assert mfds["run"].count("python -m drug_criteria.cli.fetch_mfds") == 3
+    assert workflow["jobs"]["publish-data"]["if"] == COLLECTION_ONLY
+    assert COLLECTION_ONLY in workflow["jobs"]["report-upstream"]["if"]
+    checkout = workflow["jobs"]["build"]["steps"][0]
+    assert checkout["with"]["ref"] == "${{ github.event_name == 'workflow_dispatch' && github.sha || 'refs/heads/main' }}"
+    assert checkout["with"]["fetch-depth"] == "${{ github.event_name == 'push' && 1 || 0 }}"
+    for name in ("Run tests", "Run search script tests", "Normalize benefit and HIRA series", "Normalize and build SQLite",
+                 "Verify candidate publication", "Build static search", "Audit research caches", AUDIT):
+        step = _step("build", name)
+        assert "if" not in step and not step.get("continue-on-error")
+    assert "--require-series --hira-book-mode links" in _step("build", "Build static search")["run"]
+
+
 def test_supplement_collection_failure_blocks_publication():
     steps = [step.get("name") for step in _steps("build")]
     supplement = "Check ministry supplementary attachments"
     assert steps.index("Fetch law notices") < steps.index(supplement) < steps.index("Normalize and build SQLite")
     step = _step("build", supplement)
     assert not step.get("continue-on-error", False)
-    assert "mohw --new" in step["run"] and 'fetch_qa_sources restore --cache "$RUNNER_TEMP/qa-cache"' in step["run"]
+    assert "mohw --new" in step["run"]
+    reviewed = _step("build", "Restore reviewed supplementary attachments")
+    assert "if" not in reviewed and not reviewed.get("continue-on-error")
+    assert reviewed["env"]["OFFLINE"] == "${{ github.event_name == 'push' }}"
+    assert 'if [ "$OFFLINE" = true ]; then args+=(--offline); fi' in reviewed["run"]
+    assert 'args=(--cache "$RUNNER_TEMP/qa-cache")' in reviewed["run"]
+    assert 'fetch_qa_sources restore "${args[@]}"' in reviewed["run"]
     restore = _step("build", "Restore reviewed supplement cache")
     save = _step("build", "Save verified supplement cache")
-    assert steps.index("Restore reviewed supplement cache") < steps.index(supplement) < steps.index("Save verified supplement cache")
+    ordered = ("Restore reviewed supplement cache", supplement, reviewed["name"], "Save verified supplement cache")
+    assert [steps.index(name) for name in ordered] == sorted(steps.index(name) for name in ordered)
     assert restore["uses"].startswith("actions/cache/restore@") and save["uses"].startswith("actions/cache/save@")
     assert restore["with"]["path"] == save["with"]["path"] == "${{ runner.temp }}/qa-cache"
     assert "hashFiles('data/qa_publication.json')" in restore["with"]["key"]
-    assert save["if"] == "steps.qa_cache.outputs.cache-hit != 'true'"
+    assert save["if"] == f"{COLLECTION_ONLY} && steps.qa_cache.outputs.cache-hit != 'true'"
 
 
 def test_upstream_failures_block_publication_and_are_reported():
@@ -115,9 +154,11 @@ def test_upstream_failures_block_publication_and_are_reported():
     assert 'test -n "$DATA_GO_KEY" || {' in mfds["run"]
     sources = ("law", "mfds", "benefit", "hira")
     gate = _step("build", "Require successful collection")
-    assert gate["if"].split(" || ") == [f"steps.fetch_{source}.outcome != 'success'" for source in sources]
+    assert gate["if"] == f"{COLLECTION_ONLY} && (" + " || ".join(
+        f"steps.fetch_{source}.outcome != 'success'" for source in sources
+    ) + ")"
     assert gate["run"] == "exit 1"
-    assert jobs["report-upstream"]["if"] == "always() && !cancelled() && (" + " || ".join(
+    assert jobs["report-upstream"]["if"] == f"always() && !cancelled() && {COLLECTION_ONLY} && (" + " || ".join(
         f"needs.build.outputs.{source}_fetch == 'failure'" for source in sources
     ) + ")"
 
@@ -134,6 +175,7 @@ def test_secret_audit_is_a_fail_closed_step_before_publication():
     assert "if" not in audit
     assert audit["env"]["LAW_OC"] == "${{ secrets.LAW_OC }}"
     assert audit["env"]["DATA_GO_KEY"] == "${{ secrets.DATA_GO_KEY }}"
+    assert audit["env"]["PREPARE_CANDIDATE"] == f"${{{{ {COLLECTION_ONLY} }}}}"
     order = [names.index(name) for name in
              ("Fetch law notices", "Fetch MFDS permit data", "Normalize and build SQLite",
               "Verify candidate publication", "Build static search", AUDIT)]
@@ -146,7 +188,8 @@ def test_secret_audit_is_a_fail_closed_step_before_publication():
         action = step.get("uses", "").split("@", 1)[0]
         if action.startswith("actions/upload-"):
             assert order[-1] < index, f"{action} must follow the audit"
-            assert "if" not in step, f"{action} must use the default success condition"
+            guard = COLLECTION_ONLY if action == "actions/upload-artifact" else None
+            assert step.get("if") == guard, f"{action} must require a successful build for its publication path"
             assert action in expected_uploads, f"{action} must be one of the two distinct publication uploads"
             expected_name, expected_path = expected_uploads.pop(action)
             inputs = step.get("with", {})
@@ -207,7 +250,7 @@ def test_checkout_persists_credentials_only_for_data_push():
         for step in job["steps"]:
             if step.get("uses", "").startswith("actions/checkout@"):
                 assert step["with"].get("persist-credentials", True) is (name == "publish-data")
-    assert "git push" in _step("publish-data", "Promote canonical data and commit")["run"].splitlines()
+    assert 'git push origin "HEAD:$GITHUB_REF"' in _step("publish-data", "Promote canonical data and commit")["run"]
 
 
 def test_raw_archive_cache_is_gone():
@@ -239,13 +282,136 @@ def test_hira_cache_path_is_encrypted_and_saved_after_gates():
     for name in (open_cache, encrypt):
         step = _step("build", name)
         assert step["continue-on-error"] is True
-        assert step["env"] == {"HIRA_CACHE_KEY": "${{ secrets.HIRA_CACHE_KEY }}"}
+        assert step["env"]["HIRA_CACHE_KEY"] == "${{ secrets.HIRA_CACHE_KEY }}"
         assert step["run"].startswith("set +x\n")
         assert "--passphrase-fd 3" in step["run"]
         assert "unset HIRA_CACHE_KEY" in step["run"]
         subprocess.run(["bash", "-n"], input=step["run"], text=True, check=True)
     assert saved["continue-on-error"] is True
     assert "steps.encrypt_hira_cache.outcome == 'success'" in saved["if"]
+
+
+def test_push_requires_hira_cache_before_normalizing(tmp_path):
+    from drug_criteria.parsing.hira_guideline_pdf import GUIDELINE_BOOK
+    from drug_criteria.parsing.hira_onc_history import COMPILATION
+
+    guard = _step("build", "Require restored HIRA publication cache")
+    assert guard["if"] == "github.event_name == 'push'" and not guard.get("continue-on-error")
+    names = [step.get("name") for step in _steps("build")]
+    assert names.index(guard["name"]) < names.index("Normalize benefit and HIRA series")
+    command = ["bash", "-e", "-c", guard["run"].replace("python -", '"$TEST_PYTHON" -')]
+    env = {**os.environ, "PYTHONPATH": str(WORKFLOW.parents[2]), "TEST_PYTHON": sys.executable}
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 1 and "심평원 게시 원본 캐시" in result.stdout
+    cache = tmp_path / "data/raw_hira"
+    for name in ("onc.json", "guideline.json", "guideline_amendment.json", "listings.json", COMPILATION):
+        path = cache / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 1 and GUIDELINE_BOOK in result.stdout
+    book = cache / GUIDELINE_BOOK
+    book.parent.mkdir(parents=True, exist_ok=True)
+    book.write_bytes(b"fixture")
+    subprocess.run(command, cwd=tmp_path, env=env, check=True)
+
+
+@pytest.mark.parametrize("leaked", [False, True])
+def test_push_audits_pages_without_creating_a_candidate(tmp_path, benefit_candidate, leaked):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    marker = "fixture-push-secret"
+    public = tmp_path / "public"
+    public.mkdir()
+    (public / "index.html").write_text(marker if leaked else "published")
+    env = {**os.environ, "PREPARE_CANDIDATE": "false", "LAW_OC": marker, "DATA_GO_KEY": "", "QA_REVIEW_PATH": ""}
+    result = subprocess.run(["bash", "-e", "-c", _step("build", AUDIT)["run"]], cwd=tmp_path, env=env,
+                            capture_output=True, text=True)
+    assert result.returncode == int(leaked)
+    assert marker not in result.stdout + result.stderr
+    assert not (tmp_path / "candidate").exists()
+
+
+@pytest.mark.parametrize("mode", ["race", "conflict", "outside_data", "outside_after_rebase", "push_rejected"])
+def test_publish_data_rebases_and_retries_only_data(tmp_path, mode):
+    remote = tmp_path / "remote.git"
+    source = tmp_path / "source"
+    publisher = tmp_path / "publisher"
+
+    def git(directory, *args):
+        return subprocess.check_output(["git", "-C", str(directory), *args], text=True).strip()
+
+    git(tmp_path, "init", "--bare", "-q", str(remote))
+    git(tmp_path, "init", "-q", "-b", "main", str(source))
+    git(source, "config", "user.name", "Fixture")
+    git(source, "config", "user.email", "fixture@example.test")
+    (source / "data/series").mkdir(parents=True)
+    (source / "data/series/state.txt").write_text("base\n")
+    git(source, "add", "data")
+    git(source, "commit", "-qm", "base")
+    git(source, "push", "-q", str(remote), "main")
+    base = git(source, "rev-parse", "HEAD")
+    git(tmp_path, "clone", "-q", "-b", "main", str(remote), str(publisher))
+    git(publisher, "checkout", "-q", "--detach")
+    candidate = publisher / "candidate"
+    changed = {
+        "outside_data": "workflow.txt",
+        "outside_after_rebase": "data/series/new.txt",
+    }.get(mode, "data/series/state.txt")
+    file = candidate / "canonical" / changed
+    file.parent.mkdir(parents=True)
+    file.write_text("collected\n")
+    (candidate / "canonical-paths").write_bytes(os.fsencode(changed) + b"\0")
+
+    if mode in {"race", "conflict"}:
+        upstream_path = "code.txt" if mode == "race" else changed
+        (source / upstream_path).write_text("upstream\n")
+        git(source, "add", upstream_path)
+        git(source, "commit", "-qm", "concurrent change")
+    elif mode == "outside_after_rebase":
+        git(source, "mv", "data/series", "archive")
+        git(source, "commit", "-qm", "move series")
+        git(publisher, "config", "merge.directoryRenames", "true")
+    upstream = git(source, "rev-parse", "HEAD")
+    hook = publisher / ".git/hooks/pre-push"
+    if mode == "race":
+        hook.write_text('#!/bin/bash\nif [ ! -e "$PUSH_MARKER" ]; then\n'
+                        '  touch "$PUSH_MARKER"\n  git -C "$SOURCE" push -q "$REMOTE" main\nfi\n')
+        hook.chmod(0o755)
+    elif mode in {"conflict", "outside_after_rebase"}:
+        git(source, "push", "-q", str(remote), "main")
+    elif mode == "push_rejected":
+        hook.write_text('#!/bin/bash\necho attempted >> "$PUSH_MARKER"\nexit 1\n')
+        hook.chmod(0o755)
+
+    output = tmp_path / "output"
+    marker = tmp_path / "push-marker"
+    env = {**os.environ, "GITHUB_REF": "refs/heads/main", "GITHUB_RUN_ID": "42", "GITHUB_OUTPUT": str(output),
+           "SOURCE": str(source), "REMOTE": str(remote), "PUSH_MARKER": str(marker)}
+    script = _step("publish-data", "Promote canonical data and commit")["run"]
+    result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=publisher, env=env,
+                            capture_output=True, text=True)
+    published = git(remote, "rev-parse", "refs/heads/main")
+    if mode == "race":
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "failed to push" in result.stderr and marker.exists()
+        assert git(remote, "rev-parse", f"{published}^") == upstream
+        assert git(remote, "diff", "--name-only", upstream, published) == changed
+        assert git(remote, "show", f"{published}:{changed}") == "collected"
+        assert output.read_text() == "changed=true\ntag=data-42\n"
+    else:
+        assert result.returncode == 1 and not output.exists()
+        assert published == upstream
+        if mode == "conflict":
+            assert "충돌했습니다" in result.stdout
+            assert not (publisher / ".git/rebase-merge").exists()
+        elif mode == "outside_data":
+            assert "데이터 경로 밖" in result.stdout
+            assert git(publisher, "rev-parse", "HEAD") == base
+        elif mode == "outside_after_rebase":
+            assert "적용한 변경에 데이터 경로 밖" in result.stdout
+            assert git(publisher, "diff", "--name-only", upstream, "HEAD") == "archive/new.txt"
+        else:
+            assert marker.read_text().splitlines() == ["attempted"] * 3
 
 
 @pytest.mark.skipif(shutil.which("gpg") is None, reason="GnuPG executable unavailable")
@@ -290,7 +456,7 @@ def test_last_success_recorded_only_when_both_fetches_succeed_before_build():
     "안전한 날짜"로 신뢰할 수 없다."""
     record_name = "Record last successful collection date"
     record_step = _step("build", record_name)
-    assert record_step["if"].split(" && ") == [
+    assert record_step["if"].split(" && ") == [COLLECTION_ONLY] + [
         f"steps.fetch_{source}.outcome == 'success'" for source in ("law", "mfds", "benefit", "hira")
     ]
     assert "data/collection.json" in record_step["run"]
@@ -356,7 +522,7 @@ def test_schedule_has_separate_weekday_and_saturday_crons():
     """평일 증분 / 토요일 전량을 서로 다른 cron으로 나눈다. 일요일은 어느 쪽에도 없어야 한다."""
     document = _workflow()
     crons = _schedule_crons(document)
-    assert len(crons) == 2
+    assert len(crons) == 3
     dow_fields = [cron.split()[-1] for cron in crons]
     assert "1-5" in dow_fields, dow_fields
     assert "6" in dow_fields, dow_fields
@@ -878,3 +1044,24 @@ def test_promotion_removes_only_reviewed_benefit_withdrawals(tmp_path, benefit_c
     assert not withdrawn.exists()
     assert unreviewed.exists()
     assert (current / "001_별지.pdf").is_file()
+
+
+def _decide_catch_up(tmp_path, schedule, last_success):
+    script = re.search(r"python - <<'PY'\n(.*?)\n\s*PY", _step("gate", "Decide whether to run")["run"], re.S).group(1)
+    script = "\n".join(line[10:] if line.startswith(" " * 10) else line for line in script.splitlines())
+    (tmp_path / "data").mkdir(parents=True)
+    (tmp_path / "data" / "collection.json").write_text(json.dumps({"last_success_date": last_success}), encoding="utf-8")
+    output = tmp_path / "output"
+    subprocess.run([sys.executable, "-c", script], cwd=tmp_path, check=True,
+                   env={**os.environ, "SCHEDULE": schedule, "GITHUB_OUTPUT": str(output)})
+    return output.read_text(encoding="utf-8").strip()
+
+
+def test_catch_up_collection_runs_only_when_today_has_no_successful_collection(tmp_path):
+    from datetime import timedelta, timezone
+    today = datetime.now(timezone(timedelta(hours=9))).strftime("%Y%m%d")
+    assert _workflow()["jobs"]["build"]["needs"] == "gate"
+    assert _workflow()["jobs"]["build"]["if"] == "needs.gate.outputs.run == 'true'"
+    assert _decide_catch_up(tmp_path / "done", "23 14 * * 1-6", today) == "run=false"
+    assert _decide_catch_up(tmp_path / "missed", "23 14 * * 1-6", "20000101") == "run=true"
+    assert _decide_catch_up(tmp_path / "regular", "23 12 * * 1-5", today) == "run=true"
