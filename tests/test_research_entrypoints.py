@@ -87,7 +87,7 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
     monkeypatch.setattr(cache, "http_get", response)
     monkeypatch.setattr(cache.time, "sleep", lambda seconds: None)
     raw = tmp_path / "raw"
-    collect(cache.Cache(raw))
+    collect(cache.Cache(raw, publication=True))
 
     listings = json.loads((raw / "listings.json").read_text())
     assert [row["id"] for row in listings["onc"]] == ["1"]
@@ -99,6 +99,24 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
     assert (entry["notice_no"], entry["effective_dates"]) == ("2025-211", [])
     assert (raw / file["file"]).read_bytes() == attachment
     assert file["sha256"] == hashlib.sha256(attachment).hexdigest()
+
+    lists = [address for address in requests if "pageIndex=" in address]
+    assert len(lists) == 3
+    requests.clear()
+    collect(cache.Cache(raw, publication=True))
+    assert requests == lists
+
+    popup = listings["guideline"][0]
+    popup_file = raw / f"guideline/{popup['id']}.html"
+    popup_file.write_bytes(popup_file.read_bytes()[:-1])
+    amendment = amendment.replace("2025-10-24", "2025-10-25")
+    monkeypatch.setattr("drug_criteria.cli.fetch_hira.ONC_DIGEST", "new-reviewed-checksum")
+    requests.clear()
+    collect(cache.Cache(raw, publication=True))
+    assert requests == [COMPILATION_URL, *lists, popup["url"], entry["url"], file["url"]]
+    requests.clear()
+    collect(cache.Cache(raw, offline=True, publication=True))
+    assert requests == []
 
     output = tmp_path / "items"
     hira_guideline.run(raw, output)

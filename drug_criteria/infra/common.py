@@ -300,7 +300,8 @@ def http_get(url: str, params: dict | None = None, retries: int = 3) -> bytes:
                 return r.read()
         except Exception as e:  # noqa: BLE001
             last = e
-            time.sleep(2 * (i + 1))
+            if i + 1 < retries:
+                time.sleep(2 * (i + 1))
     raise RuntimeError(f"GET 요청 실패: {redact_url(url)}: {redact_text(str(last))}")
 
 

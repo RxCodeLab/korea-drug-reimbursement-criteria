@@ -7,6 +7,7 @@ COMPILATION = "onc/compilation-2025-210.pdf"
 
 
 COMPILATION_URL = "https://www.hira.or.kr/ebooksc/2026/01/BZ202601052750163.pdf"
+ONC_DIGEST = "d4a163ccfc10bcbd339aca5fe07863011d4ecab3dabd8e78e807cb91a1e8cc53"
 
 
 def compilation_history(path):

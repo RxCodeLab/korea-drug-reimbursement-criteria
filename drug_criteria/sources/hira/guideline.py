@@ -27,7 +27,7 @@ def collect_guideline_list(cache):
     while True:
         path = "guideline/list.html" if page == 1 else f"guideline/list-{page:02}.html"
         listing = cache.html(guideline_address(tabGbn="09", decIteTpCd="09", searchYn="Y",
-                                              recordCountPerPage=200, pageIndex=page), path)
+                                              recordCountPerPage=200, pageIndex=page), path, refresh=True)
         expected = re.search(r"goTabMove\('09'\).*?<em>\(([\d,]+)건\)</em>", listing, re.S)
         rows = {row["id"]: row for row in guideline_rows(listing)}
         if not expected or not (rows.keys() - records.keys()):

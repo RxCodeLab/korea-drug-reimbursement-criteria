@@ -196,6 +196,8 @@ def collect_universe(service_key: str, page_size: int = UNIVERSE_PAGE_SIZE) -> l
         if max_pages is None:
             expected_pages = max(1, -(-total // page_size))
             max_pages = expected_pages + max(2, expected_pages // 10)
+        if page_no == 1 or page_no % 10 == 0:
+            print(f"식약처 전량 조회 {page_no}쪽, 전체 {total}건", flush=True)
         before = len(seen)
         for row in rows:
             seq = str(row.get("ITEM_SEQ") or "").strip()

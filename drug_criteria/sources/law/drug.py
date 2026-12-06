@@ -81,7 +81,7 @@ def validate_payload(path: Path, fmt: str) -> tuple[int, str]:
 def completed_meta_valid(meta_path: Path, item: dict, *, extra_formats=()) -> bool:
     try:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        if meta.get("schema_version") != 1 or meta.get("complete") is not True:
+        if not isinstance(meta, dict) or meta.get("schema_version") != 1 or meta.get("complete") is not True:
             return False
         if meta.get("version") != version_metadata(item):
             return False
@@ -105,8 +105,10 @@ def completed_meta_valid(meta_path: Path, item: dict, *, extra_formats=()) -> bo
             stored_name = attachment["stored_name"]
             if not isinstance(stored_name, str) or Path(stored_name).name != stored_name:
                 return False
-            size, digest = validate_payload(meta_path.parent / stored_name,
-                                            attachment["format"])
+            path = meta_path.parent / stored_name
+            if path.is_symlink():
+                return False
+            size, digest = validate_payload(path, attachment["format"])
             if size != attachment["size"] or digest != attachment["sha256"]:
                 return False
         return True

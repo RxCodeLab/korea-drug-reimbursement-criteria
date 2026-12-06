@@ -104,10 +104,12 @@ jobs:
           python -m drug_criteria.cli.fetch_qa_sources restore
       - name: Fetch MFDS permit data
         id: fetch_mfds
+        timeout-minutes: ${{ (github.event.schedule == '23 12 * * 6' || inputs.full_sweep) && 90 || 350 }}
         continue-on-error: true
         env:
           DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}
           MFDS_CHANGES_SINCE: ${{ inputs.mfds_changes_since }}
+          PYTHONUNBUFFERED: '1'
           # 토요일 cron만 전량 열거. workflow_dispatch는 full_sweep 입력으로 선택. push/평일 cron은 증분.
           MFDS_FULL_SWEEP: ${{ github.event.schedule == '23 12 * * 6' || inputs.full_sweep }}
         run: |
@@ -129,6 +131,29 @@ jobs:
         run: |
           test -n "$LAW_OC" || { echo "LAW_OC repository secret is required"; exit 1; }
           python -m drug_criteria.cli.fetch_law_benefit
+      - name: Restore encrypted HIRA cache
+        id: hira_cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/hira-cache.tar.gz.gpg
+          key: hira-publication-encrypted-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            hira-publication-encrypted-v1-${{ runner.os }}-
+      - name: Open HIRA cache
+        env:
+          HIRA_CACHE_PASSPHRASE: ${{ secrets.DATA_GO_KEY }}
+        run: |
+          encrypted="$RUNNER_TEMP/hira-cache.tar.gz.gpg"
+          if [ -f "$encrypted" ]; then
+            archive=$(mktemp "$RUNNER_TEMP/hira-cache.XXXXXXXX")
+            trap 'rm -f "$archive"' EXIT
+            if printf '%s\n' "$HIRA_CACHE_PASSPHRASE" | gpg --batch --yes --no-symkey-cache --pinentry-mode loopback \
+              --passphrase-fd 0 --output "$archive" --decrypt "$encrypted"; then
+              tar -xzf "$archive" -C data
+            else
+              echo "심평원 캐시 복호화 실패. 원본을 다시 수집합니다."
+            fi
+          fi
       - name: Fetch HIRA oncology and guidelines
         id: fetch_hira
         continue-on-error: true
@@ -194,12 +219,14 @@ jobs:
           DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}
         run: |
           python - <<'PY'
+          import json
           import os
           import shutil
           import subprocess
           import sys
           import urllib.parse
           from pathlib import Path
+          from drug_criteria.sources.law.benefit import benefit_publication_paths
           secrets = [value for value in (os.environ.get("LAW_OC"), os.environ.get("DATA_GO_KEY")) if value]
           key = os.environ.get("DATA_GO_KEY")
           if key:
@@ -231,9 +258,8 @@ jobs:
               "versions.json", "collection.json", "qa_pending.json", "versions_benefit.json", "lineage_benefit.json",
           ))
           benefit_raw = Path("data/raw_benefit")
-          if benefit_raw.is_symlink():
-              sys.exit("::error::보험급여 원본에는 심볼릭 링크를 사용할 수 없습니다.")
-          tracked.update(benefit_raw.rglob("*"))
+          versions_benefit = json.loads(Path("data/versions_benefit.json").read_text(encoding="utf-8"))
+          tracked.update(benefit_publication_paths(versions_benefit, benefit_raw))
           for path in raw_paths:
               if path.is_dir() and not path.is_symlink():
                   tracked.update(path.rglob("*"))
@@ -318,6 +344,23 @@ jobs:
         with:
           path: public
           include-hidden-files: 'false'
+      - name: Encrypt audited HIRA cache
+        env:
+          HIRA_CACHE_PASSPHRASE: ${{ secrets.DATA_GO_KEY }}
+        run: |
+          set -o pipefail
+          test -n "$HIRA_CACHE_PASSPHRASE"
+          test -z "$(find data/raw_hira ! -type d ! -type f -print -quit)"
+          encrypted="$RUNNER_TEMP/hira-cache.tar.gz.gpg"
+          tar -czf - -C data raw_hira | gpg --batch --yes --no-symkey-cache --pinentry-mode loopback \
+            --passphrase-fd 3 --cipher-algo AES256 --output "$encrypted" --symmetric \
+            3<<< "$HIRA_CACHE_PASSPHRASE"
+      - name: Save audited encrypted HIRA cache
+        if: success() && steps.hira_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/hira-cache.tar.gz.gpg
+          key: ${{ steps.hira_cache.outputs.cache-primary-key }}
 
   publish-data:
     needs: build

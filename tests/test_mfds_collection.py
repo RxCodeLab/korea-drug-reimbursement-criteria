@@ -525,3 +525,31 @@ def test_full_sweep_logs_elapsed_time_for_each_phase(monkeypatch, tmp_path, caps
     assert "전량 열거 소요 시간 1.50초" in output
     assert "품목 처리 소요 시간 6.00초" in output
     assert "이력 백필 소요 시간 3.00초" in output
+
+
+def test_full_sweep_preserves_current_data_and_retries_deferred_history(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_GO_KEY", SERVICE_KEY)
+    items = tmp_path / "items"
+    monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", items)
+    rows = [api_item(i, UD_DOC_ID=f"UD-{i}", UD_DOC_DATA="용법") for i in (61, 62)]
+    monkeypatch.setattr(fetch_mfds, "collect_universe", lambda service_key: rows)
+    monkeypatch.setattr(fetch_mfds, "collect_changed", lambda *args: [])
+    tick = 0
+    calls = []
+
+    def history(seq, observed_at, spec):
+        nonlocal tick
+        assert len(list(items.glob("*.json"))) == len(rows)
+        calls.append((seq, spec.doc_type))
+        tick += fetch_mfds.FULL_HISTORY_SECONDS_PER_TYPE
+        return []
+
+    monkeypatch.setattr(fetch_mfds, "fetch_history", history)
+    monkeypatch.setattr(fetch_mfds, "perf_counter", lambda: tick)
+    assert mfds_cli.main(["--full"]) == 0
+    assert calls == [("61", "EE"), ("61", "UD")]
+    assert len(fetch_mfds.CAUTIONS_PATH.read_text().splitlines()) == len(rows)
+    assert json.loads(mfds_cli.SYNC_PATH.read_text())["last_full_run"]
+
+    assert mfds_cli.main([]) == 0
+    assert calls == [("61", "EE"), ("61", "UD"), ("62", "EE"), ("62", "UD")]

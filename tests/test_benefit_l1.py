@@ -13,7 +13,8 @@ from drug_criteria.infra.common import validate_credential_fields
 from drug_criteria.parsing.benefit import instruction_targets, instructions_from, parse_comparison
 
 
-def test_benefit_cli_collects_lineage_and_saves_one_version(tmp_path, monkeypatch):
+@pytest.mark.parametrize("damage", [None, "hash", "truncated", "metadata", "invalid-json-type"])
+def test_benefit_cli_collects_lineage_and_saves_one_version(tmp_path, monkeypatch, damage):
     import sys
     from hashlib import sha256
     from io import BytesIO
@@ -64,7 +65,58 @@ def test_benefit_cli_collects_lineage_and_saves_one_version(tmp_path, monkeypatc
     attachment, = json.loads(manifest_path.read_text())["attachments"]
     assert attachment["ordinal"] == 1
     assert attachment["sha256"] == sha256(payload).hexdigest()
-    assert (directory / attachment["stored_name"]).read_bytes() == payload
+    path = directory / attachment["stored_name"]
+    assert path.read_bytes() == payload
+    if damage == "hash":
+        path.write_bytes(payload[:-1] + b"x")
+    elif damage == "truncated":
+        path.write_bytes(payload[:15])
+    elif damage == "metadata":
+        manifest = json.loads(manifest_path.read_text())
+        manifest["version"]["발령일자"] = "20240201"
+        manifest_path.write_text(json.dumps(manifest))
+    elif damage == "invalid-json-type":
+        manifest_path.write_text("[]")
+
+    raw = directory.parent
+    if damage:
+        with pytest.raises(ValueError, match="검증"):
+            fetch.fetch_version(version, offline=True)
+        with pytest.raises(ValueError, match="검증"):
+            list(fetch.benefit_publication_paths([version], raw))
+        api.side_effect = RuntimeError("fixture upstream timeout")
+        with pytest.raises(RuntimeError, match="fixture upstream timeout"):
+            fetch.fetch_version(version)
+        api.side_effect = [detail]
+        assert fetch.fetch_version(version) == [attachment]
+        assert api.call_count == 5
+        assert download.call_count == 2
+    else:
+        api.side_effect = [first, second, RuntimeError("fixture upstream timeout")]
+        fetch_law_benefit.main()
+        assert api.call_count == 5
+        with pytest.raises(RuntimeError, match="fixture upstream timeout"):
+            fetch.fetch_version({**version, "발령번호": "2024-2", "행정규칙일련번호": "1235"})
+        download.assert_called_once_with(address)
+    assert path.read_bytes() == payload
+    assert list(fetch.benefit_publication_paths([version], raw)) == [manifest_path, path]
+
+
+def test_benefit_http_timeout_has_bounded_backoff(monkeypatch):
+    from drug_criteria.infra import common
+
+    attempts, waits = [], []
+
+    def timeout(_request, *, timeout):
+        attempts.append(timeout)
+        raise TimeoutError("fixture timeout")
+
+    monkeypatch.setattr(common.urllib.request, "urlopen", timeout)
+    monkeypatch.setattr(common.time, "sleep", waits.append)
+    with pytest.raises(RuntimeError, match="fixture timeout"):
+        common.api_json(fetch.SVC_URL, {"target": "admrul", "ID": "1234"})
+    assert attempts == [common.HTTP_TIMEOUT_SECONDS] * 3
+    assert waits == [2, 4]
 
 
 def grid(rows):

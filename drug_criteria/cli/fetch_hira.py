@@ -3,8 +3,8 @@ from pathlib import Path
 
 from drug_criteria.contracts.research_paths import HIRA_RAW
 from drug_criteria.infra.checked_files import write_manifest
-from drug_criteria.parsing.hira_guideline_pdf import GUIDELINE_BOOK, GUIDELINE_URL
-from drug_criteria.parsing.hira_onc_history import COMPILATION, COMPILATION_URL, compilation_history
+from drug_criteria.parsing.hira_guideline_pdf import GUIDELINE_BOOK, GUIDELINE_DIGEST, GUIDELINE_URL
+from drug_criteria.parsing.hira_onc_history import COMPILATION, COMPILATION_URL, ONC_DIGEST, compilation_history
 from drug_criteria.sources.hira.boards import (
     ONC,
     ONC_MENU,
@@ -20,7 +20,7 @@ from drug_criteria.sources.hira.onc import apply_history, attachment_dates
 
 
 def collect(cache):
-    cache.get(COMPILATION_URL, COMPILATION)
+    cache.get(COMPILATION_URL, COMPILATION, revision=ONC_DIGEST)
     history = compilation_history(cache.root / COMPILATION)
     total, onc_rows = checked_board(cache, "onc", lambda page: url(
         ONC, pgmid=ONC_MENU, pageUnit=30, pageIndex=page, pageIndex2=page
@@ -50,7 +50,7 @@ def collect(cache):
             try:
                 if folder == "guideline":
                     path = f"{folder}/{row['id']}.html"
-                    cache.get(row["url"], path)
+                    cache.get(row["url"], path, revision=row)
                     entry = {**row, "html": path}
                 else:
                     entry = enrich(cache, row, folder)
@@ -64,7 +64,7 @@ def collect(cache):
                                      not entry["effective_dates"] and entry["notice_no"] not in history
                                  ))
                 entry["attachments"] = [
-                    save_attachment(cache, folder, row["id"], attachment)
+                    save_attachment(cache, folder, row, attachment)
                     if download_full or attachment["role"] == "amendment" else attachment
                     for attachment in entry["attachments"]
                 ]
@@ -74,7 +74,7 @@ def collect(cache):
                     entry = attachment_dates(entry, cache.root)
             manifests[folder].append(entry)
             write_manifest(cache.root / f"{folder}.json", manifests[folder])
-            print(folder, entry["id"], flush=True)
+            print(f"심평원 수집: {folder} {entry['id']}", flush=True)
 
 
 def main():
@@ -84,9 +84,9 @@ def main():
     parser.add_argument("--publication", action="store_true", help="게시 허용 심사지침 책자도 수집")
     args = parser.parse_args()
     try:
-        cache = Cache(args.raw_dir, offline=args.offline)
+        cache = Cache(args.raw_dir, offline=args.offline, publication=args.publication)
         if args.publication:
-            cache.get(GUIDELINE_URL, GUIDELINE_BOOK)
+            cache.get(GUIDELINE_URL, GUIDELINE_BOOK, revision=GUIDELINE_DIGEST)
         collect(cache)
     except (OSError, RuntimeError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc

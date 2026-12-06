@@ -1,14 +1,17 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 import yaml
 
 from drug_criteria.infra import common
+from drug_criteria.sources.law.benefit import RULE_NAME, version_dir
 
 WORKFLOW = Path(__file__).parents[1] / ".github" / "workflows" / "update.yml"
 
@@ -35,6 +38,31 @@ def _step(job: str, name: str) -> dict:
     matches = [step for step in _steps(job) if step.get("name") == name]
     assert len(matches) == 1, f"step {name!r} not found in job {job!r}"
     return matches[0]
+
+
+@pytest.fixture
+def benefit_candidate(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", str(WORKFLOW.parents[2]))
+    data = tmp_path / "data"
+    item = {"행정규칙일련번호": "42", "행정규칙명": RULE_NAME, "발령번호": "2026-42",
+            "발령일자": "20261201", "시행일자": "20261202"}
+    directory = version_dir(item, data / "raw_benefit")
+    directory.mkdir(parents=True)
+    payload = b"%PDF-1.4 benefit fixture"
+    attachment = directory / "001_별지.pdf"
+    attachment.write_bytes(payload)
+    manifest = directory / "meta.json"
+    manifest.write_text(json.dumps({
+        "schema_version": 1, "complete": True, "version": item, "attachments": [{
+            "ordinal": 1, "source_url": "https://www.law.go.kr/flDownload.do?flSeq=42",
+            "original_name": "별지.pdf", "stored_name": attachment.name, "format": "pdf",
+            "role": "annex", "size": len(payload), "sha256": sha256(payload).hexdigest(),
+            "status": "complete",
+        }],
+    }))
+    versions = data / "versions_benefit.json"
+    versions.write_text(json.dumps([item]))
+    return {str(path.relative_to(tmp_path)): path.read_bytes() for path in (attachment, manifest, versions)}
 
 
 def test_workflow_parses_as_yaml():
@@ -174,6 +202,55 @@ def test_raw_archive_cache_is_gone():
     """raw는 git에 커밋되므로 run_id별 55MB 캐시는 무의미했고 실패한 실행의 자료까지 보존했다."""
     assert all(not step.get("uses", "").startswith("actions/cache@")
                for job in _workflow()["jobs"].values() for step in job["steps"])
+
+
+def test_hira_cache_path_is_encrypted_and_saved_after_gates():
+    names = [step.get("name") for step in _steps("build")]
+    restore, open_cache = "Restore encrypted HIRA cache", "Open HIRA cache"
+    encrypt, save = "Encrypt audited HIRA cache", "Save audited encrypted HIRA cache"
+    order = [names.index(name) for name in (
+        restore, open_cache, "Fetch HIRA oncology and guidelines", "Require successful collection",
+        "Verify candidate publication", "Audit research caches", AUDIT, encrypt, save,
+    )]
+    assert order == sorted(order)
+    restored = _step("build", restore)["with"]
+    saved = _step("build", save)
+    assert restored["path"] == saved["with"]["path"] == "${{ runner.temp }}/hira-cache.tar.gz.gpg"
+    assert "${{ github.run_id }}-${{ github.run_attempt }}" in restored["key"]
+    assert restored["key"].startswith(restored["restore-keys"].strip())
+    assert saved["with"]["key"] == "${{ steps.hira_cache.outputs.cache-primary-key }}"
+    assert saved["if"].startswith("success()")
+    assert "--cipher-algo AES256" in _step("build", encrypt)["run"]
+    assert "--decrypt" in _step("build", open_cache)["run"]
+    for name in (open_cache, encrypt):
+        subprocess.run(["bash", "-n"], input=_step("build", name)["run"], text=True, check=True)
+
+
+@pytest.mark.skipif(shutil.which("gpg") is None, reason="GnuPG executable unavailable")
+def test_hira_encrypted_cache_round_trip(tmp_path):
+    runner_temp = tmp_path / "runner"
+    runner_temp.mkdir()
+    home = tmp_path / "gpg"
+    home.mkdir(mode=0o700)
+    root = tmp_path / "data/raw_hira"
+    root.mkdir(parents=True)
+    book = root / "linked.pdf"
+    book.write_bytes(b"local HIRA cache fixture")
+    env = {**os.environ, "RUNNER_TEMP": str(runner_temp), "GNUPGHOME": str(home),
+           "HIRA_CACHE_PASSPHRASE": "fixture-passphrase"}
+    encrypt = _step("build", "Encrypt audited HIRA cache")["run"]
+    restore = _step("build", "Open HIRA cache")["run"]
+
+    subprocess.run(["bash", "-e", "-c", encrypt], cwd=tmp_path, env=env, check=True)
+    archive, = runner_temp.iterdir()
+    assert book.read_bytes() not in archive.read_bytes()
+    book.unlink()
+    wrong_key = {**env, "HIRA_CACHE_PASSPHRASE": "changed-fixture-passphrase"}
+    subprocess.run(["bash", "-e", "-c", restore], cwd=tmp_path, env=wrong_key, check=True)
+    assert not book.exists()
+    subprocess.run(["bash", "-e", "-c", restore], cwd=tmp_path, env=env, check=True)
+    assert book.read_bytes() == b"local HIRA cache fixture"
+    assert list(runner_temp.iterdir()) == [archive]
 
 
 def test_build_site_no_longer_receives_collection_status():
@@ -366,6 +443,9 @@ def test_timeout_budget_documented_for_full_sweep():
     """토요일 전량 실행(열거 ~8분 + 매칭 + 이력 백필)이 350분 예산 안에 들어온다는 근거가 있어야 한다."""
     document = _workflow()
     assert document["jobs"]["build"]["timeout-minutes"] == 350
+    step = _step("build", "Fetch MFDS permit data")
+    full = step["env"]["MFDS_FULL_SWEEP"].removeprefix("${{ ").removesuffix(" }}")
+    assert step["timeout-minutes"] == "${{ (" + full + ") && 90 || 350 }}"
 
 
 def test_mfds_snapshot_is_built_on_full_listings_and_published_to_a_fixed_release():
@@ -389,11 +469,11 @@ def test_mfds_snapshot_is_built_on_full_listings_and_published_to_a_fixed_releas
 
 
 @pytest.mark.parametrize("artifact", ["data/cautions/cautions.jsonl", "data/mfds.db"])
-def test_secret_audit_rejects_decoded_mfds_key_across_chunks(tmp_path, artifact):
+def test_secret_audit_rejects_decoded_mfds_key_across_chunks(tmp_path, artifact, benefit_candidate):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     audit = _step("build", AUDIT)
     path = tmp_path / artifact
-    path.parent.mkdir(parents=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     encoded, decoded = "fake%2FMFDS%3D", "fake/MFDS="
     path.write_bytes(b"x" * (1024 * 1024 - 3) + decoded.encode())
     result = subprocess.run(["bash", "-c", audit["run"]], cwd=tmp_path,
@@ -414,7 +494,7 @@ def test_secret_audit_rejects_decoded_mfds_key_across_chunks(tmp_path, artifact)
     "public/nested/page.html",
     "public/semantic/index.bin",
 ])
-def test_secret_audit_rejects_leaks_from_publication_paths(tmp_path, relative_path):
+def test_secret_audit_rejects_leaks_from_publication_paths(tmp_path, relative_path, benefit_candidate):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "data/mfds/items").mkdir(parents=True)
     content = tmp_path / relative_path
@@ -433,7 +513,7 @@ def test_secret_audit_rejects_leaks_from_publication_paths(tmp_path, relative_pa
 
 
 @pytest.mark.parametrize("path_type", ["visible_directory", "hidden_directory", "hidden_directory_link"])
-def test_secret_audit_matches_pages_archive_paths(tmp_path, path_type):
+def test_secret_audit_matches_pages_archive_paths(tmp_path, path_type, benefit_candidate):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     marker = "fixture-pages-marker"
     pages = tmp_path / "public"
@@ -450,7 +530,6 @@ def test_secret_audit_matches_pages_archive_paths(tmp_path, path_type):
         else:
             hidden.mkdir(parents=True)
         (hidden / "page.html").write_text(marker, encoding="utf-8")
-    (tmp_path / "data").mkdir()
     (tmp_path / "data/criteria.db").touch()
 
     result = subprocess.run(
@@ -464,9 +543,8 @@ def test_secret_audit_matches_pages_archive_paths(tmp_path, path_type):
 
 
 @pytest.mark.parametrize("link_type", ["directory", "file", "dangling", "root"])
-def test_secret_audit_rejects_pages_symlinks(tmp_path, link_type):
+def test_secret_audit_rejects_pages_symlinks(tmp_path, link_type, benefit_candidate):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    (tmp_path / "data").mkdir()
     (tmp_path / "data/criteria.db").touch()
     marker = "fixture-pages-marker"
     target = tmp_path / "outside"
@@ -494,7 +572,7 @@ def test_secret_audit_rejects_pages_symlinks(tmp_path, link_type):
 
 
 @pytest.mark.parametrize("leaked", [True, False])
-def test_secret_audit_checks_mfds_state_without_items(tmp_path, leaked):
+def test_secret_audit_checks_mfds_state_without_items(tmp_path, leaked, benefit_candidate):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     relative_path = Path("data/mfds/sync.json")
     state = tmp_path / relative_path
@@ -515,16 +593,16 @@ def test_secret_audit_checks_mfds_state_without_items(tmp_path, leaked):
         assert marker not in result.stdout + result.stderr
         assert not candidate.exists()
     else:
-        assert (candidate / "canonical-paths").read_bytes() == b""
+        assert set((candidate / "canonical-paths").read_bytes().decode().strip("\0").split("\0")) == set(benefit_candidate)
         assert not (candidate / "canonical" / relative_path).exists()
 
 
-def test_secret_audit_and_publish_use_identical_canonical_paths(tmp_path):
+def test_secret_audit_and_publish_use_identical_canonical_paths(tmp_path, benefit_candidate):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=tmp_path)
 
     git("init", "-q")
-    (tmp_path / ".gitignore").write_text("data/raw/\n*.tmp\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("data/raw/\ndata/raw_benefit/\n*.tmp\n", encoding="utf-8")
     canonical = {
         "data/raw/notice/001_[첨부] 안내.pdf",
         "data/raw/notice/999_unlisted.txt",
@@ -535,11 +613,13 @@ def test_secret_audit_and_publish_use_identical_canonical_paths(tmp_path):
         "data/collection.json",
         "data/qa_pending.json",
     }
-    other = {"data/criteria.db", "data/raw/notice/notes.txt", "data/normalized/ignored.tmp"}
+    other = {"data/criteria.db", "data/raw/notice/notes.txt", "data/normalized/ignored.tmp",
+             "data/raw_benefit/extra.pdf", "data/raw_hira/books/onc.pdf", "data/hira_portal/raw/popup.html"}
     for relative_path in canonical | other:
         path = tmp_path / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(os.fsencode(relative_path))
+    expected = {**{path: os.fsencode(path) for path in canonical}, **benefit_candidate}
 
     qa_review = tmp_path / "qa-review.json"
     qa_review.write_text("[]", encoding="utf-8")
@@ -547,23 +627,23 @@ def test_secret_audit_and_publish_use_identical_canonical_paths(tmp_path):
     subprocess.run(["bash", "-e", "-c", _step("build", AUDIT)["run"]], cwd=tmp_path, env=env, check=True)
     candidate = tmp_path / "candidate"
     manifest = set(os.fsdecode((candidate / "canonical-paths").read_bytes()).rstrip("\0").split("\0"))
-    assert manifest == canonical
+    assert manifest == set(expected)
     assert (candidate / "criteria.db").read_bytes() == b"data/criteria.db"
     assert (candidate / "qa-review.json").read_bytes() == qa_review.read_bytes()
     assert {str(path.relative_to(candidate / "canonical"))
-            for path in (candidate / "canonical").rglob("*") if path.is_file()} == canonical
+            for path in (candidate / "canonical").rglob("*") if path.is_file()} == set(expected)
 
-    for relative_path in canonical:
+    for relative_path in expected:
         (tmp_path / relative_path).unlink()
     script = _step("publish-data", "Promote canonical data and commit")["run"]
     subprocess.run(["bash", "-e", "-c", script.split("if git diff --cached --quiet", 1)[0]], cwd=tmp_path, check=True)
     staged = set(os.fsdecode(git("diff", "--cached", "--name-only", "-z")).rstrip("\0").split("\0"))
     assert staged == manifest
     for relative_path in staged:
-        assert git("show", f":{relative_path}") == os.fsencode(relative_path)
+        assert git("show", f":{relative_path}") == expected[relative_path]
 
 
-def test_secret_audit_opens_each_file_once_for_all_key_forms(tmp_path, monkeypatch):
+def test_secret_audit_opens_each_file_once_for_all_key_forms(tmp_path, monkeypatch, benefit_candidate):
     monkeypatch.chdir(tmp_path)
     subprocess.run(["git", "init", "-q"], check=True)
     monkeypatch.setenv("LAW_OC", "fixture credential/first")
@@ -586,7 +666,7 @@ def test_secret_audit_opens_each_file_once_for_all_key_forms(tmp_path, monkeypat
     assert sorted(opened) == sorted(paths)
 
 
-def test_secret_audit_does_not_print_a_leaked_filename(tmp_path):
+def test_secret_audit_does_not_print_a_leaked_filename(tmp_path, benefit_candidate):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     marker = "fixture-value-in-filename"
     attachment = tmp_path / "data" / "raw" / "notice" / f"001_{marker}.pdf"

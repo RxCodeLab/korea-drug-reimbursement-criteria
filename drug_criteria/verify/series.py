@@ -16,7 +16,7 @@ from drug_criteria.parsing.hira_guideline_pdf import (
     GUIDELINE_BOOK, GUIDELINE_DIGEST, GUIDELINE_TITLE, GUIDELINE_URL, guideline_book_items,
 )
 from drug_criteria.parsing.hira_onc import regimen_name, row_key, row_text
-from drug_criteria.parsing.hira_onc_history import COMPILATION, COMPILATION_URL
+from drug_criteria.parsing.hira_onc_history import COMPILATION, COMPILATION_URL, ONC_DIGEST
 from drug_criteria.parsing.hira_onc_pdf import (
     ONC_LINK_SECTIONS, ONC_SECTION_ALIASES, ONC_SECTION_PARENTS, onc_book_sections, onc_tumor_contents, pdf_baseline,
 )
@@ -139,7 +139,6 @@ def hira_origins(data, series):
 
 ONC_EDITION = "2025년 12월판"
 GUIDELINE_EDITION = "2026년 7월판"
-ONC_DIGEST = "d4a163ccfc10bcbd339aca5fe07863011d4ecab3dabd8e78e807cb91a1e8cc53"
 ONC_TITLE = "암환자에게 처방·투여하는 약제에 대한 요양급여의 적용기준 및 방법에 관한 세부사항"
 
 

@@ -49,6 +49,7 @@ DEFAULT_INCREMENTAL_WORKERS = 8
 HISTORY_FAILURE_LIMIT = 5
 DEFAULT_HISTORY_BACKFILL_LIMIT = 200
 DEFAULT_USAGE_HISTORY_BACKFILL_LIMIT = 200
+FULL_HISTORY_SECONDS_PER_TYPE = 600
 
 
 def load_titles(normalized_dir: Path) -> list[str]:
@@ -81,6 +82,7 @@ def collect(args, state) -> int:
     stats = {"fetched": 0, "new": 0, "history": 0, "unchanged": 0,
              "history_skipped": 0, "usage_new": 0, "usage_history": 0}
     cautions = None
+    full_sweep = False
     history_state = {"enabled": not args.skip_history, "failures": 0}
     seen: set[str] = set()
     state_lock = Lock()
@@ -135,17 +137,23 @@ def collect(args, state) -> int:
                 "item_seq": seq, "text": normalize_ee(row.get("NB_DOC_DATA")),
                 "doc_id": str(row.get("NB_DOC_ID") or "").strip(), "observed_at": observed_at,
             }, ensure_ascii=False) + "\n")
+        if full_sweep:
+            return
         if history_enabled and (result != "unchanged" or history_pending(seq, ITEMS_DIR)):
             collect_history(seq, observed_at)
         if history_state["enabled"] and statuses["UD"] == "changed":
             collect_history(seq, observed_at, UD)
 
     def backfill_pending_history(limit: int, spec: DocSpec = EE) -> None:
+        deadline = perf_counter() + FULL_HISTORY_SECONDS_PER_TYPE if full_sweep else None
         for path in sorted(ITEMS_DIR.glob("*.json")):
             if limit <= 0 or not history_state["enabled"]:
                 return
+            if deadline is not None and perf_counter() >= deadline:
+                print(f"허가이력 처리 시간 상한 도달 ({spec.doc_type}). 다음 실행에서 계속합니다.", flush=True)
+                return
             seq = path.stem
-            if (spec is EE and seq in seen) or not history_pending(seq, ITEMS_DIR, spec):
+            if (not full_sweep and spec is EE and seq in seen) or not history_pending(seq, ITEMS_DIR, spec):
                 continue
             limit -= 1
             collect_history(seq, now_utc(), spec)
@@ -155,7 +163,7 @@ def collect(args, state) -> int:
     end_date = today_kst()
     previous_full_run = str((sync or {}).get("last_full_run") or "") or None
 
-    def finish(save_state, *, full_sweep: bool = False):
+    def finish(save_state):
         if budget_exhausted():
             print("--max-items 상한에 도달해 동기화 상태를 갱신하지 않습니다. 다음 실행이 같은 범위를 다시 처리합니다.")
         else:
@@ -172,6 +180,7 @@ def collect(args, state) -> int:
         return 0
 
     if args.full or (not args.changes_since and (sync is None or not has_items)):
+        full_sweep = True
         enumeration_start = perf_counter()
         try:
             universe = collect_universe(service_key)
@@ -180,7 +189,8 @@ def collect(args, state) -> int:
         except RuntimeError as exc:
             print(f"전량 열거 실패: {exc}")
             return 1
-        print(f"전량 열거 소요 시간 {perf_counter() - enumeration_start:.2f}초")
+        print(f"전량 열거 {len(universe)}건", flush=True)
+        print(f"전량 열거 소요 시간 {perf_counter() - enumeration_start:.2f}초", flush=True)
         processing_start = perf_counter()
         CAUTIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
         partial = None
@@ -199,7 +209,7 @@ def collect(args, state) -> int:
             if partial is not None:
                 partial.unlink(missing_ok=True)
         print(f"품목 처리 소요 시간 {perf_counter() - processing_start:.2f}초")
-        return finish(lambda: state.save_sync(end_date, now_utc()), full_sweep=True)
+        return finish(lambda: state.save_sync(end_date, now_utc()))
 
     def process_changed_range(start_date: str, range_end: str) -> bool:
         try:

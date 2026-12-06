@@ -177,15 +177,43 @@ def completed_benefit_meta_valid(meta_path, item):
     return completed_meta_valid(meta_path, item, extra_formats=EXTRA_FORMATS)
 
 
+def cached_attachments(meta_path, item):
+    if meta_path.is_symlink() or not completed_benefit_meta_valid(meta_path, item):
+        return None
+    try:
+        cached = json.loads(meta_path.read_text(encoding="utf-8"))["attachments"]
+        if any(a["stored_name"].startswith(".") or a["stored_name"] == meta_path.name
+               or clean_attachment_url(a["source_url"]) != a["source_url"] for a in cached):
+            return None
+        validate_credential_fields(cached)
+        return cached
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def benefit_publication_paths(versions, raw_dir):
+    if raw_dir.is_symlink() or not versions:
+        raise ValueError("보험급여 원본 경로나 연혁이 올바르지 않습니다")
+    for item in versions:
+        directory = version_dir(item, raw_dir)
+        meta_path = directory / "meta.json"
+        attachments = None if directory.is_symlink() else cached_attachments(meta_path, item)
+        if attachments is None:
+            raise ValueError("게시할 보험급여 고시 첨부 검증에 실패했습니다")
+        yield meta_path
+        for attachment in attachments:
+            yield directory / attachment["stored_name"]
+
+
 def fetch_version(item, *, offline=False):
     seq = item["행정규칙일련번호"]
     directory = version_dir(item)
     meta_path = directory / "meta.json"
-    if completed_benefit_meta_valid(meta_path, item):
-        cached = json.loads(meta_path.read_text(encoding="utf-8"))["attachments"]
-        if all(clean_attachment_url(a["source_url"]) == a["source_url"] for a in cached):
-            validate_credential_fields(cached)
-            return cached
+    if directory.is_symlink() or directory.parent.is_symlink():
+        raise ValueError("보험급여 원본에는 심볼릭 링크를 사용할 수 없습니다")
+    cached = cached_attachments(meta_path, item)
+    if cached is not None:
+        return cached
     if offline:
         raise ValueError("보험급여 고시 첨부 캐시가 없거나 검증에 실패했습니다")
     payload = api_json(SVC_URL, {
@@ -197,6 +225,8 @@ def fetch_version(item, *, offline=False):
         raise ValueError("법제처 상세 응답에 AdmRulService가 없습니다")
     attachments = service.get("첨부파일") or {}
     pairs = attachment_pairs(attachments.get("첨부파일링크"), attachments.get("첨부파일명"))
+    if not pairs:
+        raise ValueError("보험급여 고시에 첨부파일이 없습니다")
     directory.mkdir(parents=True, exist_ok=True)
     staged = []
     try:
@@ -207,7 +237,7 @@ def fetch_version(item, *, offline=False):
             attachment["source_url"] = clean_attachment_url(attachment["source_url"])
             time.sleep(PAUSE)
         metadata = [attachment for attachment, _ in staged]
-        manifest = {"schema_version": 1, "complete": True, "version": item, "attachments": metadata}
+        manifest = {"schema_version": 1, "complete": True, "version": version_metadata(item), "attachments": metadata}
         validate_credential_fields(manifest)
         for attachment, temporary in staged:
             os.replace(temporary, directory / attachment["stored_name"])

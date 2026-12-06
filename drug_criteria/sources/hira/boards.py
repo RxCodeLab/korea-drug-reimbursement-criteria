@@ -94,7 +94,7 @@ def attachments(html):
 
 def enrich(cache, row, folder):
     path = f"{folder}/{row['id']}.html"
-    html = cache.html(row["url"], path)
+    html = cache.html(row["url"], path, revision=row)
     body = plain(published_body(html))
     effective = re.findall(rf"({DATE})\s*\.?\s*(?:부터\s*)?시행", body)
     valid_from = sorted({first_date(match[0]) for match in effective if first_date(match[0])})
@@ -109,10 +109,10 @@ def blocked(error):
     return re.search(r"HTTP Error (401|403|429)\b", str(error)) is not None
 
 
-def save_attachment(cache, folder, row_id, attachment):
-    path = f"{folder}/attachments/{row_id}-{attachment['ordinal']}.bin"
+def save_attachment(cache, folder, row, attachment):
+    path = f"{folder}/attachments/{row['id']}-{attachment['ordinal']}.bin"
     try:
-        body = cache.get(attachment["url"], path)
+        body = cache.get(attachment["url"], path, revision={"row": row, "attachment": attachment})
     except RuntimeError as exc:
         if blocked(exc):
             raise
@@ -127,7 +127,7 @@ def checked_board(cache, folder, address, *, guideline=False):
     rows = {}
     page = 1
     while True:
-        html = cache.html(address(page), f"{folder}/list-{page:02}.html")
+        html = cache.html(address(page), f"{folder}/list-{page:02}.html", refresh=True)
         total, returned, last = pagination(html)
         if page != returned:
             raise ValueError(f"게시판 페이지 불일치 ({page}, {returned})")

@@ -167,35 +167,55 @@ def validate_cache_payload(body, charset=None, *, patterns=None):
 
 
 class Cache:
-    def __init__(self, root=HIRA_RAW, *, offline=False):
+    def __init__(self, root=HIRA_RAW, *, offline=False, publication=False):
         self.root = root
         self.offline = offline
+        self.publication = publication
         self.next_request = 0
 
-    def get(self, address, name):
+    def get(self, address, name, *, revision=None, refresh=False):
         if not safe_url(address) or urlsplit(address).netloc != "www.hira.or.kr":
             raise ValueError("허용되지 않는 HIRA 주소")
         path = self.root / name
-        if not path.exists():
-            if self.offline:
-                raise FileNotFoundError(f"HIRA 원본 캐시가 없습니다 ({name})")
-            time.sleep(max(0, self.next_request - time.monotonic()))
-            self.next_request = time.monotonic() + 1
-            response = http_get(address)
-            body, charset = response if isinstance(response, tuple) else (response, None)
-            text = validate_cache_payload(body, charset)
-            if text is not None and charset:
-                try:
-                    charset = codecs.lookup(charset).name
-                except LookupError as exc:
-                    raise ValueError("HIRA 텍스트 응답의 문자 인코딩을 해석할 수 없습니다") from exc
-            write_bytes(path, body)
-            if text is not None and charset:
-                write_checked_json(path.with_suffix(path.suffix + ".charset.json"), charset)
-        return path.read_bytes()
+        charset_path = path.with_suffix(path.suffix + ".charset.json")
+        receipt_path = path.with_suffix(path.suffix + ".cache.json")
+        if not self.publication and path.exists():
+            return path.read_bytes()
+        if self.publication and (not refresh or self.offline):
+            try:
+                receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+                charset = json.loads(charset_path.read_text(encoding="utf-8")) if charset_path.exists() else None
+                body = path.read_bytes()
+                if body and receipt == self.receipt(address, revision, body, charset):
+                    return body
+            except (OSError, ValueError):
+                pass
+        if self.offline:
+            raise FileNotFoundError(f"HIRA 원본 캐시가 없거나 검증에 실패했습니다 ({name})")
+        time.sleep(max(0, self.next_request - time.monotonic()))
+        self.next_request = time.monotonic() + 1
+        response = http_get(address)
+        body, charset = response if isinstance(response, tuple) else (response, None)
+        text = validate_cache_payload(body, charset)
+        charset = codecs.lookup(charset).name if text is not None and charset else None
+        if not body or (self.publication and path.suffix in {".bin", ".pdf"} and not format_of(body)):
+            raise ValueError(f"HIRA 원본 형식을 확인할 수 없습니다 ({name})")
+        write_bytes(path, body)
+        if charset:
+            write_checked_json(charset_path, charset)
+        else:
+            charset_path.unlink(missing_ok=True)
+        if self.publication:
+            write_checked_json(receipt_path, self.receipt(address, revision, body, charset))
+        return body
 
-    def html(self, address, name):
-        body = self.get(address, name)
+    @staticmethod
+    def receipt(address, revision, body, charset):
+        return {"url": address, "revision": revision, "bytes": len(body),
+                "sha256": hashlib.sha256(body).hexdigest(), "charset": charset}
+
+    def html(self, address, name, *, revision=None, refresh=False):
+        body = self.get(address, name, revision=revision, refresh=refresh)
         path = self.root / name
         metadata = path.with_suffix(path.suffix + ".charset.json")
         charset = json.loads(metadata.read_text(encoding="utf-8")) if metadata.exists() else None
