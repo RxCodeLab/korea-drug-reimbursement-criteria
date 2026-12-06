@@ -3,7 +3,9 @@ import sys
 
 from drug_criteria.contracts.research_paths import BENEFIT_LINEAGE, BENEFIT_VERSIONS
 from drug_criteria.infra.checked_files import write_checked_json
-from drug_criteria.sources.law.benefit import fetch_portal, fetch_version, list_versions
+from drug_criteria.sources.law.benefit import (
+    fetch_portal, fetch_version, list_versions, previous_benefit_versions, verify_lineage,
+)
 from drug_criteria.storage.l1 import read_json
 
 
@@ -20,13 +22,11 @@ def main():
             versions, related = read_json(BENEFIT_VERSIONS), read_json(BENEFIT_LINEAGE)
         else:
             versions, related = list_versions()
+            verify_lineage(previous_benefit_versions(BENEFIT_VERSIONS), versions, related)
         selected = set(args.seq or ())
         if selected - {item["행정규칙일련번호"] for item in versions}:
             raise ValueError("보험급여 연혁에 없는 일련번호입니다")
-        if not args.offline:
-            write_checked_json(BENEFIT_VERSIONS, versions)
-            write_checked_json(BENEFIT_LINEAGE, related)
-    except (OSError, ValueError, RuntimeError):
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError):
         raise SystemExit("보험급여 연혁을 수집하거나 검증할 수 없습니다") from None
     print(f"보험급여 연혁 {len(versions)}건, 과거 명칭·동명 연혁 후보 {len(related)}건", flush=True)
     failed = 0
@@ -42,6 +42,9 @@ def main():
             print(f"[실패] {seq} 첨부 수집 또는 검증 실패", file=sys.stderr, flush=True)
     if failed:
         raise SystemExit(f"수집 실패 {failed}건")
+    if not args.offline:
+        write_checked_json(BENEFIT_LINEAGE, related)
+        write_checked_json(BENEFIT_VERSIONS, versions)
 
 
 if __name__ == "__main__":

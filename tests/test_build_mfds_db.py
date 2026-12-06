@@ -3,8 +3,8 @@ import sqlite3
 
 import pytest
 
-from drug_criteria.storage.mfds_db import build
-from drug_criteria.sources.mfds.collector import merge_item_docs
+from drug_criteria.storage.mfds_db import build, release_notes
+from drug_criteria.sources.mfds.collector import merge_history, merge_item_docs
 
 OBSERVED = "2026-10-03T00:00:00Z"
 
@@ -24,7 +24,7 @@ def source(tmp_path):
 def test_build_mfds_db_creates_expected_tables(source):
     items, cautions, output = source
     assert build(output, items, cautions) == {
-        "products": 2, "indications": 2, "usages": 1, "cautions": 1, "build_info": 6,
+        "products": 2, "indications": 2, "usages": 1, "cautions": 1, "build_info": 16,
     }
     with sqlite3.connect(output) as con:
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -67,3 +67,30 @@ def test_invalid_cautions_prevent_database_publication(source, field, value, err
     with pytest.raises(error):
         build(output, items, cautions)
     assert not output.exists()
+
+
+def test_snapshot_reports_current_verification_and_history_status_separately(source):
+    items, cautions, output = source
+    merge_history("1", [], items, OBSERVED)
+    merge_history("2", [], items, OBSERVED)
+    legacy = items / "2.json"
+    record = json.loads(legacy.read_bytes())
+    record.pop("history_fetched_at_verified")
+    legacy.write_text(json.dumps(record), encoding="utf-8")
+    (items.parent / "history-queue.json").write_text(json.dumps({
+        "EE": {"cursor": "2", "retry_after": {}},
+        "UD": {"cursor": "1", "retry_after": {"1": OBSERVED}},
+    }))
+    build(output, items, cautions, current_full_verified=True)
+    with sqlite3.connect(output) as con:
+        info = dict(con.execute("SELECT key, value FROM build_info"))
+    assert info["current_full_verified"] == "true"
+    assert {key: value for key, value in info.items() if key.startswith("history_")} == {
+        "history_ee_complete": "1", "history_ee_pending": "1", "history_ee_failed": "0",
+        "history_ee_not_applicable": "0", "history_ud_complete": "0", "history_ud_pending": "0",
+        "history_ud_failed": "1", "history_ud_not_applicable": "1",
+    }
+    notes = release_notes(output)
+    assert "전량 열거 검증 여부 · 확인" in notes
+    assert "효능·효과 이력 · 완료 1건, 대기 1건" in notes
+    assert "용법·용량 이력 · 완료 0건, 대기 0건, 최근 시도 실패 1건" in notes

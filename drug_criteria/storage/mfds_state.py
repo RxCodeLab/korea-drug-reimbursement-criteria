@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from datetime import datetime, timedelta
@@ -51,6 +52,7 @@ class MfdsState:
             and state.get("start_date") == start_date
             and DATE_YYYYMMDD.fullmatch(str(state.get("next_date") or ""))
             and DATE_YYYYMMDD.fullmatch(str(state.get("end_date") or ""))
+            and state["next_date"] <= state["end_date"]
         ):
             return state
         return None
@@ -62,6 +64,22 @@ class MfdsState:
             "next_date": next_date,
             "end_date": end_date,
         })
+
+
+    @property
+    def history_path(self) -> Path:
+        return self.sync_path.with_name("history-queue.json")
+
+    def load_history_queue(self) -> dict:
+        try:
+            queue = json.loads(self.history_path.read_text(encoding="utf-8"))
+            validate_history_queue(queue)
+            return queue
+        except (OSError, ValueError):
+            return {kind: {"cursor": "", "retry_after": {}} for kind in ("EE", "UD")}
+
+    def save_history_queue(self, queue: dict) -> None:
+        atomic_json(self.history_path, queue)
 
 
     @staticmethod
@@ -80,3 +98,17 @@ class MfdsState:
     @staticmethod
     def next_date(value: str) -> str:
         return (datetime.strptime(value, "%Y%m%d").date() + timedelta(days=1)).strftime("%Y%m%d")
+
+
+def validate_history_queue(queue):
+    if not isinstance(queue, dict) or set(queue) != {"EE", "UD"}:
+        raise ValueError("식약처 이력 대기열 형식이 올바르지 않습니다")
+    for lane in queue.values():
+        if (not isinstance(lane, dict) or set(lane) != {"cursor", "retry_after"}
+                or not isinstance(lane["cursor"], str) or not re.fullmatch(r"[0-9]*", lane["cursor"])
+                or not isinstance(lane["retry_after"], dict)):
+            raise ValueError("식약처 이력 대기열 형식이 올바르지 않습니다")
+        for seq, timestamp in lane["retry_after"].items():
+            if not re.fullmatch(r"[0-9]+", seq) or not isinstance(timestamp, str):
+                raise ValueError("식약처 이력 재시도 상태가 올바르지 않습니다")
+            datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%SZ")

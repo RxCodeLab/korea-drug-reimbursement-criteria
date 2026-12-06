@@ -5,8 +5,9 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from drug_criteria.contracts.criteria_constants import EE, UD
+from drug_criteria.contracts.criteria_constants import EE, UD, mfds_history_complete
 from drug_criteria.storage.mfds import CAUTIONS_PATH, ITEMS_DIR, now_utc, MFDS_PRODUCT_COLUMNS, read_mfds_cautions, read_mfds_item
+from drug_criteria.storage.mfds_state import MfdsState
 
 
 SCHEMA = """
@@ -28,7 +29,14 @@ CREATE TABLE build_info(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
-def build(output: Path, items_dir: Path = ITEMS_DIR, cautions_path: Path = CAUTIONS_PATH) -> dict[str, int]:
+def build(output: Path, items_dir: Path = ITEMS_DIR, cautions_path: Path = CAUTIONS_PATH,
+          *, current_full_verified=False) -> dict[str, int]:
+    state = MfdsState(sync_path=items_dir.parent / "sync.json")
+    queue = state.load_history_queue()
+    history_counts = {
+        spec.doc_type: dict.fromkeys(("complete", "pending", "failed", "not_applicable"), 0)
+        for spec in (EE, UD)
+    }
     with tempfile.NamedTemporaryFile(dir=output.parent, suffix=".tmp", delete=False) as file:
         temporary = Path(file.name)
     counts = dict.fromkeys(("products", "indications", "usages", "cautions"), 0)
@@ -54,6 +62,15 @@ def build(output: Path, items_dir: Path = ITEMS_DIR, cautions_path: Path = CAUTI
                         for number, revision in enumerate(revisions)
                     ))
                     counts[table] += len(revisions)
+                    if spec is UD and not revisions:
+                        status = "not_applicable"
+                    elif mfds_history_complete(item, spec):
+                        status = "complete"
+                    elif item["item_seq"] in queue[spec.doc_type]["retry_after"]:
+                        status = "failed"
+                    else:
+                        status = "pending"
+                    history_counts[spec.doc_type][status] += 1
             if not counts["products"]:
                 raise ValueError("식약처 품목 목록이 비어 있습니다")
             listed_at = ""
@@ -66,6 +83,10 @@ def build(output: Path, items_dir: Path = ITEMS_DIR, cautions_path: Path = CAUTI
             con.executemany("INSERT INTO build_info VALUES(?,?)", [
                 ("built_at", now_utc()),
                 ("cautions_listed_at", listed_at),
+                ("current_full_verified", "true" if current_full_verified else "false"),
+                ("last_full_run", (state.load_sync() or {}).get("last_full_run") or ""),
+                *((f"history_{kind.lower()}_{status}", str(count))
+                  for kind, status_counts in history_counts.items() for status, count in status_counts.items()),
                 *((f"{table}_rows", str(count)) for table, count in counts.items()),
             ])
             counts["build_info"] = con.execute("SELECT COUNT(*) FROM build_info").fetchone()[0]
@@ -76,3 +97,21 @@ def build(output: Path, items_dir: Path = ITEMS_DIR, cautions_path: Path = CAUTI
     finally:
         temporary.unlink(missing_ok=True)
     return counts
+
+
+def release_notes(database: Path) -> str:
+    with sqlite3.connect(database) as connection:
+        info = dict(connection.execute("SELECT key, value FROM build_info"))
+    current = "확인" if info["current_full_verified"] == "true" else "미확인"
+    lines = [
+        "식약처 의약품 제품 허가정보 SQLite 스냅샷(gzip)입니다.",
+        "",
+        f"- 현행 품목 전량 열거 검증 여부 · {current}",
+        f"- 최근 전량 수집 완료 시각(UTC) · {info['last_full_run'] or '기록 없음'}",
+    ]
+    for kind, label in (("ee", "효능·효과"), ("ud", "용법·용량")):
+        statuses = ", ".join(f"{name} {int(info[f'history_{kind}_{status}']):,}건" for status, name in (
+            ("complete", "완료"), ("pending", "대기"), ("failed", "최근 시도 실패"), ("not_applicable", "대상 없음"),
+        ))
+        lines.append(f"- {label} 이력 · {statuses}")
+    return "\n".join(lines) + "\n"

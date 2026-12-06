@@ -2,10 +2,14 @@ import json
 import os
 import re
 import shutil
+import sys
+import tarfile
 import subprocess
 from datetime import datetime
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 import yaml
@@ -218,12 +222,22 @@ def test_hira_cache_path_is_encrypted_and_saved_after_gates():
     assert restored["path"] == saved["with"]["path"] == "${{ runner.temp }}/hira-cache.tar.gz.gpg"
     assert "${{ github.run_id }}-${{ github.run_attempt }}" in restored["key"]
     assert restored["key"].startswith(restored["restore-keys"].strip())
+    assert restored["key"].startswith("hira-raw-v2-")
+    assert "steps.hira_cache_config.outputs.enabled" in _step("build", restore)["if"]
     assert saved["with"]["key"] == "${{ steps.hira_cache.outputs.cache-primary-key }}"
     assert saved["if"].startswith("success()")
     assert "--cipher-algo AES256" in _step("build", encrypt)["run"]
     assert "--decrypt" in _step("build", open_cache)["run"]
     for name in (open_cache, encrypt):
-        subprocess.run(["bash", "-n"], input=_step("build", name)["run"], text=True, check=True)
+        step = _step("build", name)
+        assert step["continue-on-error"] is True
+        assert step["env"] == {"HIRA_CACHE_KEY": "${{ secrets.HIRA_CACHE_KEY }}"}
+        assert step["run"].startswith("set +x\n")
+        assert "--passphrase-fd 3" in step["run"]
+        assert "unset HIRA_CACHE_KEY" in step["run"]
+        subprocess.run(["bash", "-n"], input=step["run"], text=True, check=True)
+    assert saved["continue-on-error"] is True
+    assert "steps.encrypt_hira_cache.outcome == 'success'" in saved["if"]
 
 
 @pytest.mark.skipif(shutil.which("gpg") is None, reason="GnuPG executable unavailable")
@@ -237,15 +251,18 @@ def test_hira_encrypted_cache_round_trip(tmp_path):
     book = root / "linked.pdf"
     book.write_bytes(b"local HIRA cache fixture")
     env = {**os.environ, "RUNNER_TEMP": str(runner_temp), "GNUPGHOME": str(home),
-           "HIRA_CACHE_PASSPHRASE": "fixture-passphrase"}
+           "HIRA_CACHE_KEY": "fixture-passphrase"}
     encrypt = _step("build", "Encrypt audited HIRA cache")["run"]
-    restore = _step("build", "Open HIRA cache")["run"]
+    restore = _step("build", "Open HIRA cache")["run"].replace(
+        "python .github/scripts/restore_hira_cache.py", f'"{sys.executable}" "{WORKFLOW.parents[1] / "scripts/restore_hira_cache.py"}"',
+    )
 
     subprocess.run(["bash", "-e", "-c", encrypt], cwd=tmp_path, env=env, check=True)
     archive, = runner_temp.iterdir()
     assert book.read_bytes() not in archive.read_bytes()
     book.unlink()
-    wrong_key = {**env, "HIRA_CACHE_PASSPHRASE": "changed-fixture-passphrase"}
+    root.rmdir()
+    wrong_key = {**env, "HIRA_CACHE_KEY": "changed-fixture-passphrase"}
     subprocess.run(["bash", "-e", "-c", restore], cwd=tmp_path, env=wrong_key, check=True)
     assert not book.exists()
     subprocess.run(["bash", "-e", "-c", restore], cwd=tmp_path, env=env, check=True)
@@ -399,7 +416,7 @@ def test_full_and_changes_since_are_mutually_exclusive_in_branch():
     assert 'if [ "$MFDS_FULL_SWEEP" = "true" ]; then' in fetch_mfds
     branch = fetch_mfds.split('if [ "$MFDS_FULL_SWEEP" = "true" ]; then', 1)[1].split("fi\n", 1)[0]
     full_branch = branch.split("elif", 1)[0]
-    invocation_lines = [line for line in full_branch.splitlines() if line.strip().startswith("python -m drug_criteria.cli.fetch_mfds")]
+    invocation_lines = [line for line in full_branch.splitlines() if "python -m drug_criteria.cli.fetch_mfds" in line]
     assert len(invocation_lines) == 1
     assert "--full" in invocation_lines[0]
     assert "--changes-since" not in invocation_lines[0]
@@ -408,7 +425,7 @@ def test_full_and_changes_since_are_mutually_exclusive_in_branch():
 def test_mfds_fetch_branches_execute_expected_argv():
     """run 블록을 뽑아 bash로 실제 실행하고, 각 트리거 조합의 최종 argv를 검증한다."""
     run_script = _step("build", "Fetch MFDS permit data")["run"]
-    script = run_script.replace("python -m drug_criteria.cli.fetch_mfds", "echo drug_criteria.cli.fetch_mfds")
+    script = run_script.replace("timeout --kill-after=10s 89m python -m drug_criteria.cli.fetch_mfds", "echo drug_criteria.cli.fetch_mfds")
 
     def run(full_sweep: str, changes_since: str = "") -> str:
         env = {
@@ -444,15 +461,17 @@ def test_timeout_budget_documented_for_full_sweep():
     document = _workflow()
     assert document["jobs"]["build"]["timeout-minutes"] == 350
     step = _step("build", "Fetch MFDS permit data")
-    full = step["env"]["MFDS_FULL_SWEEP"].removeprefix("${{ ").removesuffix(" }}")
-    assert step["timeout-minutes"] == "${{ (" + full + ") && 90 || 350 }}"
+    assert step["timeout-minutes"] == 90
+    invocations = [line.strip() for line in step["run"].splitlines() if "python -m drug_criteria.cli.fetch_mfds" in line]
+    assert len(invocations) == 3 and all(line.startswith("timeout --kill-after=10s 89m ") for line in invocations)
 
 
 def test_mfds_snapshot_is_built_on_full_listings_and_published_to_a_fixed_release():
     workflow = _workflow()
     build = {step.get("name"): step for step in workflow["jobs"]["build"]["steps"]}
     publish = {step.get("name"): step for step in workflow["jobs"]["publish-data"]["steps"]}
-    assert build["Build MFDS SQLite"]["run"] == "python -m drug_criteria.cli.build_mfds_db --output data/mfds.db"
+    assert "python -m drug_criteria.cli.build_mfds_db --output data/mfds.db --current-full-verified" in build["Build MFDS SQLite"]["run"]
+    assert '--release-notes "$RUNNER_TEMP/mfds-release.md"' in build["Build MFDS SQLite"]["run"]
     condition = build["Build MFDS SQLite"]["if"]
     assert f"github.event.schedule == '{_schedule_crons(workflow)[1]}'" in condition
     assert "steps.fetch_mfds.outcome == 'success'" in condition
@@ -465,6 +484,7 @@ def test_mfds_snapshot_is_built_on_full_listings_and_published_to_a_fixed_releas
                      if step.get("uses", "").startswith("actions/upload-artifact@"))
     assert "mv data/mfds.db.gz data/mfds.db.gz.sha256 " + candidate["path"] + "/" in build["Compress MFDS SQLite"]["run"]
     run = publish["Publish MFDS SQLite snapshot"]["run"]
+    assert "gh release edit mfds-latest --notes-file candidate/mfds-release.md" in run
     assert "--latest=false" in run and "gh release upload mfds-latest" in run and "--clobber" in run
 
 
@@ -680,3 +700,133 @@ def test_secret_audit_does_not_print_a_leaked_filename(tmp_path, benefit_candida
     assert result.returncode == 1
     assert marker not in result.stdout + result.stderr
     assert not (tmp_path / "candidate").exists()
+
+
+def test_hira_cache_configuration_does_not_print_key(tmp_path):
+    step = _step("build", "Check HIRA cache configuration")
+    output = tmp_path / "outputs"
+
+    def check(value):
+        env = {**os.environ, "HIRA_CACHE_KEY": value, "GITHUB_OUTPUT": str(output)}
+        return subprocess.run(["bash", "-ex", "-c", step["run"]], env=env, text=True,
+                              capture_output=True, check=True)
+
+    check("")
+    assert not output.exists()
+    result = check("synthetic-test-secret-value")
+    assert "synthetic-test-secret-value" not in result.stdout + result.stderr
+    assert output.read_text() == "enabled=true\n"
+
+
+@pytest.mark.parametrize("failure", [None, "symlink", "traversal", "truncated"])
+def test_hira_cache_restore_installs_only_a_complete_valid_tree(tmp_path, failure):
+    runner = tmp_path / "runner"
+    runner.mkdir()
+    data = tmp_path / "data"
+    data.mkdir()
+    bin_path = tmp_path / "bin"
+    bin_path.mkdir()
+    gpg = bin_path / "gpg"
+    gpg.write_text(
+        '#!/bin/bash\n'
+        'test -z "$HIRA_CACHE_KEY" || exit 91\n'
+        'IFS= read -r key <&3\n'
+        'test "$key" = "fixture-passphrase" || exit 92\n'
+        'while [ "$1" != "--output" ]; do shift; done\n'
+        'cp "$4" "$2"\n'
+    )
+    gpg.chmod(0o700)
+
+    archive_path = runner / "hira-cache.tar.gz.gpg"
+    payload = b"synthetic HIRA fixture"
+    with tarfile.open(archive_path, "w:gz") as archive:
+        path = tarfile.TarInfo("raw_hira/valid.bin")
+        path.size = len(payload)
+        archive.addfile(path, BytesIO(payload))
+        if failure == "symlink":
+            invalid = tarfile.TarInfo("raw_hira/invalid")
+            invalid.type = tarfile.SYMTYPE
+            invalid.linkname = "valid.bin"
+            archive.addfile(invalid)
+        elif failure == "traversal":
+            archive.addfile(tarfile.TarInfo("raw_hira/../outside"))
+    if failure == "truncated":
+        archive_path.write_bytes(archive_path.read_bytes()[:-5])
+
+    script = _step("build", "Open HIRA cache")["run"].replace(
+        "python .github/scripts/restore_hira_cache.py", f'"{sys.executable}" "{WORKFLOW.parents[1] / "scripts/restore_hira_cache.py"}"',
+    )
+    env = {**os.environ, "PATH": f"{bin_path}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(runner),
+           "HIRA_CACHE_KEY": "fixture-passphrase"}
+    result = subprocess.run(["bash", "-ex", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True, check=True)
+    assert "fixture-passphrase" not in result.stdout + result.stderr
+    assert not list(data.glob(".hira-cache.*"))
+    if failure:
+        assert not list(data.iterdir())
+        assert "원본을 다시 수집합니다" in result.stdout
+    else:
+        assert (data / "raw_hira/valid.bin").read_bytes() == payload
+
+
+def test_mfds_checkpoint_is_saved_independently_of_candidate_gates():
+    names = [step.get("name") for step in _steps("build")]
+    steps = ("Restore MFDS collection checkpoint", "Apply verified MFDS checkpoint", "Fetch MFDS permit data",
+             "Validate MFDS collection checkpoint", "Save verified MFDS checkpoint", "Require successful collection")
+    assert [names.index(name) for name in steps] == sorted(names.index(name) for name in steps)
+    validate = _step("build", steps[3])
+    assert "steps.fetch_mfds.outcome == 'failure'" in validate["if"]
+    assert validate["continue-on-error"] is True
+    assert _step("build", steps[4])["continue-on-error"] is True
+
+
+def test_mfds_checkpoint_carries_validated_progress_to_a_clean_runner(tmp_path, monkeypatch):
+    from drug_criteria.sources.mfds.merge import merge_history, merge_item
+    from drug_criteria.storage.mfds_state import MfdsState
+
+    repo = WORKFLOW.parents[2]
+    monkeypatch.setenv("PYTHONPATH", str(repo))
+    monkeypatch.setenv("DATA_GO_KEY", "synthetic-private-key-value")
+    base = tmp_path / "work"
+    base.mkdir()
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=base)
+
+    git("init", "-q")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "base")
+    data = base / "data"
+    items = data / "mfds/items"
+    observed = "2026-12-06T00:00:00Z"
+    merge_item({"ITEM_SEQ": "42", "ITEM_NAME": "예시", "EE_DOC_DATA": "현재 효능"}, items, observed)
+    merge_history("42", [], items, observed)
+    state = MfdsState(items.parent / "sync.json", items.parent / "backfill.json")
+    state.save_backfill("20261101", "20261201", "20261206")
+    queue = {"EE": {"cursor": "42", "retry_after": {}}, "UD": {"cursor": "", "retry_after": {}}}
+    state.save_history_queue(queue)
+    checkpoint = tmp_path / "checkpoint.zip"
+    script = WORKFLOW.parents[1] / "scripts/mfds_checkpoint.py"
+
+    def run(mode):
+        return subprocess.run([sys.executable, str(script), mode, str(checkpoint)], cwd=base, capture_output=True, text=True)
+
+    assert run("save").returncode == 0
+    shutil.rmtree(data)
+    data.mkdir()
+    assert run("restore").returncode == 0
+    assert state.load_backfill("20261101")["next_date"] == "20261201"
+    assert state.load_history_queue() == queue
+    assert json.loads((items / "42.json").read_text())["history_fetched_at_verified"] is True
+
+    with ZipFile(checkpoint, "a") as archive:
+        archive.writestr("data/raw_hira/private.html", b"not permitted")
+    shutil.rmtree(data)
+    data.mkdir()
+    result = run("restore")
+    assert result.returncode == 0 and "검증 실패" in result.stdout
+    assert not list(data.iterdir())
+
+    merge_item({"ITEM_SEQ": "42", "EE_DOC_DATA": "synthetic-private-key-value"}, items, observed)
+    result = run("save")
+    assert result.returncode != 0
+    assert "synthetic-private-key-value" not in result.stdout + result.stderr
+    assert not checkpoint.exists()

@@ -4,6 +4,8 @@ import shutil
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import pytest
+
 from drug_criteria.cli.fetch_hira import collect
 from drug_criteria.l1 import hira_guideline, hira_onc
 from drug_criteria.parsing.hira_onc_history import COMPILATION, COMPILATION_URL
@@ -40,7 +42,8 @@ def test_oncology_pdf_baseline_and_bulletin_replay(tmp_path):
     assert row["source"]["locator"]["row"] == 1
 
 
-def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, monkeypatch):
+@pytest.mark.parametrize("missing_ordinals", [(), (2, 3)])
+def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, monkeypatch, missing_ordinals):
     bulletin = '<p class="total-txt">1건 [1/1페이지]</p>'
     onc = bulletin + """
         <tr><td class="col-tit"><a href="?brdBltNo=1">항암 공고</a></td>
@@ -56,46 +59,60 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
         <tr><td class="col-tit"><a onclick="bbsView('menu','2')">심사지침 공고</a></td>
         <td class="col-gubun">심사지침</td><td class="col-date">2025-10-24</td></tr>
     """
-    amendment_detail = """
-        <div class="view">공고 제2025-211호</div></div>
-        <li><i class="icon-file-pdf"></i>개정 안내<a onclick="downLoadBbs('1','2','4','2')">다운로드</a></li>
-    """
+    def attachment_link(ordinal):
+        return f"""<li><i class="icon-file-pdf"></i>개정 안내
+            <a onclick="downLoadBbs('{ordinal}','2','4','2')">다운로드</a></li>"""
+
+    amendment_body = "공고 제2025-211호"
+    missing_reply = '<script type="text/javascript">alert("등록된 파일이 없습니다"); history.go(-1);</script>'.encode()
+    good_attachment = True
+
+    def detail(title, body, writer, board_id=None, files=""):
+        share = f"<script>share({{ furl : 'https://www.hira.or.kr/?brdBltNo={board_id}' }});</script>" if board_id else ""
+        box = f'<div class="fileBox"><ul>{files}</ul></div>' if files else ""
+        return (f'<html><body>{share}<div class="title">{title}</div><ul class="writer"><li>{writer}</li></ul>'
+                f'{box}<div class="content"><div class="view">{body}</div></div></body></html>')
+
     attachment = (FIXTURES / "guideline.pdf").read_bytes()
     requests = []
 
-    def response(address):
+    def response(address, **_options):
         requests.append(address)
         parts = urlsplit(address)
         query = parse_qs(parts.query)
         if address == COMPILATION_URL:
             return (FIXTURES / "onc.pdf").read_bytes(), None
         if parts.path.endswith("/bbsCDownLoad.do"):
-            assert query["apndNo"] == ["1"]
-            return attachment, None
+            ordinal = int(query["apndNo"][0])
+            return (attachment if good_attachment and ordinal == 1 else missing_reply), None
         if parts.path.endswith("InsuAdtCrtrPopup.do"):
-            html = '<div class="view"><p>예시 기준 본문</p></div>'
+            html = detail("예시 지침", "<p>예시 기준 본문</p>", "관련근거 공고 제2025-211호 게시일 2025-10-24")
         elif parts.path.endswith("InsuAdtCrtrList.do"):
             html = amendment if query["tabGbn"] == ["99"] else guideline
         elif parts.path.endswith("/bbsView.do"):
-            html = amendment_detail
+            posted = "2025-10-25" if "2025-10-25" in amendment else "2025-10-24"
+            links = "".join(attachment_link(ordinal) for ordinal in (1, *missing_ordinals))
+            html = detail("심사지침 공고", amendment_body, f"게시일 {posted}", "2", links)
         elif query.get("brdBltNo") == ["1"]:
-            html = '<div class="view">공고 제2025-210호</div></div>'
+            html = detail("항암 공고", "공고 제2025-210호", "2025-09-25", "1")
         else:
             html = onc
         return html.encode(), "utf-8"
 
+    monkeypatch.setattr(cache, "today_kst", lambda: "20261206")
     monkeypatch.setattr(cache, "http_get", response)
     monkeypatch.setattr(cache.time, "sleep", lambda seconds: None)
-    raw = tmp_path / "raw"
+    raw = tmp_path / "raw_hira"
     collect(cache.Cache(raw, publication=True))
 
     listings = json.loads((raw / "listings.json").read_text())
     assert [row["id"] for row in listings["onc"]] == ["1"]
     assert [row["id"] for row in listings["guideline"]] == ["20251101-5-0003"]
     assert [row["id"] for row in listings["guideline_search"]] == ["2"]
-    assert len(requests) == 8
+    assert len(requests) == 8 + len(missing_ordinals)
     entry, = json.loads((raw / "guideline_amendment.json").read_text())
-    file, = entry["attachments"]
+    file, *missing = entry["attachments"]
+    assert [int(item["ordinal"]) for item in missing if item.get("missing")] == list(missing_ordinals)
     assert (entry["notice_no"], entry["effective_dates"]) == ("2025-211", [])
     assert (raw / file["file"]).read_bytes() == attachment
     assert file["sha256"] == hashlib.sha256(attachment).hexdigest()
@@ -104,16 +121,23 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
     assert len(lists) == 3
     requests.clear()
     collect(cache.Cache(raw, publication=True))
-    assert requests == lists
-
+    onc_address = listings["onc"][0]["url"]
     popup = listings["guideline"][0]
+    assert requests == [*lists, onc_address, popup["url"], entry["url"]]
+
+    from drug_criteria.verify.series import hira_origins
+
+    assert (entry["url"], file["sha256"], None) in hira_origins(raw.parent, "hira_guideline")
+
     popup_file = raw / f"guideline/{popup['id']}.html"
     popup_file.write_bytes(popup_file.read_bytes()[:-1])
     amendment = amendment.replace("2025-10-24", "2025-10-25")
+    amendment_body += " 본문 개정"
     monkeypatch.setattr("drug_criteria.cli.fetch_hira.ONC_DIGEST", "new-reviewed-checksum")
     requests.clear()
     collect(cache.Cache(raw, publication=True))
-    assert requests == [COMPILATION_URL, *lists, popup["url"], entry["url"], file["url"]]
+    assert requests == [COMPILATION_URL, *lists, onc_address, popup["url"], entry["url"],
+                        *[item["url"] for item in entry["attachments"]]]
     requests.clear()
     collect(cache.Cache(raw, offline=True, publication=True))
     assert requests == []
@@ -125,3 +149,8 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
     locator = row["source"]["locator"]
     assert locator["date_basis"] == "관련 공고의 단일 시행일"
     assert locator["effective_date_source"] == file["file"]
+
+    good_attachment = False
+    amendment_body += " 본문 추가 개정"
+    with pytest.raises(ValueError, match="필수 첨부"):
+        collect(cache.Cache(raw, publication=True))

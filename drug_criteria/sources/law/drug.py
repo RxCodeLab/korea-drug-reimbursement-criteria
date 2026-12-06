@@ -90,42 +90,49 @@ def completed_meta_valid(meta_path: Path, item: dict, *, extra_formats=()) -> bo
             return False
         ordinals = set()
         for attachment in attachments:
-            required = {"ordinal", "source_url", "original_name", "stored_name", "format",
-                        "role", "size", "sha256", "status"}
-            if not isinstance(attachment, dict) or set(attachment) != required or attachment["status"] != "complete":
+            if not completed_attachment_valid(meta_path, attachment, extra_formats=extra_formats):
                 return False
             ordinal = attachment["ordinal"]
-            if type(ordinal) is not int or ordinal in ordinals:
+            if ordinal in ordinals:
                 return False
             ordinals.add(ordinal)
-            if credential_free_url(attachment["source_url"]) != attachment["source_url"]:
-                return False
-            if not supported_attachment_type(attachment, extra_formats=extra_formats):
-                return False
-            stored_name = attachment["stored_name"]
-            if not isinstance(stored_name, str) or Path(stored_name).name != stored_name:
-                return False
-            path = meta_path.parent / stored_name
-            if path.is_symlink():
-                return False
-            size, digest = validate_payload(path, attachment["format"])
-            if size != attachment["size"] or digest != attachment["sha256"]:
-                return False
         return True
     except (OSError, ValueError, TypeError, json.JSONDecodeError, zipfile.BadZipFile):
         return False
 
 
-def list_versions(*, rule_id=RULE_ID, query=RULE_NAME.removesuffix("(약제)"),
-                  first_effective=FIRST_EFFECTIVE) -> list[dict]:
+def completed_attachment_valid(meta_path, attachment, *, extra_formats=()):
+    required = {"ordinal", "source_url", "original_name", "stored_name", "format",
+                "role", "size", "sha256", "status"}
+    if not isinstance(attachment, dict) or set(attachment) != required or attachment["status"] != "complete":
+        return False
+    if type(attachment["ordinal"]) is not int:
+        return False
+    try:
+        if credential_free_url(attachment["source_url"]) != attachment["source_url"]:
+            return False
+        if not supported_attachment_type(attachment, extra_formats=extra_formats):
+            return False
+        stored_name = attachment["stored_name"]
+        if not isinstance(stored_name, str) or Path(stored_name).name != stored_name:
+            return False
+        path = meta_path.parent / stored_name
+        if path.is_symlink() or not path.is_file():
+            return False
+        size, digest = validate_payload(path, attachment["format"])
+        return size == attachment["size"] and digest == attachment["sha256"]
+    except (OSError, ValueError, TypeError, zipfile.BadZipFile):
+        return False
+
+
+def list_search_items(query, request_json, address=LIST_URL):
     oc = require_oc()
-    versions: list[dict] = []
     for nw in (1, 2):
         page = 1
         expected_total = None
         page_serials: set[str] = set()
         while True:
-            j = api_json(LIST_URL, {
+            j = request_json(address, {
                 "OC": oc, "target": "admrul", "type": "JSON", "nw": nw,
                 "query": query, "display": 100, "page": page, "sort": "efdes",
             })
@@ -146,17 +153,24 @@ def list_versions(*, rule_id=RULE_ID, query=RULE_NAME.removesuffix("(약제)"),
             if total != expected_total or not isinstance(page_items, list) or len(page_items) != expected_page_size:
                 raise ValueError(f"법제처 고시 목록의 건수가 일치하지 않습니다: 조회 {nw}, 페이지 {page}")
             for it in page_items:
-                serial = str(it["행정규칙일련번호"])
+                serial = str(it.get("행정규칙일련번호", ""))
+                if not serial.isdecimal():
+                    raise ValueError(f"법제처 고시 목록의 일련번호가 올바르지 않습니다: 조회 {nw}, 페이지 {page}")
                 if serial in page_serials:
                     raise ValueError(f"법제처 고시 목록의 일련번호가 중복되었습니다: 조회 {nw}, 페이지 {page}")
                 page_serials.add(serial)
-            versions.extend(
-                it for it in page_items
-                if str(it.get("행정규칙ID")) == rule_id and it.get("시행일자", "") >= first_effective
-            )
+            yield from page_items
             if page * 100 >= total:
                 break
             page += 1
+
+
+def list_versions(*, rule_id=RULE_ID, query=RULE_NAME.removesuffix("(약제)"),
+                  first_effective=FIRST_EFFECTIVE) -> list[dict]:
+    versions = (
+        item for item in list_search_items(query, api_json)
+        if str(item.get("행정규칙ID")) == rule_id and item.get("시행일자", "") >= first_effective
+    )
     seen: dict[str, dict] = {}
     for it in versions:
         seq = it["행정규칙일련번호"]

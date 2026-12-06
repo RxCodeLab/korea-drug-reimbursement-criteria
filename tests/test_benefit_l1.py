@@ -90,11 +90,11 @@ def test_benefit_cli_collects_lineage_and_saves_one_version(tmp_path, monkeypatc
         api.side_effect = [detail]
         assert fetch.fetch_version(version) == [attachment]
         assert api.call_count == 5
-        assert download.call_count == 2
+        assert download.call_count == (1 if damage == "metadata" else 2)
     else:
-        api.side_effect = [first, second, RuntimeError("fixture upstream timeout")]
+        api.side_effect = [first, second, detail, RuntimeError("fixture upstream timeout")]
         fetch_law_benefit.main()
-        assert api.call_count == 5
+        assert api.call_count == 6
         with pytest.raises(RuntimeError, match="fixture upstream timeout"):
             fetch.fetch_version({**version, "발령번호": "2024-2", "행정규칙일련번호": "1235"})
         download.assert_called_once_with(address)
@@ -643,3 +643,88 @@ def test_completed_benefit_cache_keeps_spreadsheet_companion(tmp_path, monkeypat
     path.write_bytes(payload + b"changed")
     with pytest.raises(ValueError, match="캐시"):
         fetch.fetch_version(version, offline=True)
+
+
+@pytest.mark.parametrize("defect", ["partial", "total-change", "duplicate"])
+def test_benefit_rejects_incomplete_list(monkeypatch, defect):
+    def item(seq):
+        return {"행정규칙일련번호": str(seq), "행정규칙ID": fetch.RULE_ID,
+                "행정규칙명": fetch.RULE_NAME, "발령번호": f"2026-{seq}",
+                "시행일자": "20261201", "발령일자": "20261130"}
+
+    first = [item(seq) for seq in range(1, 101)]
+    pages = {1: (101, first), 2: (101, [item(101)])}
+    if defect == "partial":
+        pages[1] = (101, first[:-1])
+    elif defect == "total-change":
+        pages[2] = (100, [])
+    else:
+        pages[2] = (101, [item(100)])
+
+    def request(_url, params):
+        total, items = pages[params["page"]]
+        return {"AdmRulSearch": {"totalCnt": total, "admrul": items}}
+
+    monkeypatch.setattr(fetch, "require_oc", lambda: "fixture")
+    monkeypatch.setattr(fetch, "paused_json", request)
+    with pytest.raises(ValueError):
+        fetch.list_versions()
+
+
+def test_benefit_rejects_unreviewed_lineage_loss(monkeypatch):
+    previous = [{"행정규칙일련번호": "41"}, {"행정규칙일련번호": "42"}]
+    related = [{"행정규칙일련번호": "42", "행정규칙ID": "73", "행정규칙명": "별도 고시"}]
+    with pytest.raises(ValueError, match="42"):
+        fetch.verify_lineage(previous, previous[:1], related)
+    monkeypatch.setitem(fetch.REVIEWED_LINEAGE_REMOVALS, "42", ("73", "별도 고시"))
+    with pytest.raises(ValueError, match="42"):
+        fetch.verify_lineage(previous, previous[:1], [])
+    fetch.verify_lineage(previous, previous[:1], related)
+
+
+def test_benefit_only_downloads_changed_or_missing_attachments(tmp_path, monkeypatch):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    from pypdf import PdfWriter
+
+    from drug_criteria.sources.law import drug
+
+    version = {"행정규칙일련번호": "42", "발령번호": "2026-42", "시행일자": "20261201",
+               "발령일자": "20261130", "행정규칙명": fetch.RULE_NAME}
+
+    def attachment(ordinal, seq, name=None):
+        return ordinal, f"https://www.law.go.kr/flDownload.do?flSeq={seq}", name or f"별지 {ordinal}.pdf"
+
+    first = [attachment(i, i) for i in range(1, 6)]
+    details = Mock(return_value=first)
+    output = BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    writer.write(output)
+    download = Mock(return_value=output.getvalue())
+    monkeypatch.setattr(fetch, "BENEFIT_RAW", tmp_path)
+    monkeypatch.setattr(fetch, "detail_attachments", details)
+    monkeypatch.setattr(drug, "http_get", download)
+    monkeypatch.setattr(fetch.time, "sleep", lambda seconds: None)
+
+    before = fetch.fetch_version(version)
+    download.reset_mock()
+    assert fetch.fetch_version(version) == before
+    assert details.call_count == 2
+    download.assert_not_called()
+
+    directory = fetch.version_dir(version)
+    (directory / before[2]["stored_name"]).unlink()
+    meta_path = directory / "meta.json"
+    manifest = json.loads(meta_path.read_text())
+    manifest["attachments"].pop(3)
+    meta_path.write_text(json.dumps(manifest))
+    details.return_value = [first[0], attachment(2, 22, "새 별지.pdf"), first[2], first[3], attachment(6, 6)]
+    updated = fetch.fetch_version(version)
+    assert [call.args[0] for call in download.call_args_list] == [pair[1] for pair in details.return_value[1:]]
+    assert updated[0] == before[0]
+    assert [item["ordinal"] for item in updated] == [1, 2, 3, 4, 6]
+    assert list(fetch.benefit_publication_paths([version], tmp_path)) == [
+        meta_path, *(directory / item["stored_name"] for item in updated)
+    ]

@@ -20,6 +20,8 @@ from drug_criteria.parsing.hira_onc_history import COMPILATION, COMPILATION_URL,
 from drug_criteria.parsing.hira_onc_pdf import (
     ONC_LINK_SECTIONS, ONC_SECTION_ALIASES, ONC_SECTION_PARENTS, onc_book_sections, onc_tumor_contents, pdf_baseline,
 )
+from drug_criteria.sources.hira.boards import detail_attachments, notice_detail_hash, validate_detail
+from drug_criteria.sources.hira.cache import decode_cache_text, format_of, missing_attachment
 from drug_criteria.sources.law.benefit import version_dir
 
 
@@ -111,26 +113,40 @@ def hira_origins(data, series):
         listed = listing["guideline_search" if folder == "guideline_amendment" else folder]
         if not listed or sorted((r["id"], r["url"]) for r in rows) != sorted((r["id"], r["url"]) for r in listed):
             raise ValueError(f"심평원 수집 목록 불일치 ({folder})")
+        listed_by_id = {row["id"]: row for row in listed}
         for row in rows:
             if row.get("error"):
                 raise ValueError(f"심평원 상세 수집 실패 ({folder}/{row['id']})")
             detail = raw_hira_file(root, row["html"])
-            origins.add((row["url"], file_sha256(detail), None))
+            charset_path = detail.with_suffix(detail.suffix + ".charset.json")
+            charset = json.loads(charset_path.read_text(encoding="utf-8")) if charset_path.is_file() else None
+            body = detail.read_bytes()
+            html = decode_cache_text(body, charset)
+            validate_detail(html, listed_by_id[row["id"]], folder)
+            if "detail_sha256" in row and notice_detail_hash(html, folder) != row["detail_sha256"]:
+                raise ValueError(f"심평원 상세 내용이 수집 목록과 일치하지 않습니다 ({folder}/{row['id']})")
+            origins.add((row["url"], sha256(body).hexdigest(), None))
+            if "detail_sha256" in row:
+                detail_files = {item["url"] for item in detail_attachments(html, folder)}
+                if detail_files != {item["url"] for item in row.get("attachments", [])}:
+                    raise ValueError(f"심평원 상세 첨부 목록이 수집 자료와 일치하지 않습니다 ({folder}/{row['id']})")
             for attachment in row.get("attachments", []):
                 if "file" not in attachment:
                     if folder == "onc" and attachment["role"] == "full" and not attachment.get("error"):
                         continue
                     raise ValueError(f"심평원 첨부 수집 실패 ({folder}/{row['id']})")
                 path = raw_hira_file(root, attachment["file"])
-                if (path.stat().st_size != attachment["bytes"]
-                        or file_sha256(path) != attachment["sha256"]):
+                payload = path.read_bytes()
+                if len(payload) != attachment["bytes"] or sha256(payload).hexdigest() != attachment["sha256"]:
                     raise ValueError(f"심평원 첨부 해시 불일치 ({folder}/{row['id']})")
-                if attachment.get("error"):
-                    if (folder == "guideline_amendment" and any(a.get("format") for a in row["attachments"])
-                            and re.fullmatch(r'<script type="text/javascript">\s*alert\("등록된 파일이 없습니다"\);\s*history\.go\(-1\);\s*</script>',
-                                             path.read_text(encoding="utf-8").strip())):
+                if attachment.get("missing") or attachment.get("error"):
+                    if (folder == "guideline_amendment" and any(
+                            a.get("format") and not (a.get("missing") or a.get("error")) for a in row["attachments"])
+                            and missing_attachment(decode_cache_text(payload))):
                         continue
                     raise ValueError(f"심평원 첨부 응답 오류 ({folder}/{row['id']})")
+                if not attachment.get("format") or format_of(payload) != attachment["format"]:
+                    raise ValueError(f"심평원 첨부 파일 형식을 확인할 수 없습니다 ({folder}/{row['id']})")
                 origins.add((row["url"], attachment["sha256"], None))
     if series == "hira_onc":
         origins.add((COMPILATION_URL, file_sha256(raw_hira_file(root, COMPILATION)), None))

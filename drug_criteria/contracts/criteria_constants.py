@@ -54,6 +54,17 @@ EE = DocSpec("EE", "revisions", "ee_text", "ee_doc_id", "history_fetched_at", "h
 UD = DocSpec("UD", "usage_revisions", "text", "doc_id", "usage_history_fetched_at", "usage_history_revision")
 DOC_SPECS = (EE, UD)
 
+def mfds_history_revision(revision: dict, spec: DocSpec) -> list[str]:
+    return [revision.get("content_sha256", ""), revision.get("api_doc_id", revision.get(spec.doc_id, ""))]
+
+
+def mfds_history_complete(item: dict, spec: DocSpec) -> bool:
+    revisions = item.get(spec.revisions) or []
+    return bool(revisions and item.get(spec.fetched_at)
+                and item.get(spec.fetched_at + "_verified") is True
+                and item.get(spec.history_revision) == mfds_history_revision(revisions[0], spec))
+
+
 def norm_title(class_no: str, title: str) -> str:
     """Item identity: the title before (품명, lowercased without spaces or middle dots.
 

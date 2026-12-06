@@ -56,35 +56,37 @@ def test_main_backfills_history_for_unchanged_item_missing_it(monkeypatch, tmp_p
     assert history_calls == []
 
 
-def test_history_failure_skips_item_and_disables_after_streak(monkeypatch, tmp_path, capsys):
-    """허가이력 실패는 품목 단위로 넘기고, 연속 실패가 쌓이면 이력 수집만 중단한다."""
+def test_history_failures_do_not_block_other_items_or_types(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_GO_KEY", SERVICE_KEY)
-    monkeypatch.setattr(fetch_mfds, "NORMALIZED_DIR", write_normalized(
-        tmp_path / "normalized", ["Clonazepam 경구제"],
-    ))
     items = tmp_path / "items"
     monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", items)
-    monkeypatch.setattr(fetch_mfds, "HISTORY_FAILURE_LIMIT", 2)
-    rows = [api_item(80 + i) for i in range(4)]
-    history_calls: list[str] = []
+    monkeypatch.setattr(fetch_mfds, "now_utc", lambda: "2026-12-06T00:00:00Z")
+    rows = [api_item(seq, UD_DOC_DATA=f"용법 {seq}") for seq in range(80, 85)]
+    calls = []
 
-    def respond(url, params=None, retries=3):
-        if url == fetch_mfds.HISTORY_URL:
-            history_calls.append((params or {})["itemSeq"])
-            raise RuntimeError("Remote end closed connection without response")
-        return envelope({"totalCount": str(len(rows)), "items": rows})
+    def respond(seq, observed_at, spec):
+        calls.append((seq, spec.doc_type))
+        if seq in {"80", "81"} and spec is fetch_mfds.EE:
+            raise RuntimeError("이력 수집 실패")
+        return []
 
-    monkeypatch.setattr(client, "http_get", respond)
-    assert mfds_cli.main(["--full"]) == 0
+    monkeypatch.setattr(fetch_mfds, "collect_universe", lambda _key: rows)
+    monkeypatch.setattr(fetch_mfds, "fetch_history", respond)
+    args = ["--full", "--history-backfill-limit", "2", "--usage-history-backfill-limit", "2"]
+    assert mfds_cli.main(args) == 0
+    assert calls == [("80", "EE"), ("81", "EE"), ("80", "UD"), ("81", "UD")]
 
-    out = capsys.readouterr().out
-    assert "이력 수집을 중단합니다" in out
-    assert "이력 미수집=2건" in out
-    assert history_calls == ["80", "81"]  # 연속 2회 실패 후 중단
-    # 품목 수집은 계속되고, 이력은 전부 백필 대상으로 남는다
-    assert sorted(p.stem for p in items.glob("*.json")) == ["80", "81", "82", "83"]
-    for seq in ("80", "81", "82", "83"):
-        assert fetch_mfds.history_pending(seq, items) is True
+    queue = json.loads(mfds_cli.SYNC_PATH.with_name("history-queue.json").read_text())
+    assert queue == {
+        "EE": {"cursor": "81", "retry_after": {"80": "2026-12-08T00:00:00Z", "81": "2026-12-08T00:00:00Z"}},
+        "UD": {"cursor": "81", "retry_after": {}},
+    }
+    calls.clear()
+    assert mfds_cli.main(args) == 0
+    assert calls == [("82", "EE"), ("83", "EE"), ("82", "UD"), ("83", "UD")]
+    calls.clear()
+    assert mfds_cli.main(args) == 0
+    assert calls == [("84", "EE"), ("84", "UD")]
 
 
 def test_main_skip_history_leaves_item_pending_backfill(monkeypatch, tmp_path):
@@ -145,7 +147,8 @@ def test_backfill_resumes_after_last_completed_month(monkeypatch, tmp_path):
     )
     assert mfds_cli.main(["--changes-since", "20200101", "--skip-history"]) == 0
     assert calls == ["20200201"]
-    assert not mfds_cli.BACKFILL_PATH.exists()
+    state = json.loads(mfds_cli.BACKFILL_PATH.read_text(encoding="utf-8"))
+    assert state["next_date"] > state["end_date"]
 
 
 def test_pending_history_is_backfilled_after_change_feed(monkeypatch, tmp_path, capsys):
@@ -364,5 +367,24 @@ def test_failed_history_after_change_is_retried_without_change_feed(monkeypatch,
     monkeypatch.setattr(fetch_mfds, "collect_changed", lambda *args: [])
 
     assert mfds_cli.main([]) == 0
+    assert calls == ["61"]
+    monkeypatch.setattr(fetch_mfds, "now_utc", lambda: "2026-12-05T00:00:00Z")
+    assert mfds_cli.main([]) == 0
     assert calls == ["61", "61"]
     assert not fetch_mfds.history_pending("61", items)
+
+
+def test_truncated_history_response_never_sets_completion_marker(monkeypatch, tmp_path):
+    items = tmp_path / "items"
+    monkeypatch.setattr(fetch_mfds, "ITEMS_DIR", items)
+    monkeypatch.setenv("DATA_GO_KEY", SERVICE_KEY)
+    monkeypatch.setattr(fetch_mfds, "collect_universe", lambda key: [api_item(77, "A")])
+
+    def response(address, params=None, retries=3):
+        assert address == client.HISTORY_URL
+        return b'<table id="hist_list"><tbody>'
+
+    monkeypatch.setattr(client, "http_get", response)
+    assert mfds_cli.main(["--full"]) == 0
+    item = json.loads((items / "77.json").read_text())
+    assert "history_fetched_at" not in item and "history_fetched_at_verified" not in item

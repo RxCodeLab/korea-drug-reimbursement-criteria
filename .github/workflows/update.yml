@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - .github/workflows/update.yml
+      - .github/scripts/*.py
       - "*.py"
       - drug_criteria/**
       - data/coverage/*.json
@@ -102,27 +103,65 @@ jobs:
         run: |
           python -m drug_criteria.cli.fetch_qa_sources mohw --new --output "$RUNNER_TEMP/qa-review"
           python -m drug_criteria.cli.fetch_qa_sources restore
+      - name: Identify MFDS checkpoint base
+        id: mfds_checkpoint_base
+        run: |
+          base=$(git rev-parse --verify HEAD:data/mfds 2>/dev/null || echo empty)
+          echo "tree=$base" >> "$GITHUB_OUTPUT"
+      - name: Restore MFDS collection checkpoint
+        id: mfds_checkpoint
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/mfds-checkpoint.zip
+          key: mfds-checkpoint-v1-${{ steps.mfds_checkpoint_base.outputs.tree }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mfds-checkpoint-v1-${{ steps.mfds_checkpoint_base.outputs.tree }}-
+      - name: Apply verified MFDS checkpoint
+        if: steps.mfds_checkpoint.outcome == 'success'
+        env:
+          DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}
+          LAW_OC: ${{ secrets.LAW_OC }}
+          PYTHONPATH: .
+        run: python .github/scripts/mfds_checkpoint.py restore "$RUNNER_TEMP/mfds-checkpoint.zip"
       - name: Fetch MFDS permit data
         id: fetch_mfds
-        timeout-minutes: ${{ (github.event.schedule == '23 12 * * 6' || inputs.full_sweep) && 90 || 350 }}
+        timeout-minutes: 90
         continue-on-error: true
         env:
           DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}
           MFDS_CHANGES_SINCE: ${{ inputs.mfds_changes_since }}
           PYTHONUNBUFFERED: '1'
-          # 토요일 cron만 전량 열거. workflow_dispatch는 full_sweep 입력으로 선택. push/평일 cron은 증분.
           MFDS_FULL_SWEEP: ${{ github.event.schedule == '23 12 * * 6' || inputs.full_sweep }}
         run: |
           test -n "$DATA_GO_KEY" || { echo "DATA_GO_KEY repository secret is required"; exit 1; }
           mfds_changes_since="${MFDS_CHANGES_SINCE}"
           if [ "$MFDS_FULL_SWEEP" = "true" ]; then
-            # --full과 --changes-since는 함께 쓸 수 없다(drug_criteria.cli.fetch_mfds가 거부).
-            python -m drug_criteria.cli.fetch_mfds --full
+            timeout --kill-after=10s 89m python -m drug_criteria.cli.fetch_mfds --full
           elif [ -n "$mfds_changes_since" ]; then
-            python -m drug_criteria.cli.fetch_mfds --changes-since "$mfds_changes_since"
+            timeout --kill-after=10s 89m python -m drug_criteria.cli.fetch_mfds --changes-since "$mfds_changes_since"
           else
-            python -m drug_criteria.cli.fetch_mfds
+            timeout --kill-after=10s 89m python -m drug_criteria.cli.fetch_mfds
           fi
+      - name: Validate MFDS collection checkpoint
+        id: prepare_mfds_checkpoint
+        if: always() && !cancelled() && (steps.fetch_mfds.outcome == 'success' || steps.fetch_mfds.outcome == 'failure')
+        continue-on-error: true
+        env:
+          DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}
+          LAW_OC: ${{ secrets.LAW_OC }}
+          PYTHONPATH: .
+        run: |
+          checkpoint="$RUNNER_TEMP/mfds-checkpoint.zip"
+          python .github/scripts/mfds_checkpoint.py save "$checkpoint"
+          if [ -s "$checkpoint" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Save verified MFDS checkpoint
+        if: always() && !cancelled() && steps.prepare_mfds_checkpoint.outputs.ready == 'true' && steps.mfds_checkpoint.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/mfds-checkpoint.zip
+          key: ${{ steps.mfds_checkpoint.outputs.cache-primary-key }}
       - name: Fetch MOHW benefit notices
         id: fetch_benefit
         continue-on-error: true
@@ -131,29 +170,47 @@ jobs:
         run: |
           test -n "$LAW_OC" || { echo "LAW_OC repository secret is required"; exit 1; }
           python -m drug_criteria.cli.fetch_law_benefit
+      - name: Check HIRA cache configuration
+        id: hira_cache_config
+        shell: bash
+        env:
+          HIRA_CACHE_KEY: ${{ secrets.HIRA_CACHE_KEY }}
+        run: |
+          set +x
+          if [ -n "$HIRA_CACHE_KEY" ]; then echo "enabled=true" >> "$GITHUB_OUTPUT"; fi
       - name: Restore encrypted HIRA cache
         id: hira_cache
+        if: steps.hira_cache_config.outputs.enabled == 'true'
+        continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/hira-cache.tar.gz.gpg
-          key: hira-publication-encrypted-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: hira-raw-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            hira-publication-encrypted-v1-${{ runner.os }}-
+            hira-raw-v2-${{ runner.os }}-
       - name: Open HIRA cache
+        if: steps.hira_cache.outcome == 'success'
+        continue-on-error: true
+        shell: bash
         env:
-          HIRA_CACHE_PASSPHRASE: ${{ secrets.DATA_GO_KEY }}
+          HIRA_CACHE_KEY: ${{ secrets.HIRA_CACHE_KEY }}
         run: |
+          set +x
           encrypted="$RUNNER_TEMP/hira-cache.tar.gz.gpg"
-          if [ -f "$encrypted" ]; then
-            archive=$(mktemp "$RUNNER_TEMP/hira-cache.XXXXXXXX")
-            trap 'rm -f "$archive"' EXIT
-            if printf '%s\n' "$HIRA_CACHE_PASSPHRASE" | gpg --batch --yes --no-symkey-cache --pinentry-mode loopback \
-              --passphrase-fd 0 --output "$archive" --decrypt "$encrypted"; then
-              tar -xzf "$archive" -C data
-            else
-              echo "심평원 캐시 복호화 실패. 원본을 다시 수집합니다."
-            fi
+          if [ -z "$HIRA_CACHE_KEY" ] || [ ! -f "$encrypted" ] || [ -e data/raw_hira ]; then exit 0; fi
+          exec 3<<< "$HIRA_CACHE_KEY"
+          unset HIRA_CACHE_KEY
+          staging=$(mktemp -d data/.hira-cache.XXXXXXXX 3<&-)
+          trap 'rm -rf -- "$staging"' EXIT
+          if gpg --batch --yes --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 \
+              --output "$staging/archive.tar.gz" --decrypt "$encrypted" &&
+              python .github/scripts/restore_hira_cache.py "$staging/archive.tar.gz" "$staging" 3<&- &&
+              [ -d "$staging/raw_hira" ]; then
+            mv "$staging/raw_hira" data/raw_hira 3<&-
+          else
+            echo "심평원 캐시 복원 실패. 원본을 다시 수집합니다."
           fi
+          exec 3<&-
       - name: Fetch HIRA oncology and guidelines
         id: fetch_hira
         continue-on-error: true
@@ -174,7 +231,9 @@ jobs:
       - name: Build MFDS SQLite
         id: build_mfds_db
         if: github.event.schedule == '23 12 * * 6' && steps.fetch_mfds.outcome == 'success'
-        run: python -m drug_criteria.cli.build_mfds_db --output data/mfds.db
+        run: |
+          python -m drug_criteria.cli.build_mfds_db --output data/mfds.db --current-full-verified \
+            --release-notes "$RUNNER_TEMP/mfds-release.md"
       - name: Record last successful collection date
         if: steps.fetch_law.outcome == 'success' && steps.fetch_mfds.outcome == 'success' && steps.fetch_benefit.outcome == 'success' && steps.fetch_hira.outcome == 'success'
         run: |
@@ -236,6 +295,7 @@ jobs:
           audit_roots = [Path("data/criteria.db"), Path("data/mfds.db"), Path("data/cautions/cautions.jsonl")]
           if runner_temp := os.environ.get("RUNNER_TEMP"):
               audit_roots.append(Path(runner_temp) / "semantic-cache/vectors.sqlite")
+              audit_roots.append(Path(runner_temp) / "mfds-release.md")
           audit_roots.extend(Path("data/mfds").glob("*.json"))
           audit_roots.extend(Path("data/items").glob("*"))
           audit_roots.extend(Path("data/normalized_benefit").glob("*.json"))
@@ -334,6 +394,7 @@ jobs:
           gzip -6 data/mfds.db
           (cd data && sha256sum mfds.db.gz > mfds.db.gz.sha256)
           mv data/mfds.db.gz data/mfds.db.gz.sha256 candidate/
+          cp "$RUNNER_TEMP/mfds-release.md" candidate/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: publication-candidate
@@ -345,18 +406,29 @@ jobs:
           path: public
           include-hidden-files: 'false'
       - name: Encrypt audited HIRA cache
+        id: encrypt_hira_cache
+        if: steps.hira_cache_config.outputs.enabled == 'true'
+        continue-on-error: true
+        shell: bash
         env:
-          HIRA_CACHE_PASSPHRASE: ${{ secrets.DATA_GO_KEY }}
+          HIRA_CACHE_KEY: ${{ secrets.HIRA_CACHE_KEY }}
         run: |
+          set +x
           set -o pipefail
-          test -n "$HIRA_CACHE_PASSPHRASE"
-          test -z "$(find data/raw_hira ! -type d ! -type f -print -quit)"
+          test -n "$HIRA_CACHE_KEY"
+          exec 3<<< "$HIRA_CACHE_KEY"
+          unset HIRA_CACHE_KEY
+          test -z "$(find data/raw_hira ! -type d ! -type f -print -quit 3<&-)"
           encrypted="$RUNNER_TEMP/hira-cache.tar.gz.gpg"
-          tar -czf - -C data raw_hira | gpg --batch --yes --no-symkey-cache --pinentry-mode loopback \
-            --passphrase-fd 3 --cipher-algo AES256 --output "$encrypted" --symmetric \
-            3<<< "$HIRA_CACHE_PASSPHRASE"
+          staging=$(mktemp "$RUNNER_TEMP/hira-cache.XXXXXXXX" 3<&-)
+          trap 'rm -f -- "$staging"' EXIT
+          tar -czf - -C data raw_hira 3<&- | gpg --batch --yes --no-symkey-cache --pinentry-mode loopback \
+            --passphrase-fd 3 --cipher-algo AES256 --output "$staging" --symmetric
+          exec 3<&-
+          mv "$staging" "$encrypted"
       - name: Save audited encrypted HIRA cache
-        if: success() && steps.hira_cache.outputs.cache-hit != 'true'
+        if: success() && steps.encrypt_hira_cache.outcome == 'success' && steps.hira_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/hira-cache.tar.gz.gpg
@@ -410,8 +482,9 @@ jobs:
         run: |
           gh release view mfds-latest >/dev/null 2>&1 || gh release create mfds-latest --latest=false \
             --target "$(git rev-parse HEAD)" --title "식약처 허가 품목 (주간)" \
-            --notes "식약처 의약품 제품 허가정보를 매주 토요일 전량 열거해 만든 SQLite 스냅샷(gzip)입니다."
+            --notes-file candidate/mfds-release.md
           gh release upload mfds-latest candidate/mfds.db.gz candidate/mfds.db.gz.sha256 --clobber
+          gh release edit mfds-latest --notes-file candidate/mfds-release.md
 
   report-upstream:
     needs: build

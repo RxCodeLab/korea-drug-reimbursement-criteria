@@ -7,6 +7,8 @@ from drug_criteria.contracts.criteria_constants import (
     WHITESPACE,
     DocSpec,
     MFDS_SCHEMA_VERSION as SCHEMA_VERSION,
+    mfds_history_complete,
+    mfds_history_revision,
 )
 from drug_criteria.infra.common import DATE_YYYYMMDD, atomic_json
 from drug_criteria.parsing.mfds_text import NORMALIZER_VERSION, content_sha256, normalize_ee
@@ -53,9 +55,6 @@ def scalar_fields(item: dict, seq: str) -> dict:
 def _api_doc_id(revision: dict, spec: DocSpec) -> str:
     return revision.get("api_doc_id", revision.get(spec.doc_id, ""))
 
-
-def _history_revision(revision: dict, spec: DocSpec) -> list[str]:
-    return [revision.get("content_sha256", ""), _api_doc_id(revision, spec)]
 
 
 def _merge_current(spec: DocSpec, revisions: list[dict], text: str, doc_id: str, seq: str,
@@ -122,7 +121,7 @@ def merge_item_docs(item: dict, items_dir: Path, observed_at: str) -> dict[str, 
     for spec in DOC_SPECS:
         old_revisions = previous.get(spec.revisions) or []
         revisions = [r.copy() for r in old_revisions if isinstance(r, dict)]
-        previous_revision = _history_revision(revisions[0], spec) if revisions else None
+        previous_revision = mfds_history_revision(revisions[0], spec) if revisions else None
         text = normalize_ee(item.get(f"{spec.doc_type}_DOC_DATA"))
         if spec is not EE and not text:
             statuses[spec.doc_type] = "unchanged" if revisions else "absent"
@@ -132,10 +131,12 @@ def merge_item_docs(item: dict, items_dir: Path, observed_at: str) -> dict[str, 
             if revisions != old_revisions or (spec is EE and metadata_changed):
                 revisions[0]["last_observed_at"] = observed_at
         fetched_at = str(previous.get(spec.fetched_at) or "").strip()
-        if revisions and _history_revision(revisions[0], spec) != previous_revision:
+        if revisions and mfds_history_revision(revisions[0], spec) != previous_revision:
             fetched_at = ""
         if fetched_at:
             record[spec.fetched_at] = fetched_at
+            if previous.get(spec.fetched_at + "_verified") is True:
+                record[spec.fetched_at + "_verified"] = True
             if spec.history_revision in previous:
                 record[spec.history_revision] = previous[spec.history_revision]
         if revisions or spec is EE:
@@ -208,13 +209,14 @@ def merge_history(
     if not revisions and spec is not EE:
         del item[spec.revisions]
     item[spec.fetched_at] = observed_at or now_utc()
+    item[spec.fetched_at + "_verified"] = True
     if current is not None:
-        item[spec.history_revision] = _history_revision(current, spec)
+        item[spec.history_revision] = mfds_history_revision(current, spec)
     atomic_json(path, item)
     return added
 
 
-def history_pending(item_seq: str, items_dir: Path, spec: DocSpec = EE) -> bool:
+def history_pending(item_seq: str, items_dir: Path, spec: DocSpec = EE, *, require_verified=False) -> bool:
     try:
         item = json.loads((items_dir / f"{item_seq}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -222,12 +224,14 @@ def history_pending(item_seq: str, items_dir: Path, spec: DocSpec = EE) -> bool:
     revisions = item.get(spec.revisions) or []
     if spec is not EE and not revisions:
         return False
+    if require_verified:
+        return not mfds_history_complete(item, spec)
     fetched_at = str(item.get(spec.fetched_at) or "").strip()
     if not fetched_at or not revisions:
         return not fetched_at
     current = revisions[0]
     if spec.history_revision in item:
-        return item[spec.history_revision] != _history_revision(current, spec)
+        return item[spec.history_revision] != mfds_history_revision(current, spec)
     first_observed_at = current["first_observed_at"]
     return first_observed_at > fetched_at or (
         current["last_observed_at"] >= fetched_at

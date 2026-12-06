@@ -15,7 +15,9 @@ import json
 import os
 import tempfile
 import urllib.parse
+from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
 from time import perf_counter
@@ -46,7 +48,7 @@ from drug_criteria.infra.clock import now_utc
 
 NORMALIZED_DIR = DATA / "normalized"
 DEFAULT_INCREMENTAL_WORKERS = 8
-HISTORY_FAILURE_LIMIT = 5
+HISTORY_RETRY_DELAY = timedelta(hours=48)
 DEFAULT_HISTORY_BACKFILL_LIMIT = 200
 DEFAULT_USAGE_HISTORY_BACKFILL_LIMIT = 200
 FULL_HISTORY_SECONDS_PER_TYPE = 600
@@ -83,7 +85,9 @@ def collect(args, state) -> int:
              "history_skipped": 0, "usage_new": 0, "usage_history": 0}
     cautions = None
     full_sweep = False
-    history_state = {"enabled": not args.skip_history, "failures": 0}
+    history_queue = state.load_history_queue()
+    history_attempts = {"EE": set(), "UD": set()}
+    history_clock = now_utc()
     seen: set[str] = set()
     state_lock = Lock()
 
@@ -94,29 +98,32 @@ def collect(args, state) -> int:
         left = budget_left()
         return left is not None and left <= 0
 
-    def collect_history(seq: str, observed_at: str, spec: DocSpec = EE) -> None:
-        """허가이력 1건을 받아 병합한다.
-
-        실패는 품목 단위로 넘긴다. history_fetched_at 마커가 남지 않으므로 해당 품목은
-        다음 실행의 백필 대상이 되고, 연속 실패가 이어지면 이번 실행의 이력 수집만
-        중단해 품목 수집을 지킨다.
-        """
+    def collect_history(seq: str, observed_at: str, spec: DocSpec = EE, *, advance=False) -> bool:
+        kind = spec.doc_type
+        lane = history_queue[kind]
+        with state_lock:
+            if seq in history_attempts[kind] or lane["retry_after"].get(seq, "") > history_clock:
+                return False
+            history_attempts[kind].add(seq)
         try:
-            history_count = merge_history(seq, fetch_history(seq, observed_at, spec), ITEMS_DIR, observed_at, spec)
+            count = merge_history(seq, fetch_history(seq, observed_at, spec), ITEMS_DIR, observed_at, spec)
+        except RuntimeError:
+            print(f"허가이력 수집 실패 ({seq}, {kind})", flush=True)
+            retry_at = (datetime.strptime(now_utc(), "%Y-%m-%dT%H:%M:%SZ") + HISTORY_RETRY_DELAY)
             with state_lock:
-                stats["history" if spec is EE else "usage_history"] += history_count
-                history_state["failures"] = 0
-        except RuntimeError as exc:
-            with state_lock:
-                history_state["failures"] += 1
+                lane["retry_after"][seq] = retry_at.strftime("%Y-%m-%dT%H:%M:%SZ")
                 stats["history_skipped"] += 1
-                stop_history = history_state["failures"] >= HISTORY_FAILURE_LIMIT
-                if stop_history:
-                    history_state["enabled"] = False
-            print(f"허가이력 수집 실패({seq}, {spec.doc_type}): {exc}")
-            if stop_history:
-                print("연속 실패로 이번 실행의 허가이력 수집을 중단합니다. "
-                      "미수집 품목은 다음 실행에서 백필합니다.")
+                if advance:
+                    lane["cursor"] = seq
+                state.save_history_queue(history_queue)
+        else:
+            with state_lock:
+                lane["retry_after"].pop(seq, None)
+                stats["history" if spec is EE else "usage_history"] += count
+                if advance:
+                    lane["cursor"] = seq
+                state.save_history_queue(history_queue)
+        return True
 
     def process_row(row: dict) -> None:
         seq = str(row.get("ITEM_SEQ") or "").strip()
@@ -131,32 +138,30 @@ def collect(args, state) -> int:
             stats["fetched"] += 1
             stats["unchanged" if result == "unchanged" else "new"] += 1
             stats["usage_new"] += statuses["UD"] in ("new", "changed")
-            history_enabled = history_state["enabled"]
         if cautions is not None:
             cautions.write(json.dumps({
                 "item_seq": seq, "text": normalize_ee(row.get("NB_DOC_DATA")),
                 "doc_id": str(row.get("NB_DOC_ID") or "").strip(), "observed_at": observed_at,
             }, ensure_ascii=False) + "\n")
-        if full_sweep:
+        if full_sweep or args.skip_history:
             return
-        if history_enabled and (result != "unchanged" or history_pending(seq, ITEMS_DIR)):
+        if result != "unchanged" or history_pending(seq, ITEMS_DIR, require_verified=True):
             collect_history(seq, observed_at)
-        if history_state["enabled"] and statuses["UD"] == "changed":
+        if statuses["UD"] == "changed":
             collect_history(seq, observed_at, UD)
 
     def backfill_pending_history(limit: int, spec: DocSpec = EE) -> None:
-        deadline = perf_counter() + FULL_HISTORY_SECONDS_PER_TYPE if full_sweep else None
-        for path in sorted(ITEMS_DIR.glob("*.json")):
-            if limit <= 0 or not history_state["enabled"]:
+        deadline = perf_counter() + FULL_HISTORY_SECONDS_PER_TYPE
+        sequences = sorted(path.stem for path in ITEMS_DIR.glob("*.json"))
+        cursor = bisect_right(sequences, history_queue[spec.doc_type]["cursor"])
+        for seq in sequences[cursor:] + sequences[:cursor]:
+            if limit <= 0:
                 return
-            if deadline is not None and perf_counter() >= deadline:
+            if perf_counter() >= deadline:
                 print(f"허가이력 처리 시간 상한 도달 ({spec.doc_type}). 다음 실행에서 계속합니다.", flush=True)
                 return
-            seq = path.stem
-            if (not full_sweep and spec is EE and seq in seen) or not history_pending(seq, ITEMS_DIR, spec):
-                continue
-            limit -= 1
-            collect_history(seq, now_utc(), spec)
+            if history_pending(seq, ITEMS_DIR, spec, require_verified=True):
+                limit -= collect_history(seq, now_utc(), spec, advance=True)
 
     sync = state.load_sync()
     has_items = ITEMS_DIR.is_dir() and any(ITEMS_DIR.glob("*.json"))
@@ -170,9 +175,9 @@ def collect(args, state) -> int:
             save_state()
         if full_sweep:
             backfill_start = perf_counter()
-        if history_state["enabled"] and args.history_backfill_limit:
+        if not args.skip_history and args.history_backfill_limit:
             backfill_pending_history(args.history_backfill_limit)
-        if history_state["enabled"] and args.usage_history_backfill_limit:
+        if not args.skip_history and args.usage_history_backfill_limit:
             backfill_pending_history(args.usage_history_backfill_limit, UD)
         if full_sweep:
             print(f"이력 백필 소요 시간 {perf_counter() - backfill_start:.2f}초")
@@ -205,6 +210,8 @@ def collect(args, state) -> int:
                     process_row(row)
             if stats["fetched"] == len(universe):
                 os.replace(partial, CAUTIONS_PATH)
+            elif not budget_exhausted():
+                raise RuntimeError("식약처 전량 수집의 품목 수가 일치하지 않습니다")
         finally:
             if partial is not None:
                 partial.unlink(missing_ok=True)
@@ -244,10 +251,15 @@ def collect(args, state) -> int:
                 _print_summary(stats)
                 return 1
             cursor = state.next_date(range_end)
-            state.save_backfill(args.changes_since, cursor, backfill_end)
-        state.backfill_path.unlink(missing_ok=True)
+            if cursor <= backfill_end:
+                state.save_backfill(args.changes_since, cursor, backfill_end)
         previous_sync_date = str((sync or {}).get("last_change_date") or "")
-        return finish(lambda: state.save_sync(max(previous_sync_date, backfill_end), previous_full_run))
+
+        def save_manual_sync():
+            state.save_sync(max(previous_sync_date, backfill_end), previous_full_run)
+            state.save_backfill(args.changes_since, cursor, backfill_end)
+
+        return finish(save_manual_sync)
 
     if not process_changed_range(str((sync or {})["last_change_date"]), end_date):
         _print_summary(stats)

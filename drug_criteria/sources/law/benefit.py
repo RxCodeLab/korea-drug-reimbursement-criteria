@@ -16,7 +16,9 @@ from drug_criteria.sources.law.drug import (
     SVC_URL,
     attachment_pairs,
     completed_meta_valid,
+    completed_attachment_valid,
     download_attachment,
+    list_search_items,
     version_metadata,
 )
 
@@ -32,6 +34,7 @@ RULE_ID = "2105208"
 
 PAUSE = 0.35
 EXTRA_FORMATS = frozenset({"xlsx"})
+REVIEWED_LINEAGE_REMOVALS = {}
 
 
 PORTAL_CACHE = DATA / "hira_portal" / "raw_benefit"
@@ -131,39 +134,25 @@ def version_dir(item, raw_dir=None):
     return (BENEFIT_RAW if raw_dir is None else raw_dir) / f"{item['시행일자']}_{number}"
 
 
+def paused_json(address, params):
+    payload = api_json(address, params)
+    time.sleep(PAUSE)
+    return payload
+
+
 def list_versions():
-    oc = require_oc()
     by_seq = {}
     related = {}
-    for nw in (1, 2):
-        page = 1
-        while True:
-            payload = api_json(LIST_URL, {
-                "OC": oc, "target": "admrul", "type": "JSON", "nw": nw,
-                "query": STEM, "display": 100, "page": page, "sort": "efdes",
-            })
-            time.sleep(PAUSE)
-            body = payload.get("AdmRulSearch")
-            if not isinstance(body, dict) or "totalCnt" not in body:
-                raise ValueError("법제처 검색 결과 형식이 올바르지 않습니다")
-            items = body.get("admrul", [])
-            if isinstance(items, dict):
-                items = [items]
-            if not items and (page - 1) * 100 < int(body["totalCnt"]):
-                raise ValueError("법제처 검색 결과에 누락된 페이지가 있습니다")
-            for item in items:
-                name, rule_id = item["행정규칙명"], str(item["행정규칙ID"])
-                record = version_metadata(item)
-                seq = record["행정규칙일련번호"]
-                if rule_id == RULE_ID and name == RULE_NAME:
-                    version_dir(record)
-                    if by_seq.setdefault(seq, record) != record:
-                        raise ValueError(f"일련번호 {seq}의 메타데이터가 일치하지 않습니다")
-                elif rule_id == RULE_ID or name in (STEM, RULE_NAME):
-                    related[(rule_id, name, seq)] = dict(record, 행정규칙ID=rule_id)
-            if page * 100 >= int(body["totalCnt"]):
-                break
-            page += 1
+    for item in list_search_items(STEM, paused_json, LIST_URL):
+        name, rule_id = item["행정규칙명"], str(item["행정규칙ID"])
+        record = version_metadata(item)
+        seq = record["행정규칙일련번호"]
+        if rule_id == RULE_ID and name == RULE_NAME:
+            version_dir(record)
+            if by_seq.setdefault(seq, record) != record:
+                raise ValueError(f"일련번호 {seq}의 메타데이터가 일치하지 않습니다")
+        elif seq in REVIEWED_LINEAGE_REMOVALS or rule_id == RULE_ID or name in (STEM, RULE_NAME):
+            related[(rule_id, name, seq)] = dict(record, 행정규칙ID=rule_id)
     versions = sorted(by_seq.values(), key=notice_order)
     if not versions:
         raise ValueError("보험급여 고시가 검색되지 않았습니다")
@@ -206,37 +195,36 @@ def benefit_publication_paths(versions, raw_dir):
 
 
 def fetch_version(item, *, offline=False):
-    seq = item["행정규칙일련번호"]
     directory = version_dir(item)
     meta_path = directory / "meta.json"
     if directory.is_symlink() or directory.parent.is_symlink():
         raise ValueError("보험급여 원본에는 심볼릭 링크를 사용할 수 없습니다")
-    cached = cached_attachments(meta_path, item)
-    if cached is not None:
-        return cached
     if offline:
-        raise ValueError("보험급여 고시 첨부 캐시가 없거나 검증에 실패했습니다")
-    payload = api_json(SVC_URL, {
-        "OC": require_oc(), "target": "admrul", "ID": seq, "type": "JSON",
-    })
-    time.sleep(PAUSE)
-    service = payload.get("AdmRulService")
-    if not isinstance(service, dict):
-        raise ValueError("법제처 상세 응답에 AdmRulService가 없습니다")
-    attachments = service.get("첨부파일") or {}
-    pairs = attachment_pairs(attachments.get("첨부파일링크"), attachments.get("첨부파일명"))
-    if not pairs:
-        raise ValueError("보험급여 고시에 첨부파일이 없습니다")
+        cached = cached_attachments(meta_path, item)
+        if cached is None:
+            raise ValueError("보험급여 고시 첨부 캐시가 없거나 검증에 실패했습니다")
+        return cached
+    pairs = detail_attachments(item)
+    cached, manifest_current = reusable_attachments(meta_path, item)
+    if manifest_current and [attachment_identity(a) for a in cached.values()] == [
+        (ordinal, name, clean_attachment_url(url)) for ordinal, url, name in pairs
+    ]:
+        return list(cached.values())
     directory.mkdir(parents=True, exist_ok=True)
     staged = []
+    metadata = []
     try:
         for ordinal, url, name in pairs:
+            existing = cached.get(ordinal)
+            if existing and attachment_identity(existing) == (ordinal, name, clean_attachment_url(url)):
+                metadata.append(existing)
+                continue
             attachment, temporary = download_attachment(directory, ordinal, url, name, extra_formats=EXTRA_FORMATS)
             staged.append((attachment, temporary))
             validate_attachment_file(temporary)
             attachment["source_url"] = clean_attachment_url(attachment["source_url"])
             time.sleep(PAUSE)
-        metadata = [attachment for attachment, _ in staged]
+            metadata.append(attachment)
         manifest = {"schema_version": 1, "complete": True, "version": version_metadata(item), "attachments": metadata}
         validate_credential_fields(manifest)
         for attachment, temporary in staged:
@@ -246,6 +234,76 @@ def fetch_version(item, *, offline=False):
     finally:
         for _, temporary in staged:
             temporary.unlink(missing_ok=True)
+
+
+def verify_lineage(previous, versions, related):
+    current_ids = {item["행정규칙일련번호"] for item in versions}
+    related_classes = {(item["행정규칙일련번호"], item["행정규칙ID"], item["행정규칙명"]) for item in related}
+    for item in previous:
+        seq = item["행정규칙일련번호"]
+        if seq in current_ids:
+            continue
+        if seq in REVIEWED_LINEAGE_REMOVALS:
+            classification = REVIEWED_LINEAGE_REMOVALS[seq]
+            if classification is None or (seq, *classification) in related_classes:
+                continue
+        raise ValueError(f"기존 보험급여 고시가 새 연혁에서 확인되지 않습니다 ({seq})")
+
+
+def previous_benefit_versions(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return [json.loads(meta.read_text(encoding="utf-8"))["version"]
+                for meta in sorted(BENEFIT_RAW.glob("*/meta.json"))]
+
+
+def detail_attachments(item):
+    payload = paused_json(SVC_URL, {
+        "OC": require_oc(), "target": "admrul", "ID": item["행정규칙일련번호"], "type": "JSON",
+    })
+    service = payload.get("AdmRulService")
+    if not isinstance(service, dict):
+        raise ValueError("법제처 상세 응답에 AdmRulService가 없습니다")
+    attachments = service.get("첨부파일") or {}
+    if not isinstance(attachments, dict):
+        raise ValueError("법제처 상세 응답의 첨부파일 목록 형식이 올바르지 않습니다")
+    pairs = attachment_pairs(attachments.get("첨부파일링크"), attachments.get("첨부파일명"))
+    if not pairs:
+        raise ValueError("보험급여 고시에 첨부파일이 없습니다")
+    return pairs
+
+
+def attachment_identity(attachment):
+    return attachment["ordinal"], attachment["original_name"], attachment["source_url"]
+
+
+def reusable_attachments(meta_path, item):
+    if meta_path.is_symlink():
+        return {}, False
+    try:
+        manifest = json.loads(meta_path.read_text(encoding="utf-8"))
+        if (manifest["schema_version"] != 1 or manifest["complete"] is not True
+                or manifest["version"]["행정규칙일련번호"] != item["행정규칙일련번호"]
+                or not isinstance(manifest["attachments"], list)):
+            return {}, False
+        validate_credential_fields(manifest)
+    except (OSError, KeyError, ValueError, TypeError):
+        return {}, False
+    usable, seen, duplicates = {}, set(), set()
+    for entry in manifest["attachments"]:
+        if not completed_attachment_valid(meta_path, entry, extra_formats=EXTRA_FORMATS):
+            continue
+        ordinal = entry["ordinal"]
+        if ordinal in seen:
+            duplicates.add(ordinal)
+        seen.add(ordinal)
+        if (not entry["stored_name"].startswith(".") and entry["stored_name"] != meta_path.name
+                and clean_attachment_url(entry["source_url"]) == entry["source_url"]):
+            usable[ordinal] = entry
+    usable = {ordinal: entry for ordinal, entry in usable.items() if ordinal not in duplicates}
+    current = manifest["version"] == version_metadata(item) and len(usable) == len(manifest["attachments"])
+    return usable, current
 
 
 def clean_attachment_url(url):

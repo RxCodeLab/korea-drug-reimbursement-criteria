@@ -300,7 +300,7 @@ ALLOWED_IMPORTS = {
     "site.presentation.tables": {"contracts.public_paths", "contracts.table_records"},
     "site.publish": set(),
     "site.urls": set(),
-    "sources.hira.boards": {"parsing.hira_dates", "sources.hira.cache"},
+    "sources.hira.boards": {"parsing.hira_dates", "parsing.hira_drug", "sources.hira.cache"},
     "sources.hira.cache": {
         "contracts.criteria_constants", "contracts.research_paths", "contracts.text_normalization",
         "infra.attachment_urls", "infra.checked_files", "infra.common", "parsing.hira_drug",
@@ -343,7 +343,7 @@ ALLOWED_IMPORTS = {
     "storage.hira_snapshot": {"infra.common"},
     "storage.l1": {"infra.checked_files", "infra.common"},
     "storage.mfds": {"contracts.criteria_constants", "contracts.mfds_paths", "infra.clock", "infra.common"},
-    "storage.mfds_db": {"contracts.criteria_constants", "storage.mfds"},
+    "storage.mfds_db": {"contracts.criteria_constants", "storage.mfds", "storage.mfds_state"},
     "storage.mfds_public": {"infra.common"},
     "storage.mfds_state": {"infra.common"},
     "storage.normalized": {"contracts.criteria_constants", "contracts.paths"},
@@ -374,7 +374,7 @@ ALLOWED_IMPORTS = {
                         "contracts.site_series", "infra.common", "verify.series"},
     "verify.series": {
         "contracts.site_series", "infra.common", "l1.benefit_inputs", "l1.mohw_benefit",
-        "parsing.hira_dates", "parsing.hira_guideline_pdf", "parsing.hira_onc", "parsing.hira_onc_history", "parsing.hira_onc_pdf", "sources.law.benefit",
+        "parsing.hira_dates", "parsing.hira_guideline_pdf", "parsing.hira_onc", "parsing.hira_onc_history", "parsing.hira_onc_pdf", "sources.hira.boards", "sources.hira.cache", "sources.law.benefit",
     },
     "verify.tables": {
         "contracts.criteria_constants", "contracts.table_records", "contracts.table_text",

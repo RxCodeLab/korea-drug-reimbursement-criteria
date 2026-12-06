@@ -1,4 +1,5 @@
 import argparse
+import json
 from pathlib import Path
 
 from drug_criteria.contracts.research_paths import HIRA_RAW
@@ -44,37 +45,52 @@ def collect(cache):
               and row["id"] not in candidate_ids]
     priority_ids = candidate_ids | {row["id"] for row in recent}
     rest = [row for row in onc_rows[1:] if row["id"] not in priority_ids]
+    previous_details = {}
+    if cache.publication:
+        for folder in manifests:
+            try:
+                prior = json.loads((cache.root / f"{folder}.json").read_text(encoding="utf-8"))
+                previous_details[folder] = {row["id"]: row["detail_sha256"] for row in prior
+                                            if isinstance(row.get("detail_sha256"), str)}
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                previous_details[folder] = {}
     for folder, rows in (("onc", onc_rows[:1] + baseline_candidates + recent),
                          ("guideline", guide_rows), ("onc", rest), ("guideline_amendment", amendment_rows)):
         for row in rows:
+            previous = previous_details.get(folder, {}).get(row["id"])
             try:
-                if folder == "guideline":
-                    path = f"{folder}/{row['id']}.html"
-                    cache.get(row["url"], path, revision=row)
-                    entry = {**row, "html": path}
-                else:
-                    entry = enrich(cache, row, folder)
+                entry = enrich(cache, row, folder)
             except RuntimeError as exc:
-                if blocked(exc):
+                if cache.publication or blocked(exc):
                     raise
                 entry = {**row, "error": str(exc)}
             if "attachments" in entry:
+                detail_hash = entry.get("detail_sha256")
                 download_full = (folder != "onc" or row["id"] == onc_rows[0]["id"]
                                  or row["id"] in priority_ids or (
                                      not entry["effective_dates"] and entry["notice_no"] not in history
-                                 ))
+                                 ) or (previous is not None and previous != detail_hash))
                 entry["attachments"] = [
-                    save_attachment(cache, folder, row, attachment)
-                    if download_full or attachment["role"] == "amendment" else attachment
-                    for attachment in entry["attachments"]
+                    save_attachment(cache, folder, row, attachment, detail_hash)
+                    if (download_full or attachment["role"] == "amendment"
+                        or (cache.root / folder / "attachments" / f"{row['id']}-{attachment['ordinal']}.bin").is_file())
+                    else attachment for attachment in entry["attachments"]
                 ]
+                if cache.publication and (
+                    any(a.get("error") for a in entry["attachments"])
+                    or (any(a.get("missing") for a in entry["attachments"])
+                        and not any(a.get("format") for a in entry["attachments"]))
+                ):
+                    raise ValueError(f"심평원 필수 첨부 수집 실패 ({folder}/{row['id']})")
             if folder == "onc":
                 entry = apply_history(entry, history)
                 if entry.get("attachments") and not entry.get("effective_dates"):
                     entry = attachment_dates(entry, cache.root)
             manifests[folder].append(entry)
-            write_manifest(cache.root / f"{folder}.json", manifests[folder])
             print(f"심평원 수집: {folder} {entry['id']}", flush=True)
+
+    for folder, entries in manifests.items():
+        write_manifest(cache.root / f"{folder}.json", entries)
 
 
 def main():

@@ -6,7 +6,7 @@ from drug_criteria.infra.checked_files import write_bytes, write_checked_json
 from drug_criteria.infra.common import validate_credential_urls
 from drug_criteria.parsing.documents import ExtractionError, RhwpVersionError, extract_document
 from drug_criteria.parsing.hira_drug import Popup
-from drug_criteria.sources.hira.boards import HOST, attachments, url
+from drug_criteria.sources.hira.boards import attachments, popup_attachments
 from drug_criteria.sources.hira.cache import Cache, format_of
 from drug_criteria.sources.law.drug import safe_filename
 
@@ -25,14 +25,6 @@ def post_kogl_types(html):
     block = re.sub(r"<!--.*?-->|<(script|style)\b[^>]*>.*?</\1>", "", view[1], flags=re.S | re.I)
     labels = re.findall(r'<img\b[^>]*\balt="([^"]+)"', block, re.I)
     return kogl_types(unescape(re.sub(r"<[^>]+>", " ", block) + " ".join(labels)))
-
-
-def popup_attachments(html):
-    for ordinal, (source, name) in enumerate(re.findall(
-        r"Header\.goDown1\('(/share/intranet/simsabank/paystd/[0-9/]+/RV[0-9]+)','([^']+)'\)", html
-    ), start=1):
-        yield {"ordinal": str(ordinal), "name": name,
-               "url": url(HOST + "/download.do", src=source, fnm=name)}
 
 
 def collect(address, output):

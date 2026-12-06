@@ -1,9 +1,13 @@
 import codecs
 import hashlib
 import json
+import os
 import re
 import time
+from calendar import monthrange
 from collections import defaultdict
+from datetime import date
+from http.client import HTTPException
 from urllib.parse import urlsplit
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -13,7 +17,7 @@ from drug_criteria.contracts.research_paths import HIRA_RAW
 from drug_criteria.contracts.text_normalization import normalize_punctuation
 from drug_criteria.infra.attachment_urls import OLE_SIGNATURE, validate_attachment_urls
 from drug_criteria.infra.checked_files import safe_url, write_bytes, write_checked_json
-from drug_criteria.infra.common import HTTP_TIMEOUT_SECONDS, UA, validate_credential_urls
+from drug_criteria.infra.common import HTTP_TIMEOUT_SECONDS, UA, today_kst, validate_credential_urls
 from drug_criteria.parsing.hira_drug import (
     HANDBOOK_CITATION,
     LIST_NOTICE,
@@ -125,15 +129,24 @@ def candidate_ledger(data):
 META_CHARSET = re.compile(rb"<meta\b[^>]*?\bcharset\s*=\s*['\"]?([a-zA-Z0-9_.:-]+)", re.I)
 
 
-def http_get(address, retries=3):
+def http_get(address, retries=3, *, conditional=None, include_validators=False):
+    headers = {"User-Agent": UA, **(conditional or {})}
     for attempt in range(retries):
         try:
-            with urlopen(Request(address, headers={"User-Agent": UA}), timeout=HTTP_TIMEOUT_SECONDS) as response:
-                return response.read(), response.headers.get_content_charset()
+            with urlopen(Request(address, headers=headers), timeout=HTTP_TIMEOUT_SECONDS) as response:
+                result = response.read(), response.headers.get_content_charset()
+                if include_validators:
+                    validators = {request: value for header, request in (
+                        ("ETag", "If-None-Match"), ("Last-Modified", "If-Modified-Since"),
+                    ) if (value := response.headers.get(header))}
+                    return (*result, validators)
+                return result
         except HTTPError as exc:
+            if exc.code == 304 and conditional:
+                return None
             if exc.code in (401, 403, 429) or attempt == retries - 1:
                 raise RuntimeError("HIRA 응답 요청 실패") from exc
-        except OSError as exc:
+        except (OSError, HTTPException) as exc:
             if attempt == retries - 1:
                 raise RuntimeError("HIRA 응답 요청 실패") from exc
         time.sleep(2 * (attempt + 1))
@@ -172,8 +185,18 @@ class Cache:
         self.offline = offline
         self.publication = publication
         self.next_request = 0
+        today = date.fromisoformat(today_kst())
+        self.cutoff = today.replace(year=today.year - 2,
+                                    day=min(today.day, monthrange(today.year - 2, today.month)[1]))
+        self.rotation = int(os.environ.get("GITHUB_RUN_NUMBER") or today.toordinal()) % 7
 
-    def get(self, address, name, *, revision=None, refresh=False):
+    def refresh_notice(self, row):
+        identity = row["id"]
+        posted = row.get("posted")
+        return (not posted or posted >= self.cutoff.strftime("%Y%m%d")
+                or int(hashlib.sha256(identity.encode()).hexdigest(), 16) % 7 == self.rotation)
+
+    def get(self, address, name, *, revision=None, refresh=False, validate=None, missing_ok=False):
         if not safe_url(address) or urlsplit(address).netloc != "www.hira.or.kr":
             raise ValueError("허용되지 않는 HIRA 주소")
         path = self.root / name
@@ -181,45 +204,87 @@ class Cache:
         receipt_path = path.with_suffix(path.suffix + ".cache.json")
         if not self.publication and path.exists():
             return path.read_bytes()
-        if self.publication and (not refresh or self.offline):
+
+        def checked(body, charset):
+            text = validate_cache_payload(body, charset)
+            if not body or (self.publication and path.suffix in {".bin", ".pdf"} and not format_of(body)
+                            and not (missing_ok and missing_attachment(text))):
+                raise ValueError(f"HIRA 원본 형식을 확인할 수 없습니다 ({name})")
+            if validate is not None:
+                validate(text)
+            return codecs.lookup(charset).name if text is not None and charset else None
+
+        conditional = {}
+        if self.publication:
             try:
                 receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
                 charset = json.loads(charset_path.read_text(encoding="utf-8")) if charset_path.exists() else None
                 body = path.read_bytes()
-                if body and receipt == self.receipt(address, revision, body, charset):
+                conditional = receipt.pop("validators", {})
+                if (not isinstance(conditional, dict)
+                        or any(key not in {"If-None-Match", "If-Modified-Since"}
+                               or not isinstance(value, str) or "\r" in value or "\n" in value
+                               for key, value in conditional.items())
+                        or not body or receipt != self.receipt(address, revision, body, charset)):
+                    raise ValueError("HIRA 캐시 검증 정보가 일치하지 않습니다")
+                validate_credential_urls(str(conditional))
+                checked(body, charset)
+                if self.offline or not (refresh or conditional):
                     return body
-            except (OSError, ValueError):
-                pass
+            except (OSError, AttributeError, TypeError, ValueError):
+                conditional = {}
+
         if self.offline:
             raise FileNotFoundError(f"HIRA 원본 캐시가 없거나 검증에 실패했습니다 ({name})")
-        time.sleep(max(0, self.next_request - time.monotonic()))
-        self.next_request = time.monotonic() + 1
-        response = http_get(address)
-        body, charset = response if isinstance(response, tuple) else (response, None)
-        text = validate_cache_payload(body, charset)
-        charset = codecs.lookup(charset).name if text is not None and charset else None
-        if not body or (self.publication and path.suffix in {".bin", ".pdf"} and not format_of(body)):
-            raise ValueError(f"HIRA 원본 형식을 확인할 수 없습니다 ({name})")
-        write_bytes(path, body)
-        if charset:
-            write_checked_json(charset_path, charset)
+        for attempt in range(3 if self.publication else 1):
+            time.sleep(max(0, self.next_request - time.monotonic()))
+            self.next_request = time.monotonic() + 1
+            response = (http_get(address, conditional=conditional, include_validators=True)
+                        if self.publication else http_get(address))
+            if response is None and conditional:
+                return body
+            if isinstance(response, tuple):
+                incoming, encoding, *validators = response
+            else:
+                incoming, encoding, validators = response, None, []
+            try:
+                encoding = checked(incoming, encoding)
+                metadata = self.receipt(address, revision, incoming, encoding)
+                if validators and validators[0]:
+                    metadata["validators"] = validators[0]
+                    validate_credential_urls(str(validators[0]))
+                break
+            except ValueError:
+                if attempt == 2 or not self.publication:
+                    raise
+                conditional = {}
+        write_bytes(path, incoming)
+        if encoding:
+            write_checked_json(charset_path, encoding)
         else:
             charset_path.unlink(missing_ok=True)
         if self.publication:
-            write_checked_json(receipt_path, self.receipt(address, revision, body, charset))
-        return body
+            write_checked_json(receipt_path, metadata)
+        return incoming
 
     @staticmethod
     def receipt(address, revision, body, charset):
         return {"url": address, "revision": revision, "bytes": len(body),
                 "sha256": hashlib.sha256(body).hexdigest(), "charset": charset}
 
-    def html(self, address, name, *, revision=None, refresh=False):
-        body = self.get(address, name, revision=revision, refresh=refresh)
+    def html(self, address, name, **options):
+        body = self.get(address, name, **options)
         path = self.root / name
         metadata = path.with_suffix(path.suffix + ".charset.json")
         charset = json.loads(metadata.read_text(encoding="utf-8")) if metadata.exists() else None
         return decode_cache_text(body, charset)
+
+
+def missing_attachment(text):
+    return bool(text and re.fullmatch(
+        r'<script type="text/javascript">\s*alert\("등록된 파일이 없습니다"\);\s*history\.go\(-1\);\s*</script>',
+        text.strip(),
+    ))
 
 
 def format_of(body):

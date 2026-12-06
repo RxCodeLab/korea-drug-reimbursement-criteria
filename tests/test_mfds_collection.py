@@ -38,6 +38,18 @@ def test_parse_history_accepts_explicit_empty_table():
     assert fetch_mfds.parse_history(history_page(), "1", "2026-08-21T00:00:00Z") == []
 
 
+@pytest.mark.parametrize("html", [
+    '<table id="hist_list">',
+    '<table id="hist_list"><tbody></tbody></table>',
+    '<table id="hist_list"><tr><td>조회 결과가 없습니다.</td></tr>',
+    '<table id="hist_list"><tr><td>조회 결과가 없습니다.</td>'
+    '<td><a onclick="detailHist(\'3\', \'2024-01-01\')">누락 본문</a></td></tr></table>',
+])
+def test_history_needs_complete_table_and_confirmed_contents(html):
+    with pytest.raises(RuntimeError, match="불완전"):
+        fetch_mfds.parse_history(html.encode(), "1", "2026-08-21T00:00:00Z")
+
+
 def test_search_terms_drop_class_words_filenames_and_duplicates(tmp_path):
     titles = [
         "Clonazepam 경구제 (품명: 리보트릴정 등)",

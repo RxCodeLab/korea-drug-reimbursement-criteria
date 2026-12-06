@@ -69,6 +69,8 @@ def no_sleep(monkeypatch, tmp_path):
 def history_page(*rows: str) -> bytes:
     """의약품안전나라 변경이력 페이지의 실제 구조(hist_list 표 안의 detailHist 링크)."""
     body = "".join(f'<tr><td class="pc-tr"><span>★</span></td><td>{row}</td></tr>' for row in rows)
+    if not rows:
+        body = '<tr><td colspan="3">조회 결과가 없습니다.</td></tr>'
     return (
         '<div id="list"><h2 class="title-t">변경이력</h2>'
         '<table id="hist_list" class="tb_list type2"><thead><tr><th>선택</th><th>순번</th><th>변경일자</th></tr></thead>'
