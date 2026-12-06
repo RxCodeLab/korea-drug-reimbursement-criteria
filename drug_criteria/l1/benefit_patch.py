@@ -58,6 +58,30 @@ def template_chunks(text, slots):
     return [body_key(text[begin:end]) for begin, end in bounds]
 
 
+def align_trailing_range(full_text, slots, prefix):
+    path, bounds = (slot[2] for slot in slots)
+    if not path or len(bounds) != 2 or not (number := re.fullmatch(r"([0-9]+)([.)])", bounds[0])):
+        return None
+    nodes = list(clauses(full_text))
+    for index, (match, labels, level) in enumerate(nodes):
+        if labels == path and body_key(full_text[:match.end()]) == prefix:
+            break
+    else:
+        return None
+    following = nodes[index + 1:]
+    boundary = next((node for node in following if node[2] <= level), None)
+    if boundary is None:
+        return None
+    start, range_path, range_level = boundary
+    siblings = [labels for _, labels, depth in following if depth <= range_level]
+    if len(siblings) < 2 or siblings[-1][-1] != bounds[1] or any(
+            labels != (*range_path[:-1], f"{value}{number[2]}")
+            for value, labels in enumerate(siblings, int(number[1]))):
+        return None
+    omitted = full_text[match.end():start.start()].strip()
+    return [omitted, full_text[start.start():].strip()] if omitted else None
+
+
 @lru_cache(maxsize=2048)
 def align_omissions(template, full_text):
     """Find omitted spans only when all visible anchors have a unique ordered placement."""
@@ -68,6 +92,8 @@ def align_omissions(template, full_text):
         return [] if body_key(template) == body_key(full_text) else None
     chunks = template_chunks(template, slots)
     full_text = BODY_LAYOUT.sub("\n- 다음 -\n", full_text)
+    if len(slots) == 2 and not any(chunks[1:]):
+        return align_trailing_range(full_text, slots, chunks[0])
     positions = [m.start() for m in re.finditer(r"\S", full_text)]
     compact_full = "".join(key_text(full_text[pos]) for pos in positions)
 

@@ -242,6 +242,46 @@ def change(old_item, new_item, old, new, title="검사 A 기준"):
     return entries
 
 
+@pytest.mark.parametrize(("clause", "range_text", "verified"), [
+    ("나.", "2. 급여대상 및 횟수를 초과하는 경우 비급여 함.\n\n", True),
+    ("나.", "", False),
+    ("다.", "2. 급여대상 및 횟수를 초과하는 경우 비급여 함.\n\n", False),
+])
+def test_2026_144_restores_adjacent_omissions_from_prior_notice(clause, range_text, verified):
+    old_title = "자658 ‘주’의 필터형 뇌색전 방어기구 거치술 급여기준"
+    new_title = "자658주1 필터형 뇌색전 방어기구 거치술 급여기준"
+    intro = "1. 본인부담률 80%로 적용함.\n 가. 급여대상\n"
+    old = intro + "  3) 수술 불가능하다고 판단한 환자"
+    new = intro + ("  3) 심장통합진료팀 전원이 시술의 필요성에 동의한 경우*\n"
+                   "   * 세부인정사항란의 마. 적용. 단, 마. 5)의 재논의의 경우는 해당하지 않음.")
+    retained = (f"\n {clause} 급여 횟수는 최초 시행 시 1회 인정함.\n\n"
+                f"{range_text}3. 기구와 GUIDE WIRE는 각 1개씩 별도 산정함.")
+    prior = notice("2025-23", "20250201", "20250131", parse_comparison(grid([
+        HEADER, LABELS, SECTION,
+        [(0, "<신설>", 1, 3), (3, "", 1, 1), (4, old_title, 1, 1), (5, old + retained, 1, 1)],
+    ]))[0])
+    amended = notice("2026-144", "20260706", "20260703", parse_comparison(grid([
+        HEADER, LABELS, SECTION,
+        [(0, "", 1, 1), (1, old_title, 1, 1), (2, old + "\n 나. <생략>\n\n2.~3. <생략>", 1, 1),
+         (3, "", 1, 1), (4, new_title, 1, 1),
+         (5, new + "\n 나. <현행과 같음>\n\n2.~3. <현행과 같음>", 1, 1)],
+    ]))[0])
+    baseline, = consolidate([prior])[0]
+    rows, issues = consolidate([prior, amended])
+    assert rows[0]["revision_id"] == baseline["revision_id"]
+    if verified:
+        before, after = rows
+        assert not issues
+        assert before["valid_to"] == after["valid_from"] == "20260706"
+        assert before["item_id"] == after["item_id"]
+        assert after["text"] == new + retained
+        assert after["source"]["patch_method"] == "prior_clauses"
+        assert after["source"]["clause_evidence"]["notice_no"] == "2025-23"
+    else:
+        assert len(rows) == len(issues) == 1
+        assert rows[0]["source"]["unverified_from"] == "20260706"
+
+
 def test_2024_159_alias_and_clauses_continue_until_2026_234_deletion():
     first, new_item = "다277 검사", "다277가 검사"
     old_text = "가. 대상: 검사 A\n나. 다277로 산정하고, 별도 약제 기준을 적용함."
