@@ -37,6 +37,7 @@ CLI_MODULES = {
         "parse_hira_guideline",
         "parse_hira_onc",
         "rules",
+        "replay_ledger",
         "search",
         "verify",
     )
@@ -46,7 +47,7 @@ IMPLEMENTATION_ENTRIES = {
 }
 PURE_MODULES = {
     "ontology.aliases", "rules.compare", "rules.evaluate",
-    "contracts.coverage_dates", "contracts.coverage_display",
+    "contracts.coverage_dates", "contracts.coverage_display", "contracts.ledger",
     "contracts.hira_records", "contracts.site_series", "parsing.hira_dates",
     "contracts.drug_l1", "contracts.law_fields",
     "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization", "parsing.outline",
@@ -73,6 +74,8 @@ UNSAFE_NAMES = {
 }
 
 ALLOWED_IMPORTS = {
+    "cli.replay_ledger": {"contracts.ledger", "infra.common", "storage.l1"},
+    "contracts.ledger": {"contracts.coverage_dates"},
     "cli.adjacent": {"l1.adjacent", "l1.drug_price", "sources.law.adjacent"},
     "l1.drug_price": {"infra.common", "l1.adjacent", "parsing.documents", "parsing.drug_price", "sources.law.adjacent",
                       "sources.law.benefit", "storage.l1"},
