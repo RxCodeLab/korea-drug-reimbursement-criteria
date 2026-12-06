@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 from drug_criteria.search.indexes import build_index, criteria_index_bytes, document_index_bytes
-from drug_criteria.search.mfds_indexes import mfds_index, mfds_item_rows, mfds_layout, mfds_shards, product_summary
+from drug_criteria.search.mfds_indexes import product_summary, project_mfds
 from drug_criteria.search.names import criteria_names
 from drug_criteria.site.annex import annex_pages
 from drug_criteria.site.assets import SITE_FILES, copy_static_files, static_files
@@ -21,12 +21,7 @@ from drug_criteria.site.urls import SITE_URL, crawler_files, page_redirects, pag
 
 def project_output(inputs: SiteInputs, emit, *, semantic: bool, books=None):
     criteria_documents = [*inputs.documents, *inputs.hira_documents]
-    layout = mfds_layout()
-    mfds_rows = mfds_item_rows(inputs.mfds_items, lambda path, content: emit(f"mfds/{path}", content))
-    encoded, mfds_build, mfds_content = mfds_index(mfds_rows, layout)
-    emit("mfds/search-index.json", mfds_content)
-    for path, content in mfds_shards(mfds_rows, encoded, mfds_build, layout):
-        emit(f"mfds/{path}", content)
+    mfds_rows, mfds_build = project_mfds(inputs.mfds_items, lambda path, content: emit(f"mfds/{path}", content))
 
     drug_groups = criteria_groups(criteria_documents)
     names = criteria_names(drug_groups, [product_summary(item) for _, item in inputs.mfds_items or ()])

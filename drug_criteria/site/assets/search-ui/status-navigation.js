@@ -127,6 +127,7 @@ function stateNotes(empty,localFailures){
     source.append(officialDrugNoticeLink(),' 또는 ',officialHiraCriteriaLink(),'에서 급여기준을 확인하세요.');
     if(coveragePin){
       const scope=el('a','수록 범위');scope.href='coverage/index.html';scope.dataset.coverageLink='';
+      coverageDates?.carry?.(scope);
       source.prepend(scope,' · ');
     }
     empty.append(el('h2',data.coverage.state==='failed'?'현재 불러온 검색 자료에서 일치 결과 없음':

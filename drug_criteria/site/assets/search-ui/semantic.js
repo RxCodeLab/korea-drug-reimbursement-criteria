@@ -96,6 +96,10 @@
         const entry = el('li');
         const page = el('a', item.title);
         page.href = item.page;
+        if (coveragePin) {
+          page.dataset.coverageLink = '';
+          coverageDates?.carry?.(page);
+        }
         const notice = el('a', item.hira ? '심평원 보험인정기준' : '보건복지부 고시 원문');
         notice.href = item.url;
         entry.append(el('h3'), el('p', `시행일 ${dateLabel(item.valid_from)} · `, 'meta'));

@@ -4,9 +4,7 @@ import collections
 import hashlib
 import json
 import re
-import shutil
 from dataclasses import dataclass
-from pathlib import Path
 
 from drug_criteria.contracts.product_names import ingredient_parts
 from drug_criteria.search.names import withdrawal_label
@@ -79,20 +77,13 @@ def mfds_build_id(encoded: dict, settings: MfdsLayout) -> str:
     return hashlib.sha256(_compact_json({"layout": layout, "index": encoded}).encode("utf-8")).hexdigest()[:12]
 
 
-def write_mfds_shards(output, rows: list[list[object]], encoded: dict, build: str, layout: MfdsLayout) -> None:
+def mfds_shards(rows, encoded, build, layout):
     """Blocks of product rows plus, per two-character fragment, the blocks that contain it.
 
     Every block holding a term holds all of the term's fragments, so the blocks listed for all of them
     are a complete candidate set. Only fragments of letters and digits are listed; punctuation and spaces
     are not searched for. Each file carries the build id so the browser never mixes builds.
     """
-    (output / "blocks").mkdir()
-    (output / "grams").mkdir()
-    for path, content in mfds_shards(rows, encoded, build, layout):
-        (output / path).write_bytes(content)
-
-
-def mfds_shards(rows, encoded, build, layout):
     order = sorted(range(len(rows)), key=lambda r: (rows[r][3], r))
     grams: list[dict[str, set[int]]] = [collections.defaultdict(set) for _ in range(layout.gram_buckets)]
     for block, start in enumerate(range(0, len(order), layout.block_rows)):
@@ -113,15 +104,6 @@ def mfds_shards(rows, encoded, build, layout):
         yield f"grams/{bucket}.json", _compact_json(payload).encode()
 
 
-def write_mfds_indexes(output, rows: list[list[object]], layout: MfdsLayout | None = None) -> str:
-    """Full index plus search shards; returns the build id."""
-    layout = layout or mfds_layout()
-    encoded, build, content = mfds_index(rows, layout)
-    (output / "search-index.json").write_bytes(content)
-    write_mfds_shards(output, rows, encoded, build, layout)
-    return build
-
-
 def mfds_index(rows, layout):
     encoded = encode_mfds_index(rows)
     build = mfds_build_id(encoded, layout)
@@ -132,21 +114,14 @@ def product_summary(record: dict) -> dict:
     return {key: record.get(key) or "" for key in PRODUCT_FIELDS}
 
 
-def build_mfds_public(public: Path, items: tuple[tuple[str, dict], ...] | None) -> tuple[list[list[object]], str]:
-    """Writes the MFDS search index and per-item JSON, regardless of reimbursement status.
-
-    Returns the index rows and the build id.
-    """
+def project_mfds(items, emit):
     layout = mfds_layout()
-    output = public / "mfds"
-    items_dir = output / "items"
-    if output.exists():
-        shutil.rmtree(output)
-    output.mkdir(parents=True)
-    if items is not None:
-        items_dir.mkdir()
-    rows = mfds_item_rows(items, lambda path, content: (output / path).write_bytes(content))
-    return rows, write_mfds_indexes(output, rows, layout)
+    rows = mfds_item_rows(items, emit)
+    encoded, build, content = mfds_index(rows, layout)
+    emit("search-index.json", content)
+    for path, content in mfds_shards(rows, encoded, build, layout):
+        emit(path, content)
+    return rows, build
 
 
 def mfds_item_rows(items, emit):

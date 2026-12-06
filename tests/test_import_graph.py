@@ -99,7 +99,7 @@ ALLOWED_IMPORTS = {
     "cli.build_site": {
         "contracts.paths", "contracts.publication", "contracts.site_series", "infra.common", "ingest.publication", "site.build",
         "site.inputs", "site.publish", "storage.criteria_db", "storage.fingerprints", "storage.normalized", "storage.qa_sources",
-        "l1.drug_evidence", "parsing.documents", "verify.hira_audit", "verify.hira_snapshot", "verify.series", "verify.coverage", "site.urls",
+        "l1.drug_evidence", "parsing.documents", "verify.book_text", "verify.hira_audit", "verify.hira_snapshot", "verify.series", "verify.coverage", "site.urls",
         "site.semantic.publication",
     },
     "cli.consolidate_benefit": {
@@ -369,6 +369,7 @@ ALLOWED_IMPORTS = {
         "infra.common", "parsing.documents", "parsing.outline", "storage.mfds", "storage.normalized",
         "verify.db", "verify.law", "verify.mfds", "verify.outline", "verify.tables",
     },
+    "verify.book_text": {"contracts.table_records"},
     "verify.coverage": {"contracts.coverage_dates", "contracts.coverage_display", "contracts.paths",
                         "contracts.site_series", "infra.common", "verify.series"},
     "verify.series": {

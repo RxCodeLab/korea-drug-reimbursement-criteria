@@ -17,8 +17,9 @@ from drug_criteria.site.urls import page_slugs
 from drug_criteria.storage.criteria_db import IngestedWrapsError, database_snapshot, with_ingested_wraps
 from drug_criteria.storage.fingerprints import matches_ingest_run
 from drug_criteria.storage.normalized import load_normalized
-from drug_criteria.verify.coverage import assemble_coverage, validate_staged
-from drug_criteria.verify.series import load_series
+from drug_criteria.verify.book_text import BookText, source_texts
+from drug_criteria.verify.coverage import assemble_coverage, book_metadata_texts, validate_staged
+from drug_criteria.verify.series import book_page_texts, load_series
 from drug_criteria.storage.qa_sources import validate_public_qa
 
 
@@ -76,16 +77,27 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
                        or not matches_ingest_run(database, normalized, snapshot)):
             raise IngestedWrapsError()
         series_documents, series_notes = [], {}
+        restricted = BookText() if phase1 else None
         for series in SERIES_LABELS:
             if series not in include_series and not (data_root / "items" / f"{series}.jsonl").exists():
                 continue
-            additions, series_notes[series] = load_series(data_root, series, hira_book_mode=hira_book_mode)
+            options = {"hira_book_mode": hira_book_mode}
+            if restricted is not None and series != "mohw_benefit":
+                for text in book_page_texts(data_root, series):
+                    restricted.add(text)
+                options["record_book_text"] = restricted.add
+            additions, series_notes[series] = load_series(data_root, series, **options)
             series_documents.extend(additions)
         inputs = load_site_inputs(data_root, publication=publication, include_hira=include_hira,
                                   series_documents=series_documents, series_notes=series_notes)
         if phase1:
             coverage, books = assemble_coverage(publication, series_documents, series_notes, page_slugs,
                                                 mfds_count=len(inputs.mfds_items or ()))
+            restricted.allow(source_texts(publication.documents))
+            restricted.allow(source_texts(publication.hira_documents))
+            restricted.allow(source_texts(doc for doc in series_documents
+                                          if doc["entries"][0]["series"] == "mohw_benefit"))
+            restricted.allow(book_metadata_texts(books))
             inputs = replace(inputs, coverage=coverage)
             approved = approved_output(inputs, books, semantic=semantic_cache is not None)
         semantic_manifest = None
@@ -101,12 +113,13 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
 
             def semantic_builder(public, groups, catalog):
                 nonlocal semantic_manifest
-                _, semantic_manifest = build_semantic(
+                semantic_manifest = build_semantic(
                     public, groups, catalog, semantic_cache, semantic_threads, approved_spans=approved_spans, as_of=as_of)
 
             counts = build_output(staged, inputs, semantic_builder=semantic_builder)
         if phase1:
-            validate_staged(staged, coverage, books, approved, semantic_manifest=semantic_manifest)
+            validate_staged(staged, coverage, books, approved, restricted=restricted,
+                            semantic_manifest=semantic_manifest)
         stamp = None
         if (replace_output and paired and snapshot == database_snapshot(database)
                 and matches_ingest_run(database, normalized, snapshot)):

@@ -14,7 +14,7 @@ function page(search = '', respond = () => [], coverage = {}) {
   const document = {
     title: '검색', body: { style: new Map() }, querySelector: key => nodes.get(key),
     addEventListener() {},
-    querySelectorAll: selector => descendants(nodes.get('#results')).filter(node =>
+    querySelectorAll: selector => ['#results', '#status'].flatMap(key => descendants(nodes.get(key))).filter(node =>
       selector === '[data-coverage-link]' ? 'coverageLink' in node.dataset : 'coverageState' in node.dataset),
     getElementById: key => nodes.get('#' + key) || ['#results', '#section-recovery']
       .flatMap(selector => descendants(nodes.get(selector))).find(node => node.id === key) || null,

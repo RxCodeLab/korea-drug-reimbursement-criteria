@@ -238,8 +238,7 @@ def test_page_receives_product_suffixes_longest_first():
     assert json.loads(injected) == list(permit_names.PRODUCT_STRIPPED)
 
 
-def test_criteria_page_links_general_principle_and_siblings(tmp_path, monkeypatch):
-    public = tmp_path / "public"
+def test_criteria_page_links_general_principle_and_siblings():
     document = normalized_document()
     drug, notice = document["entries"]
     drug.update(class_no="396", class_header="[396] 당뇨병용제", block_identity="[396]dapagliflozin경구제",
@@ -250,9 +249,11 @@ def test_criteria_page_links_general_principle_and_siblings(tmp_path, monkeypatc
     document["entries"] = [drug, sibling, general, notice]
 
     headings = class_names.resolve_class_headings([document], {})
-    catalog = criterion.build_criteria_pages(site_data.criteria_groups([document]), "", class_headings=headings, public=public)
+    groups = site_data.criteria_groups([document])
+    catalog = criterion.criterion_catalog(groups, headings)
+    pages = dict(criterion.criterion_pages(groups, catalog, "", {}, None))
 
-    page = (public / "criteria" / "396-dapagliflozin경구제.html").read_text(encoding="utf-8")
+    page = pages["criteria/396-dapagliflozin경구제.html"]
     assert '함께 적용되는 일반원칙: <a href="%EC%9D%BC%EB%B0%98%EC%9B%90%EC%B9%99-%EB%8B%B9%EB%87%A8%EB%B3%91%EC%9A%A9%EC%A0%9C.html">당뇨병용제</a>' in page
     assert "같은 분류의 급여기준" in page and "Empagliflozin 경구제" in page
     listing = home.static_drug_list(catalog)
@@ -332,18 +333,18 @@ def test_class_heading_resolver_uses_newest_named_notice_and_table_fallback():
     ) == {"219": "[219] 최근 명칭", "123": "[123] 자율신경제"}
 
 
-def test_resolved_class_headings_for_pages_and_bare_search_rows(tmp_path, monkeypatch):
+def test_resolved_class_headings_for_pages_and_bare_search_rows():
     old, recent = [normalized_document() for _ in range(2)]
     old["entries"][0]["class_header"] = "[219] 고시 명칭"
     recent["version"].update(시행일자="20250201", 발령일자="20250130", 행정규칙일련번호="seq-2")
     recent["entries"][0]["class_header"] = "[219]"
     headings = class_names.resolve_class_headings([old, recent], {})
-    catalog = criterion.build_criteria_pages(
-        site_data.criteria_groups([old, recent]), "", class_headings=headings, public=tmp_path,
-    )
+    groups = site_data.criteria_groups([old, recent])
+    catalog = criterion.criterion_catalog(groups, headings)
+    pages = dict(criterion.criterion_pages(groups, catalog, "", {}, None))
 
     assert "<h3>[219] 고시 명칭</h3>" in home.static_drug_list(catalog)
-    page = (tmp_path / unquote(catalog[0]["path"])).read_text(encoding="utf-8")
+    page = pages[unquote(catalog[0]["path"])]
     assert "› [219] 고시 명칭</nav>" in page
 
     old["entries"][0]["class_header"] = "[219] 원래 검색 문구"

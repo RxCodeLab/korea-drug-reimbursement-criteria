@@ -1,6 +1,6 @@
 from drug_criteria.cli import build_site as publication_cli
 from drug_criteria.cli.ingest import main as run_ingest
-from drug_criteria.search import indexes
+from drug_criteria.search import indexes, mfds_indexes
 
 
 def publish_search_indexes(monkeypatch, data_root, documents, names=None, *, hira_documents=()):
@@ -11,13 +11,24 @@ def publish_search_indexes(monkeypatch, data_root, documents, names=None, *, hir
     def build(public, inputs):
         public.mkdir()
         index = indexes.build_index([*inputs.documents, *hira_documents], names)
-        indexes.write_search_indexes(public, index)
+        (public / "search-index.json").write_bytes(indexes.criteria_index_bytes(index))
+        (public / "documents-index.json").write_bytes(indexes.document_index_bytes(index))
         return len(index), 0, 0, 0
 
     with monkeypatch.context() as patch:
         patch.setattr(publication_cli, "load_normalized", lambda path: documents)
         patch.setattr(publication_cli, "build_output", build)
         publication_cli.publish(data_root, data_root / "public")
+
+
+def write_output(root, path, content):
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content)
+
+
+def publish_mfds(public, items):
+    return mfds_indexes.project_mfds(items, lambda path, content: write_output(public / "mfds", path, content))
 
 
 def normalized_document():

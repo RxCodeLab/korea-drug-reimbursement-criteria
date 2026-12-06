@@ -271,6 +271,26 @@ test('a delayed overlay keeps open legacy cards, pagination, and focused results
   assert.equal(nodes.get('#result-counts').textContent,'급여기준 111개');
 });
 
+test('the empty-state scope href carries date and query before navigation', async () => {
+  const {createHash} = require('node:crypto');
+  const bytes = new TextEncoder().encode(JSON.stringify({schema_version: 1, benefit_members: [], sources: []}));
+  const pin = {content: 'coverage/phase1.json', dataset: {sha256: createHash('sha256').update(bytes).digest('hex')}};
+  const {nodes, run} = page('?q=Alpha&date=20260102', url =>
+    url.startsWith('mfds/grams/') ? {build: 'current', grams: {}} : [], {
+      pin, useDateController: true,
+      fetch: async () => ({ok: true, arrayBuffer: async () => bytes.buffer}),
+    });
+  const status = nodes.get('#status');
+  for (let attempt = 0; attempt < 50 && !status.querySelector(':scope>.empty'); attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  const empty = status.querySelector(':scope>.empty');
+  const link = empty.children[2].firstElementChild;
+  assert.equal(link.href, 'https://test.invalid/coverage/index.html?date=20260102&q=Alpha');
+  run("location.search='?q=Alpha&date=20260103'; coverageDates.refreshLinks()");
+  assert.equal(link.href, 'https://test.invalid/coverage/index.html?date=20260103&q=Alpha');
+});
+
 test('criterion history hrefs carry date and query before navigation, including after pagination', async () => {
   const rows = Array.from({length: 55}, (_, index) => ({
     ...criterion,key:String(index),page_path:`criteria/${index}.html`,

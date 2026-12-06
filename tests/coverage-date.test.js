@@ -32,7 +32,7 @@ test('the search overlay binds each revision by series and exact identity',()=>{
   assert.equal(coverage.forRecord({...record,key:'other'},members),undefined);
 });
 
-function datePage(search='', time='2026-12-05T14:59:59Z', links=[]){
+function datePage(search='', time='2026-12-05T14:59:59Z', links=[], path='/'){
   const {runInNewContext}=require('node:vm');
   const {readFileSync}=require('node:fs');
   const source=readFileSync(require.resolve('../drug_criteria/site/assets/coverage-date.js'),'utf8');
@@ -53,7 +53,7 @@ function datePage(search='', time='2026-12-05T14:59:59Z', links=[]){
   const badge=()=>({dataset:{kind:'operative',start:'20261205',end:'20261206',checked:'20261206'}});
   badges.push(badge());
   let now=new Date(time),timer;
-  const location=new URL('https://example.test/'+search);
+  const location=new URL('https://example.test'+path+search);
   const document={hidden:false,addEventListener(type,callback){events[type]=callback},
     getElementById(id){return id==='care-date'?input:controls[id.slice('care-date-'.length)]},
     querySelectorAll(selector){return selector==='[data-coverage-state]'?badges:links}};
@@ -78,6 +78,12 @@ test('catalog history hrefs carry address state before navigation and preserve t
   page.input.value='2026-12-03';
   page.change.input();
   assert.equal(anchor.href,'https://example.test/criteria/benefit.html?date=20261203&q=coil#revision-3');
+});
+
+test('a series breadcrumb href carries date and query before navigation',()=>{
+  const anchor={href:'../#mohw_benefit',getAttribute(){return this.href},hasAttribute(){return false}};
+  datePage('?q=coil&date=20261204','2026-12-05T14:59:59Z',[anchor],'/criteria/benefit.html');
+  assert.equal(anchor.href,'https://example.test/?date=20261204&q=coil#mohw_benefit');
 });
 
 test('invalid edits hide existing and lazy badges without overwriting the last valid URL date',()=>{

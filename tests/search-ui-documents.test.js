@@ -2,6 +2,25 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { page, settled, criterion } = require('./search-ui-helpers.js');
 
+test('a lazy annex link carries date and query before navigation', async () => {
+  const record = {...criterion, role: 'annex', ordinal: 1, annex_path: 'criteria/annex-test.html#table'};
+  const pin = {content: 'coverage/phase1.json', dataset: {}};
+  const {document} = page('?q=Alpha&date=20260102', url =>
+    url === 'documents-index.json' ? [record] : [], {
+      pin, useDateController: true, fetch: () => new Promise(() => {}),
+    });
+  await settled();
+  const section = document.getElementById('sec-docs');
+  section.open = true;
+  section.fire('toggle');
+  const annex = section.children.find(child => child.className === 'notice').children[2];
+  annex.open = true;
+  annex.fire('toggle');
+  const link = annex.children.at(-1);
+  assert.equal(link.dataset.coverageLink, '');
+  assert.equal(link.href, 'https://test.invalid/criteria/annex-test.html?date=20260102&q=Alpha#table');
+});
+
 test('completed document-only results open once per query and leave attachments closed', async () => {
   const record = { ...criterion, title: 'SGLT2 첨부', body: 'SGLT2 GLP1', role: 'annex', ordinal: 1 };
   let finishProducts;

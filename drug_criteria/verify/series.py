@@ -5,6 +5,8 @@ from datetime import date
 from hashlib import sha256
 from urllib.parse import urlsplit
 
+import pdfplumber
+
 from drug_criteria.contracts.site_series import SERIES_LABELS, hira_attribution
 from drug_criteria.infra.common import file_sha256, validate_credential_fields
 from drug_criteria.l1.benefit_inputs import parse_notice
@@ -148,6 +150,15 @@ def verified_book(root, filename, digest):
     return path
 
 
+def book_page_texts(data, series):
+    filename, digest = (COMPILATION, ONC_DIGEST) if series == "hira_onc" else (GUIDELINE_BOOK, GUIDELINE_DIGEST)
+    path = verified_book(data / "raw_hira", filename, digest)
+    with pdfplumber.open(path) as book:
+        for page in book.pages:
+            yield page.extract_text()
+            page.close()
+
+
 def onc_book(root, *, links=False):
     path = verified_book(root, COMPILATION, ONC_DIGEST)
     drafts, unplaced, source, coverage_date = pdf_baseline(path, verbatim=True)
@@ -268,7 +279,7 @@ def series_document(row, series, *, hira_book_mode="links", attachment_name=None
     }
 
 
-def load_series(data, series, *, hira_book_mode="links"):
+def load_series(data, series, *, hira_book_mode="links", record_book_text=None):
     if hira_book_mode not in ("links", "body"):
         raise ValueError("심평원 책자 게시 방식이 올바르지 않습니다")
     if series == "mohw_benefit":
@@ -313,6 +324,9 @@ def load_series(data, series, *, hira_book_mode="links"):
         book_rows, counts["book_unplaced"], counts["book_outside_pages"] = onc_book(data / "raw_hira", links=hira_book_mode == "links")
     else:
         book_rows, counts["book_unplaced"] = guideline_book(data / "raw_hira")
+    if record_book_text is not None:
+        for row in book_rows:
+            record_book_text(row["text"])
     documents = [series_document(row, series, hira_book_mode=hira_book_mode) for row in book_rows]
     counts["link_only"] = hira_book_mode == "links"
     if not documents:

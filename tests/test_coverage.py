@@ -1,7 +1,9 @@
 import json
+import re
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
 
 import pytest
@@ -9,11 +11,13 @@ import pytest
 from drug_criteria.contracts.coverage_dates import member_state, parse_date, serialize_date, today_kst
 from drug_criteria.contracts.coverage_display import benefit_path, title_display
 from drug_criteria.contracts.publication import PublicationRecords
+from drug_criteria.site import build as site_build
 from drug_criteria.site.build import approved_output, build_output
 from drug_criteria.site.coverage import coverage_page
 from drug_criteria.site.home import render_index_page
 from drug_criteria.site.inputs import SiteInputs
 from drug_criteria.site.urls import page_slugs
+from drug_criteria.verify.book_text import BookText, source_texts
 from drug_criteria.verify.coverage import BOOKS, HISTORY_CONFLICTS, assemble_coverage, load_registry, validate_staged
 from drug_criteria.verify.series import series_document
 from tests.site_test_support import normalized_document
@@ -144,7 +148,7 @@ def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series
     baseline, staged = tmp_path / "baseline", tmp_path / "staged"
     build_output(baseline, inputs)
     approved = stage_fixture(staged, content, books, inputs)
-    validate_staged(staged, content, books, approved)
+    validate_staged(staged, content, books, approved, restricted=BookText())
     for name in ("search-index.json", "documents-index.json", "sitemap.xml"):
         assert (baseline / name).read_bytes() == (staged / name).read_bytes()
     assert sorted(p.name for p in (baseline / "criteria").iterdir()) == sorted(
@@ -155,6 +159,7 @@ def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series
     view = json.loads(content)
     assert set(view) == {"schema_version", "build_id", "as_of", "sources", "benefit_members"}
     member, = view["benefit_members"]
+    assert '<a href="../#mohw_benefit" data-coverage-link>' in (staged / member["page_path"]).read_text()
     assert member["title_display"] == "코일 색전술"
     assert member["valid_from"] == "20260101"
     assert member["proof"][0]["checked_through"] == "20261130"
@@ -177,11 +182,11 @@ def test_stage_rejects_added_search_derivative_and_changed_coverage(tmp_path, se
     target["derived_tokens"] = ["synthetic-restricted"]
     search_index.write_text(json.dumps(rows))
     with pytest.raises(ValueError, match="search-index.json"):
-        validate_staged(staged, content, books, approved)
+        validate_staged(staged, content, books, approved, restricted=BookText())
     search_index.write_bytes(original)
     (staged / "coverage" / "phase1.json").write_bytes(content + b" ")
     with pytest.raises(ValueError, match="coverage/phase1.json"):
-        validate_staged(staged, content, books, approved)
+        validate_staged(staged, content, books, approved, restricted=BookText())
 
 
 @pytest.fixture
@@ -285,7 +290,7 @@ def staged_coverage(tmp_path, series_inputs):
     content, books = assemble_coverage(PublicationRecords([drug], [hira]), inputs.series_documents,
                                        inputs.series_notes, page_slugs, as_of="20261206", reviewed_conflicts=[])
     approved = stage_fixture(tmp_path / "public", content, books, inputs)
-    validate_staged(tmp_path / "public", content, books, approved)
+    validate_staged(tmp_path / "public", content, books, approved, restricted=BookText())
     folder = tmp_path / "public" / "coverage"
     sources = {row["id"]: row for row in json.loads((folder / "phase1.json").read_bytes())["sources"]}
     return sources, (folder / "index.html").read_text()
@@ -322,11 +327,11 @@ def test_stage_rejects_book_text_in_plain_paragraph_and_extra_download(tmp_path,
     original = page.read_text()
     page.write_text(original.replace("</main>", f"<p>{marker}</p></main>"))
     with pytest.raises(ValueError, match="criteria/"):
-        validate_staged(staged, content, books, approved)
+        validate_staged(staged, content, books, approved, restricted=BookText())
     page.write_text(original)
     (staged / "download.txt").write_text(marker)
     with pytest.raises(ValueError, match="파일 목록"):
-        validate_staged(staged, content, books, approved)
+        validate_staged(staged, content, books, approved, restricted=BookText())
 
 
 def test_same_title_reporting_and_mri_revisions_keep_independent_states(series_inputs):
@@ -377,7 +382,7 @@ def test_stage_rejects_book_content_in_existing_publication_surfaces(tmp_path, s
                                        inputs.series_notes, page_slugs, as_of="20261206", reviewed_conflicts=[])
     staged = tmp_path / "staged"
     approved = stage_fixture(staged, content, books, inputs)
-    validate_staged(staged, content, books, approved)
+    validate_staged(staged, content, books, approved, restricted=BookText())
     if surface == "benefit history":
         path = staged / json.loads(content)["benefit_members"][0]["page_path"]
     elif surface == "annex history":
@@ -397,4 +402,73 @@ def test_stage_rejects_book_content_in_existing_publication_surfaces(tmp_path, s
         else:
             path.write_bytes(original + token.encode())
         with pytest.raises(ValueError, match="게시 파일 내용"):
-            validate_staged(staged, content, books, approved)
+            validate_staged(staged, content, books, approved, restricted=BookText())
+
+
+BOOK_SENTENCE = (
+    "검토용 책자에서 가져온 이 예시 문장은 게시 기준이 아니며 의도적으로 검색 색인과 "
+    "수록 범위 페이지에서 차단하는 회귀 테스트를 위해 충분한 길이로 작성했습니다."
+)
+
+
+@pytest.mark.parametrize(("surface", "allowed"), [
+    ("search-index.json", False),
+    ("coverage/index.html", False),
+    ("search-index.json", True),
+    ("coverage/index.html", True),
+])
+def test_staged_gate_checks_book_text_when_both_output_passes_agree(tmp_path, series_inputs, monkeypatch, surface, allowed):
+    _, _, inputs, _ = series_inputs
+    drug = normalized_document()
+    if allowed:
+        drug["entries"][0]["body"] = BOOK_SENTENCE
+    publication = PublicationRecords([drug], [])
+    restricted = BookText()
+    restricted.add("책자 서문 " + BOOK_SENTENCE + " 책자 설명")
+    assert restricted.fingerprints
+    restricted.allow(source_texts(publication.documents))
+    inputs = replace(inputs, documents=publication.documents)
+    content, books = assemble_coverage(publication, inputs.series_documents, inputs.series_notes,
+                                       page_slugs, as_of="20261206", reviewed_conflicts=[])
+    if surface == "search-index.json":
+        build_index = site_build.build_index
+
+        def polluted_index(*args, **kwargs):
+            rows = build_index(*args, **kwargs)
+            drug_row = next(row for row in rows if row["class_no"] and not row.get("series"))
+            drug_row["body"] = BOOK_SENTENCE
+            return rows
+
+        monkeypatch.setattr(site_build, "build_index", polluted_index)
+    else:
+        coverage_page = site_build.coverage_page
+
+        def polluted_page(*args, **kwargs):
+            return coverage_page(*args, **kwargs).replace("</main>", f"<p>{escape(BOOK_SENTENCE)}</p></main>")
+
+        monkeypatch.setattr(site_build, "coverage_page", polluted_page)
+    staged = tmp_path / "staged"
+    approved = stage_fixture(staged, content, books, inputs)
+    validate_staged(staged, content, books, approved, restricted=BookText())
+    if allowed:
+        validate_staged(staged, content, books, approved, restricted=restricted)
+    else:
+        with pytest.raises(ValueError, match=rf"^{re.escape(surface)}:[0-9]+$"):
+            validate_staged(staged, content, books, approved, restricted=restricted)
+
+
+@pytest.mark.parametrize(("path", "encode"), [
+    ("semantic/index.json", lambda text: json.dumps({"items": [{"title": text}]})),
+    ("sitemap.xml", lambda text: f"<root>{text}</root>"),
+    ("assets/review.js", lambda text: 'const text = "' + "".join(f"\\u{ord(char):04x}" for char in text) + '";'),
+    ("notes.txt", lambda text: text),
+    ("index.html", lambda text: "<p>" + "".join(f"<span>&#{ord(char)};</span>" for char in text) + "</p>"),
+])
+def test_book_text_scan_decodes_staged_text_formats(tmp_path, path, encode):
+    target = tmp_path / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(encode(BOOK_SENTENCE), encoding="utf-8")
+    restricted = BookText()
+    restricted.add(BOOK_SENTENCE)
+    with pytest.raises(ValueError, match=rf"^{re.escape(path)}:[0-9]+$"):
+        restricted.validate(tmp_path, [path])

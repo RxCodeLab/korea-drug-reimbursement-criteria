@@ -185,4 +185,4 @@ def build_semantic(public, groups, catalog, cache, threads, *, approved_spans=No
                                     Encoder(files, threads), as_of, approved_spans=approved_spans)
     for name in PUBLIC_ASSETS:
         shutil.copyfile(ASSETS / name, output / name)
-    return {"semantic/index.json", "semantic/index.bin", *approved_semantic_assets()}, receipt
+    return receipt

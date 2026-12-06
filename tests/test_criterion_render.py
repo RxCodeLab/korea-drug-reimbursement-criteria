@@ -21,7 +21,7 @@ from drug_criteria.ingest import paragraphs
 from drug_criteria.parsing.outline import entry_trees, parse, render_markdown, render_text, walk_nodes
 from drug_criteria.ingest.outline_export import _reflow_outline, export
 from drug_criteria.site.data import annex_documents, criteria_groups
-from drug_criteria.search.indexes import build_index, write_search_indexes
+from drug_criteria.search.indexes import build_index, criteria_index_bytes, document_index_bytes
 from drug_criteria.site.criterion import criteria_page
 from drug_criteria.site.presentation.body import criterion_body_html
 from drug_criteria.contracts.table_records import view_ranges
@@ -358,7 +358,8 @@ def test_published_and_sqlite_search_bodies_match_across_corpus(tmp_path, monkey
     monkeypatch.setattr(ingest, "RAW", NORMALIZED.parent / "raw")
     ingest._rebuild_database(documents)
     index = build_index(with_ingested_wraps(documents, database))
-    write_search_indexes(tmp_path, index)
+    (tmp_path / "search-index.json").write_bytes(criteria_index_bytes(index))
+    (tmp_path / "documents-index.json").write_bytes(document_index_bytes(index))
     criteria = json.loads((tmp_path / "search-index.json").read_bytes())
     notices = json.loads((tmp_path / "documents-index.json").read_bytes())
     rows = search.read_database()

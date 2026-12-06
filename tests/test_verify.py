@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from drug_criteria.search.mfds_indexes import build_mfds_public
 from drug_criteria.storage.mfds_public import iter_mfds_records
 from drug_criteria.search.indexes import build_index
 from drug_criteria.storage.normalized import load_normalized
@@ -16,6 +15,7 @@ from drug_criteria.parsing import documents
 from drug_criteria.ingest import drug as ingest
 from drug_criteria.verify import runner as verify
 from drug_criteria.sources.mfds.collector import merge_item
+from tests.site_test_support import publish_mfds
 
 DIGEST = "b" * 64
 PUBLICATION_TEXT = "[신설]\n[142] 분류\n[142] A 주사제 (품명: 예시주)\n1. 기준"
@@ -571,7 +571,7 @@ def test_mfds_verifies_fields_required_by_the_site(tmp_path, monkeypatch, field)
     path.write_text(json.dumps(item))
     public = tmp_path / "public"
     with pytest.raises(KeyError, match=field):
-        build_mfds_public(public, tuple(iter_mfds_records(items)))
+        publish_mfds(public, tuple(iter_mfds_records(items)))
     assert any(field in error for error in verify.validate_mfds_items(items))
 
 

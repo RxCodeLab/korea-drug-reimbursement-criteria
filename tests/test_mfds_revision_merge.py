@@ -4,10 +4,8 @@ import json
 
 import pytest
 
-from drug_criteria.search.mfds_indexes import build_mfds_public
-from drug_criteria.storage.mfds_public import iter_mfds_records
-
 from drug_criteria.sources.mfds import collector as fetch_mfds
+from drug_criteria.storage.mfds_public import iter_mfds_records
 from drug_criteria.verify import runner as verify
 from tests.mfds_test_support import (
     api_item,
@@ -15,6 +13,7 @@ from tests.mfds_test_support import (
     history_page,
     no_sleep,
 )
+from tests.site_test_support import publish_mfds
 
 
 def test_normalize_ee_strips_tags_unescapes_and_collapses():
@@ -465,12 +464,12 @@ def test_verify_mfds_items_checks_usage_revisions(tmp_path):
 def test_usage_enrichment_preserves_existing_published_bytes(monkeypatch, tmp_path):
     items, public = tmp_path / "items", tmp_path / "public"
     fetch_mfds.merge_item(api_item(7), items, "2026-10-01T00:00:00Z")
-    build_mfds_public(public, tuple(iter_mfds_records(items)))
+    publish_mfds(public, tuple(iter_mfds_records(items)))
     before = {path.relative_to(public): path.read_bytes() for path in public.rglob("*") if path.is_file()}
     assert (public / "mfds" / "items" / "7.json").relative_to(public) in before
 
     fetch_mfds.merge_item_docs(api_item(7, UD_DOC_DATA="<p>1일 1회</p>"), items, "2026-10-02T00:00:00Z")
-    build_mfds_public(public, tuple(iter_mfds_records(items)))
+    publish_mfds(public, tuple(iter_mfds_records(items)))
     assert before == {path.relative_to(public): path.read_bytes() for path in public.rglob("*") if path.is_file()}
 
 
@@ -614,7 +613,7 @@ def test_public_item_rejects_invalid_or_credentialed_source_url(monkeypatch, tmp
     path.write_text(json.dumps(item), encoding="utf-8")
 
     with pytest.raises(ValueError, match="인증정보") as error:
-        build_mfds_public(public, tuple(iter_mfds_records(items)))
+        publish_mfds(public, tuple(iter_mfds_records(items)))
     assert url not in str(error.value)
     assert not (public / "mfds" / "items" / path.name).exists()
 
@@ -630,7 +629,7 @@ def test_public_item_drops_unlisted_product_and_revision_fields(monkeypatch, tmp
     item["revisions"][0]["source_url"] = "https://fixture-user:fixture-password@example.test/61"
     path.write_text(json.dumps(item), encoding="utf-8")
 
-    rows, _ = build_mfds_public(public, tuple(iter_mfds_records(items)))
+    rows, _ = publish_mfds(public, tuple(iter_mfds_records(items)))
 
     published = json.loads((public / "mfds" / "items" / path.name).read_bytes())
     assert published.pop("detail_version") == rows[0][-1]

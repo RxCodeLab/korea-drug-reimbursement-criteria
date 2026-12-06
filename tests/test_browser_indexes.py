@@ -10,7 +10,16 @@ from drug_criteria.search import mfds_indexes
 from drug_criteria.site import assets
 from drug_criteria.site import home
 from drug_criteria.storage import mfds_public
-from tests.site_test_support import normalized_document
+from tests.site_test_support import normalized_document, publish_mfds, write_output
+
+
+def write_projected_mfds_index(output, rows):
+    layout = mfds_indexes.mfds_layout()
+    encoded, build, index = mfds_indexes.mfds_index(rows, layout)
+    write_output(output, "search-index.json", index)
+    for path, content in mfds_indexes.mfds_shards(rows, encoded, build, layout):
+        write_output(output, path, content)
+    return build
 
 
 def test_static_index_is_deterministic_and_contains_provenance(tmp_path, monkeypatch, site_class_names):
@@ -161,7 +170,7 @@ def test_build_mfds_public_writes_search_and_detail_indexes(tmp_path, monkeypatc
     (source / "202600002.json").write_text(json.dumps(unrematched_item, ensure_ascii=False), encoding="utf-8")
     (source / "202600003.json").write_text(json.dumps(broken_item, ensure_ascii=False), encoding="utf-8")
 
-    index, build = mfds_indexes.build_mfds_public(public, tuple(mfds_public.iter_mfds_records(source)))
+    index, build = publish_mfds(public, tuple(mfds_public.iter_mfds_records(source)))
 
     assert [row[:-1] for row in index] == [
         ["202600002", "무관 품목", "시험제약", "Dapagliflozin", "Dapagliflozin", "20260101", 1, "b" * 64, ""],
@@ -201,7 +210,7 @@ def test_mfds_pages_reject_shards_built_with_different_character_rules(tmp_path,
         if output == previous:
             previous_gram = re.compile(f"{mfds_indexes.MFDS_GRAM.pattern}|[㐀-䶿]{{2}}")
             monkeypatch.setattr(mfds_indexes, "MFDS_GRAM", previous_gram)
-        build = mfds_indexes.write_mfds_indexes(output, rows)
+        build = write_projected_mfds_index(output, rows)
         page = home.render_index_page([], "", mfds_build=build)
         (output / "index.html").write_text(page, encoding="utf-8")
 
@@ -234,7 +243,8 @@ def test_mfds_shards_cover_every_row_and_fragment(tmp_path):
     ]
     encoded = mfds_indexes.encode_mfds_index(rows)
     build = mfds_indexes.mfds_build_id(encoded, mfds_indexes.mfds_layout())
-    mfds_indexes.write_mfds_shards(tmp_path, rows, encoded, build, mfds_indexes.mfds_layout())
+    for name, content in mfds_indexes.mfds_shards(rows, encoded, build, mfds_indexes.mfds_layout()):
+        write_output(tmp_path, name, content)
 
     blocks = [json.loads(path.read_text(encoding="utf-8")) for path in sorted((tmp_path / "blocks").glob("*.json"))]
     assert sorted(r for block in blocks for r in block["row"]) == [0, 1, 2]  # each row in exactly one block
@@ -266,7 +276,7 @@ def test_python_mfds_indexes_match_node_search_core(tmp_path, monkeypatch):
         ["6", "ABΣ\uA7CE", "다른제약", "별도성분", "", "20250101", 1, "f", "", "f1"],
     ]
     monkeypatch.setattr(mfds_indexes, "MFDS_BLOCK_ROWS", 1)
-    mfds_indexes.write_mfds_indexes(tmp_path, rows)
+    write_projected_mfds_index(tmp_path, rows)
     subprocess.run(
         ["node", "-e", """
 const assert = require('node:assert/strict');
@@ -336,7 +346,7 @@ def test_historical_mfds_detail_edits_change_the_indexed_version(tmp_path, monke
 
     def publish():
         path.write_text(json.dumps(item, ensure_ascii=False), encoding="utf-8")
-        _, build = mfds_indexes.build_mfds_public(public, tuple(mfds_public.iter_mfds_records(source)))
+        _, build = publish_mfds(public, tuple(mfds_public.iter_mfds_records(source)))
         output = public / "mfds"
         detail = json.loads((output / "items" / "42.json").read_text())
         full = json.loads((output / "search-index.json").read_text())
@@ -354,7 +364,7 @@ def test_new_unicode_letters_match_in_python_mfds_output(tmp_path):
     names = ["\U00010940" * 2, "\U00011db0" * 2]
     rows = [[str(i), name, "제약", "성분", "Ingredient", "", 1, "a", "", "a1"]
             for i, name in enumerate(names, 1)]
-    mfds_indexes.write_mfds_indexes(tmp_path, rows)
+    write_projected_mfds_index(tmp_path, rows)
     subprocess.run(["node", "-e", """
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');

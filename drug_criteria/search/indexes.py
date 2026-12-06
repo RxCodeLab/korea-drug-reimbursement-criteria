@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from pathlib import Path
 
 from drug_criteria.contracts.criteria_constants import MAX_BODY_CHARS
 from drug_criteria.contracts.criterion_text import criterion_text
@@ -93,8 +92,3 @@ def document_index_bytes(index: list[dict]) -> bytes:
 def criteria_index_bytes(index: list[dict]) -> bytes:
     criteria_rows = [browser_record(row, CRITERIA_INDEX_FIELDS) for row in index if row["class_no"]]
     return _compact_json(criteria_rows).encode()
-
-
-def write_search_indexes(public: Path, index: list[dict]) -> None:
-    (public / "search-index.json").write_bytes(criteria_index_bytes(index))
-    (public / "documents-index.json").write_bytes(document_index_bytes(index))

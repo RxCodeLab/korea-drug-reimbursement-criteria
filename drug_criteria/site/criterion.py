@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import collections
 import re
-import shutil
 from html import escape as html_escape
-from pathlib import Path
 from urllib.parse import quote, unquote
 
 from drug_criteria.contracts.site_series import (
@@ -70,8 +68,9 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
     description = page_description(items, names)
     crumb = html_escape(class_label or newest["class_header"] or "[" + newest["class_no"] + "]")
     site_name = "급여기준 변경 이력 검색" if series else SITE_NAME
+    coverage_link = " data-coverage-link" if coverage_members is not None else ""
     if series:
-        crumb = f'<a href="../#{series}">{html_escape(newest["series_label"])}</a>'
+        crumb = f'<a href="../#{series}"{coverage_link}>{html_escape(newest["series_label"])}</a>'
         if newest["class_header"]:
             crumb += f' › {html_escape(newest["class_header"])}'
     canonical = SITE_URL + url_path
@@ -85,7 +84,6 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             {"@type": "ListItem", "position": 2, "name": title, "item": canonical},
         ]},
     ]
-    coverage_link = " data-coverage-link" if coverage_members is not None else ""
     parts = [
         '<!doctype html>',
         '<html lang="ko"><head><meta charset="utf-8">'
@@ -228,20 +226,6 @@ def unique_titles(groups: list[list[dict]], names: dict[str, dict]) -> dict[str,
                 titles[items[0]["identity"]] = title
         pending = [items for items in pending if items[0]["identity"] not in titles]
     return titles
-
-
-def build_criteria_pages(groups: list[list[dict]], footer_label: str,
-                         names: dict[str, dict] | None = None, *,
-                         class_headings: dict[str, str], public: Path, coverage_members: dict | None = None) -> list[dict]:
-    """Writes one page per criterion and returns catalog entries (title, path, class_header, class_no, lastmod)."""
-    output = public / "criteria"
-    if output.exists():
-        shutil.rmtree(output)
-    catalog = criterion_catalog(groups, class_headings)
-    for path, page in criterion_pages(groups, catalog, footer_label, names or {}, coverage_members):
-        output.mkdir(parents=True, exist_ok=True)
-        (public / path).write_text(page, encoding="utf-8")
-    return catalog
 
 
 def criterion_catalog(groups: list[list[dict]], class_headings: dict[str, str]) -> list[dict]:

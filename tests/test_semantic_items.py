@@ -175,17 +175,25 @@ def test_publication_reuses_unmodified_chunks_with_a_changed_criterion(tmp_path,
 
 
 def test_semantic_publication_rejects_unapproved_text_and_path_before_encoder(tmp_path, monkeypatch):
+    from dataclasses import replace
     from urllib.parse import quote
 
+    from drug_criteria.contracts.publication import PublicationRecords
+    from drug_criteria.infra.common import file_sha256
+    from drug_criteria.site.build import approved_output, build_output
     from drug_criteria.site.data import criteria_groups
     from drug_criteria.site.inputs import SiteInputs
     from drug_criteria.site.semantic import publication
     from drug_criteria.site.urls import page_slugs
-    from drug_criteria.verify.coverage import validate_semantic
+    from drug_criteria.verify.book_text import BookText
+    from drug_criteria.verify.coverage import assemble_coverage, validate_semantic, validate_staged
     from tests.site_test_support import normalized_document
 
     def fake_assets(cache, target, base_url, hashes):
         target.mkdir(parents=True)
+        for name in hashes:
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            (target / name).write_bytes(b"asset")
         return {}
 
     encoded = []
@@ -195,6 +203,8 @@ def test_semantic_publication_rejects_unapproved_text_and_path_before_encoder(tm
         return [[1]]
 
     encoder = SimpleNamespace(passage=passage, vector=lambda tokens: bytes([1]) * publication.DIM)
+    for name in ("MODEL_HASHES", "RUNTIME_HASHES"):
+        monkeypatch.setattr(publication, name, {path: publication.digest(b"asset") for path in getattr(publication, name)})
     monkeypatch.setattr(publication, "pinned_assets", fake_assets)
     monkeypatch.setattr(publication, "Encoder", lambda files, threads: encoder)
     monkeypatch.setattr(publication, "quantize_vector", lambda vector: vector)
@@ -213,12 +223,25 @@ def test_semantic_publication_rejects_unapproved_text_and_path_before_encoder(tm
 
     def build(name):
         target = tmp_path / name
-        paths, manifest = publication.build_semantic(
+        manifest = publication.build_semantic(
             target, group, catalog, cache, 1, approved_spans=approved, as_of="20261205")
-        assert "semantic/index.json" in paths
         return target, manifest
 
-    allowed, receipt = build("allowed")
+    allowed = tmp_path / "allowed"
+    coverage, books = assemble_coverage(PublicationRecords([drug], []), [], {}, page_slugs)
+    inputs = replace(inputs, coverage=coverage)
+    assets = publication.approved_semantic_assets()
+    expected = approved_output(inputs, books, semantic=True) | assets
+    receipt = None
+
+    def build_receipt(target, groups, pages):
+        nonlocal receipt
+        receipt = publication.build_semantic(
+            target, groups, pages, cache, 1, approved_spans=approved, as_of="20261205")
+
+    build_output(allowed, inputs, semantic_builder=build_receipt)
+    assert all(file_sha256(allowed / path) == digest for path, digest in assets.items())
+    validate_staged(allowed, coverage, books, expected, restricted=BookText(), semantic_manifest=receipt)
     manifest = json.loads(receipt)
     assert encoded == ["검토한 약제 원문"]
     validate_semantic(allowed, receipt)

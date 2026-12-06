@@ -67,7 +67,12 @@ function appendDocuments(groups,container,terms){
         }
         details.append(noticeBody(record,false).body);
         if(record.annex_path){
-          const link=el('a','고시 원문 표 보기');link.href=record.annex_path;details.append(link);
+          const link=el('a','고시 원문 표 보기');link.href=record.annex_path;
+          if(coveragePin){
+            link.dataset.coverageLink='';
+            coverageDates?.carry?.(link);
+          }
+          details.append(link);
         }
       },'rev'));
     }

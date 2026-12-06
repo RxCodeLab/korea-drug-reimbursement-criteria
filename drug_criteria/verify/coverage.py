@@ -1,5 +1,6 @@
 import json
 import re
+from collections import Counter
 from datetime import timedelta
 from hashlib import sha256
 from itertools import chain
@@ -326,7 +327,18 @@ def validate_semantic(staged, approved_manifest) -> None:
         raise ValueError(message)
 
 
-def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, str], *, semantic_manifest=None) -> None:
+def book_metadata_texts(books):
+    pages = Counter(row["page_path"] for row, _ in books.values())
+    for row, _ in books.values():
+        yield row["title"]
+        yield row["class_header"]
+        if row.get("aliases"):
+            yield row["aliases"]
+        yield f'{row["series_label"]} · {row["title"]} · 수록 이력 {pages[row["page_path"]]}건'
+
+
+def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, str], *,
+                    restricted, semantic_manifest=None) -> None:
     semantic_paths = {"semantic/index.json", "semantic/index.bin"} if semantic_manifest is not None else set()
     actual = set()
     for path in staged.rglob("*"):
@@ -336,6 +348,7 @@ def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, st
             actual.add(path.relative_to(staged).as_posix())
     if actual != approved.keys() | semantic_paths:
         raise ValueError("게시 파일 목록이 허용된 경로와 일치하지 않습니다.")
+    restricted.validate(staged, actual)
     for path, digest in approved.items():
         if file_sha256(staged / path) != digest:
             raise ValueError(f"게시 파일 내용이 검증한 입력과 일치하지 않습니다 ({path}).")
