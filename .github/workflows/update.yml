@@ -99,10 +99,24 @@ jobs:
           else
             python -m drug_criteria.cli.fetch_law
           fi
+      - name: Restore reviewed supplement cache
+        id: qa_cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/qa-cache
+          key: qa-reviewed-v1-${{ hashFiles('data/qa_publication.json') }}
+          restore-keys: |
+            qa-reviewed-v1-
       - name: Check ministry supplementary attachments
         run: |
           python -m drug_criteria.cli.fetch_qa_sources mohw --new --output "$RUNNER_TEMP/qa-review"
-          python -m drug_criteria.cli.fetch_qa_sources restore
+          python -m drug_criteria.cli.fetch_qa_sources restore --cache "$RUNNER_TEMP/qa-cache"
+      - name: Save verified supplement cache
+        if: steps.qa_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/qa-cache
+          key: ${{ steps.qa_cache.outputs.cache-primary-key }}
       - name: Identify MFDS checkpoint base
         id: mfds_checkpoint_base
         run: |

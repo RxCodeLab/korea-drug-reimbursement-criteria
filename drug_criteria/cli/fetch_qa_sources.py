@@ -2,13 +2,14 @@ import argparse
 import json
 import re
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from drug_criteria.contracts.paths import BASE, DATA, RAW
 from drug_criteria.infra.attachment_urls import validate_attachment_urls
 from drug_criteria.infra.checked_files import write_bytes, write_checked_json
-from drug_criteria.infra.common import redact_text
+from drug_criteria.infra.common import TransportError, redact_text
 from drug_criteria.sources.hira import qa
 from drug_criteria.sources.law import mohw
 from drug_criteria.sources.law.drug import download_attachment, validate_payload
@@ -130,7 +131,46 @@ def _collect_hira(args):
         raise ValueError(f"심평원 공식 게시물 {len(failed)}건을 확인하지 못했습니다")
 
 
-def _restore_reviewed():
+RESTORE_ROUNDS = 3
+RESTORE_WAIT_SECONDS = 30
+
+
+def _verified_payload(path, fmt, expected):
+    if validate_payload(path, fmt) != expected:
+        raise ValueError("공식 원본이 이용 검토 기록과 일치하지 않습니다")
+    payload = path.read_bytes()
+    validate_attachment_urls(payload)
+    return payload
+
+
+def _reviewed_payload(folder, row, record, cache, *, wait=time.sleep):
+    expected = record["size"], record["sha256"]
+    cached = cache / f'{record["sha256"]}.{record["format"]}' if cache is not None else None
+    if cached is not None and cached.is_file():
+        try:
+            return _verified_payload(cached, record["format"], expected)
+        except (OSError, ValueError):
+            cached.unlink(missing_ok=True)
+    for attempt in range(RESTORE_ROUNDS):
+        try:
+            _, temporary = download_attachment(folder, row["ordinal"], row["source_url"], row["original_name"])
+            break
+        except TransportError as error:
+            if attempt + 1 == RESTORE_ROUNDS:
+                raise
+            print(f"경고: 검토한 보충 첨부 다운로드 재시도 ({error.reason})", file=sys.stderr, flush=True)
+            wait(RESTORE_WAIT_SECONDS * (attempt + 1))
+    try:
+        payload = _verified_payload(temporary, record["format"], expected)
+    finally:
+        temporary.unlink(missing_ok=True)
+    if cached is not None:
+        cache.mkdir(parents=True, exist_ok=True)
+        write_bytes(cached, payload)
+    return payload
+
+
+def _restore_reviewed(cache=None):
     reviews = load_qa_reviews(DATA)
     if not reviews:
         return
@@ -155,15 +195,7 @@ def _restore_reviewed():
             except (OSError, ValueError):
                 restored = False
             if not restored:
-                _, temporary = download_attachment(folder, row["ordinal"], row["source_url"], row["original_name"])
-                try:
-                    if validate_payload(temporary, record["format"]) != expected:
-                        raise ValueError("공식 원본이 이용 검토 기록과 일치하지 않습니다")
-                    payload = temporary.read_bytes()
-                    validate_attachment_urls(payload)
-                    write_bytes(target, payload)
-                finally:
-                    temporary.unlink(missing_ok=True)
+                write_bytes(target, _reviewed_payload(folder, row, record, cache))
             body = mohw.body_hash(target, record["format"])
             if not body:
                 raise ValueError(f"검토한 보충 첨부의 본문을 확인할 수 없습니다: {seq}")
@@ -188,11 +220,12 @@ def main():
     hira = modes.add_parser("hira", help="심평원 자료실·행정해석 원문 대조")
     hira.add_argument("--sources", type=Path, default=DATA / "qa_hira_sources.json")
     hira.add_argument("--output", type=Path, required=True)
-    modes.add_parser("restore", help="이용 검토가 끝난 첨부 원본 복원")
+    restore = modes.add_parser("restore", help="이용 검토가 끝난 첨부 원본 복원")
+    restore.add_argument("--cache", type=Path, help="해시로 검증할 첨부 원본 캐시 디렉터리")
     args = parser.parse_args()
     try:
         if args.mode == "restore":
-            _restore_reviewed()
+            _restore_reviewed(args.cache.resolve() if args.cache else None)
         else:
             args.output = args.output.resolve()
             if args.output.is_relative_to(BASE):

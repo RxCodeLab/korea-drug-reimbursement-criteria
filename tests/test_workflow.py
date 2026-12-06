@@ -95,7 +95,14 @@ def test_supplement_collection_failure_blocks_publication():
     assert steps.index("Fetch law notices") < steps.index(supplement) < steps.index("Normalize and build SQLite")
     step = _step("build", supplement)
     assert not step.get("continue-on-error", False)
-    assert "mohw --new" in step["run"] and "fetch_qa_sources restore" in step["run"]
+    assert "mohw --new" in step["run"] and 'fetch_qa_sources restore --cache "$RUNNER_TEMP/qa-cache"' in step["run"]
+    restore = _step("build", "Restore reviewed supplement cache")
+    save = _step("build", "Save verified supplement cache")
+    assert steps.index("Restore reviewed supplement cache") < steps.index(supplement) < steps.index("Save verified supplement cache")
+    assert restore["uses"].startswith("actions/cache/restore@") and save["uses"].startswith("actions/cache/save@")
+    assert restore["with"]["path"] == save["with"]["path"] == "${{ runner.temp }}/qa-cache"
+    assert "hashFiles('data/qa_publication.json')" in restore["with"]["key"]
+    assert save["if"] == "steps.qa_cache.outputs.cache-hit != 'true'"
 
 
 def test_upstream_failures_block_publication_and_are_reported():
