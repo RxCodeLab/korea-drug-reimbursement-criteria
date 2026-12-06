@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import sys
 
 import pytest
 
@@ -669,6 +670,7 @@ def test_benefit_rejects_incomplete_list(monkeypatch, defect):
         return {"AdmRulSearch": {"totalCnt": total, "admrul": items}}
 
     monkeypatch.setattr(fetch, "require_oc", lambda: "fixture")
+    monkeypatch.setattr(sys.modules[fetch.list_search_items.__module__], "require_oc", lambda: "fixture")
     monkeypatch.setattr(fetch, "paused_json", request)
     with pytest.raises(ValueError):
         fetch.list_versions()
