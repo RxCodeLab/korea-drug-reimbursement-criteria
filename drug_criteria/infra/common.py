@@ -4,12 +4,14 @@ import os
 import re
 import tempfile
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from html import unescape
+from http.client import IncompleteRead
 from pathlib import Path
+from ssl import SSLCertVerificationError
 
 from drug_criteria.contracts.paths import BASE, DATA, DB_PATH, RAW
 
@@ -310,6 +312,30 @@ def response_validators(headers):
         return {}
 
 
+class TransportError(RuntimeError):
+    def __init__(self, message, reason, status=None):
+        super().__init__(f"{message} ({reason})")
+        self.reason = reason
+        self.status = status
+
+
+def transport_error(error, message):
+    if isinstance(error, HTTPError):
+        if error.code == 429 or 500 <= error.code < 600:
+            return TransportError(message, f"HTTP {error.code}", error.code)
+        return None
+    cause = error.reason if isinstance(error, URLError) else error
+    if isinstance(cause, IncompleteRead):
+        return TransportError(message, "응답 본문 전송 중단")
+    if isinstance(cause, TimeoutError):
+        return TransportError(message, "응답 시간 초과")
+    if isinstance(cause, ConnectionError) or (
+        isinstance(error, URLError) and not isinstance(cause, SSLCertVerificationError)
+    ):
+        return TransportError(message, "연결 실패")
+    return None
+
+
 def http_get(url: str, params: dict | None = None, retries: int = 3, *,
              conditional=None, include_validators=False):
     if params:
@@ -328,6 +354,8 @@ def http_get(url: str, params: dict | None = None, retries: int = 3, *,
             last = e
             if i + 1 < retries:
                 time.sleep(2 * (i + 1))
+    if error := transport_error(last, "GET 요청 실패"):
+        raise error from None
     raise RuntimeError(f"GET 요청 실패: {redact_url(url)}: {redact_text(str(last))}")
 
 

@@ -145,11 +145,17 @@ def notice_detail_hash(html, folder):
     return hashlib.sha256(json.dumps(detail, ensure_ascii=False).encode()).hexdigest()
 
 
-def enrich(cache, row, folder):
+def enrich(cache, row, folder, *, min_attachments=0):
     path = f"{folder}/{row['id']}.html"
     options = {}
     if cache.publication:
-        options = {"refresh": cache.refresh_notice(row), "validate": lambda html: validate_detail(html, row, folder)}
+        def validate(html):
+            validate_detail(html, row, folder)
+            if min_attachments and len(list(detail_attachments(html, folder))) < min_attachments:
+                raise ValueError(f"기존 심평원 상세 첨부가 누락되었습니다 ({folder}/{row['id']})")
+
+        options = {"refresh": cache.refresh_notice(row), "validate": validate,
+                   "notice_id": f"{folder}/{row['id']}"}
     html = cache.html(row["url"], path, revision=row, **options)
     entry = {**row, "html": path}
     if cache.publication:
@@ -169,7 +175,7 @@ def enrich(cache, row, folder):
 
 
 def blocked(error):
-    return getattr(error.__cause__, "code", None) in (401, 403, 429)
+    return getattr(error, "status", None) == 429 or getattr(error.__cause__, "code", None) in (401, 403, 429)
 
 
 def save_attachment(cache, folder, row, attachment, detail_hash=None):

@@ -63,9 +63,10 @@ def collect(cache):
         for row in rows:
             prior = previous[folder].get(row["id"])
             prior_detail = prior.get("detail_sha256") if prior else None
-            required_files = {item["url"] for item in prior.get("attachments", []) if item.get("file")} if prior else set()
+            prior_files = prior.get("attachments", []) if prior else []
+            required_files = {item["url"] for item in prior_files if item.get("file")}
             try:
-                entry = enrich(cache, row, folder)
+                entry = enrich(cache, row, folder, min_attachments=len(prior_files))
             except RuntimeError as exc:
                 if cache.publication or blocked(exc):
                     raise
@@ -98,6 +99,8 @@ def collect(cache):
             manifests[folder].append(entry)
             print(f"심평원 수집: {folder} {entry['id']}", flush=True)
 
+    if cache.publication and not cache.offline:
+        cache.attachments.check_limit("심평원")
     for folder, entries in manifests.items():
         write_manifest(cache.root / f"{folder}.json", entries)
     write_manifest(cache.root / "listings.json", {"onc": onc_rows, "guideline": guide_rows,

@@ -44,6 +44,10 @@ def main():
             print(f"[실패] {seq} 첨부 수집 또는 검증 실패", file=sys.stderr, flush=True)
     if not args.offline:
         refresh.report("보험급여")
+        try:
+            refresh.check_limit("보험급여")
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from None
     if failed:
         raise SystemExit(f"수집 실패 {failed}건")
     if not args.offline:

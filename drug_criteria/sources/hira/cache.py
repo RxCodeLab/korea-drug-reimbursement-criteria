@@ -19,7 +19,8 @@ from drug_criteria.infra.attachment_refresh import AttachmentRefresh
 from drug_criteria.infra.attachment_urls import OLE_SIGNATURE, validate_attachment_urls
 from drug_criteria.infra.checked_files import safe_url, write_bytes, write_checked_json
 from drug_criteria.infra.common import (
-    HTTP_TIMEOUT_SECONDS, UA, checked_validators, response_validators, today_kst, validate_credential_urls,
+    HTTP_TIMEOUT_SECONDS, UA, TransportError, checked_validators, response_validators, today_kst,
+    transport_error, validate_credential_urls,
 )
 from drug_criteria.parsing.hira_drug import (
     HANDBOOK_CITATION,
@@ -141,13 +142,13 @@ def http_get(address, retries=3, *, conditional=None, include_validators=False):
                 if include_validators:
                     return (*result, response_validators(response.headers))
                 return result
-        except HTTPError as exc:
-            if exc.code == 304 and conditional:
-                return None
-            if exc.code in (401, 403, 429) or attempt == retries - 1:
-                raise RuntimeError("HIRA 응답 요청 실패") from exc
         except (OSError, HTTPException) as exc:
-            if attempt == retries - 1:
+            status = exc.code if isinstance(exc, HTTPError) else None
+            if status == 304 and conditional:
+                return None
+            if status in (401, 403, 429) or attempt == retries - 1:
+                if error := transport_error(exc, "HIRA 응답 요청 실패"):
+                    raise error from None
                 raise RuntimeError("HIRA 응답 요청 실패") from exc
         time.sleep(2 * (attempt + 1))
 
@@ -198,7 +199,7 @@ class Cache:
                 or int(hashlib.sha256(identity.encode()).hexdigest(), 16) % 7 == self.rotation)
 
     def get(self, address, name, *, revision=None, refresh=False, validate=None, missing_ok=False,
-            attachment_date=None, pinned_sha256=None, force=False):
+            attachment_date=None, pinned_sha256=None, force=False, notice_id=None):
         if not safe_url(address) or urlsplit(address).netloc != "www.hira.or.kr":
             raise ValueError("허용되지 않는 HIRA 주소")
         path = self.root / name
@@ -221,6 +222,7 @@ class Cache:
         conditional = {}
         reason = None
         cached = None
+        revision_changed = False
         if self.publication:
             try:
                 receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
@@ -235,9 +237,10 @@ class Cache:
                 revision_changed = saved_revision != revision
                 if not revision_changed or attachment:
                     cached = receipt
-                    conditional = {} if force else validators
-                    if attachment and not self.offline and not revision_changed:
-                        reason = self.attachments.reason(f"hira/{name}/{address}", attachment_date, validators)
+                    conditional = {} if force or revision_changed else validators
+                    if attachment and not self.offline:
+                        reason = ("changed" if revision_changed else
+                                  self.attachments.reason(f"hira/{name}/{address}", attachment_date, conditional))
                     if not revision_changed and (self.offline or not (refresh or force or conditional or reason)):
                         return body
             except (OSError, AttributeError, TypeError, ValueError):
@@ -245,15 +248,27 @@ class Cache:
 
         if self.offline:
             raise FileNotFoundError(f"HIRA 원본 캐시가 없거나 검증에 실패했습니다 ({name})")
+        detail_refresh = notice_id is not None and cached is not None
+        self.attachments.details += detail_refresh
+        self.attachments.requested(reason)
+        rejected = None
         for attempt in range(3 if self.publication else 1):
             time.sleep(max(0, self.next_request - time.monotonic()))
             self.next_request = time.monotonic() + 1
-            self.attachments.requested(reason)
-            response = (http_get(address, conditional=conditional, include_validators=True)
-                        if self.publication else http_get(address))
+            try:
+                response = (http_get(address, conditional=conditional, include_validators=True)
+                            if self.publication else http_get(address))
+            except TransportError as exc:
+                if detail_refresh or reason:
+                    fallback = attempt == 0 and not revision_changed
+                    identity = f"심평원 상세 {notice_id}" if detail_refresh else f"심평원 첨부 {name}"
+                    self.attachments.transport_failed(identity, exc, fallback=fallback)
+                    if fallback:
+                        return body
+                if rejected is not None:
+                    raise rejected from None
+                raise
             if response is None and conditional:
-                if revision_changed:
-                    write_checked_json(receipt_path, {**cached, "revision": revision, "validators": conditional})
                 return body
             if isinstance(response, tuple):
                 incoming, encoding, *validators = response
@@ -266,9 +281,10 @@ class Cache:
                 if validators and validators[0]:
                     metadata["validators"] = checked_validators(validators[0])
                 break
-            except ValueError:
+            except ValueError as exc:
                 if attempt == 2 or not self.publication:
                     raise
+                rejected = exc
                 conditional = {}
         if pinned_sha256 and metadata["sha256"] != pinned_sha256:
             raise ValueError(f"심평원 책자 원본이 검토된 해시와 달라 재검토가 필요합니다 ({name})")

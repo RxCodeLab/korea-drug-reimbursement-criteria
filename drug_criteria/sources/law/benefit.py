@@ -11,7 +11,8 @@ from drug_criteria.infra.attachment_refresh import AttachmentRefresh
 from drug_criteria.infra.attachment_urls import validate_attachment_file
 from drug_criteria.infra.checked_files import write_bytes, write_checked_json
 from drug_criteria.infra.common import (
-    DATA, api_json, credential_free_url, has_credential_query, http_get, require_oc, validate_credential_fields,
+    DATA, TransportError, api_json, credential_free_url, has_credential_query, http_get, require_oc,
+    validate_credential_fields,
 )
 from drug_criteria.sources.law.drug import (
     LIST_URL,
@@ -222,6 +223,7 @@ def benefit_withdrawal_paths(versions, related, raw_dir, published, tracked):
 
 def checked_detail_attachments(item, previous):
     seq = item["행정규칙일련번호"]
+    rejected = None
     for attempt in range(2):
         try:
             pairs = detail_attachments(item)
@@ -244,9 +246,15 @@ def checked_detail_attachments(item, previous):
                 elif (seq, entry["stored_name"]) not in REVIEWED_ATTACHMENT_WITHDRAWALS:
                     raise ValueError(f"검토된 철회 근거 없이 보험급여 첨부가 누락되었습니다 ({seq})")
             return pairs
-        except (ValueError, RuntimeError):
+        except TransportError:
+            if attempt:
+                if rejected is not None:
+                    raise rejected from None
+                raise
+        except (ValueError, RuntimeError) as exc:
             if attempt:
                 raise
+            rejected = exc
 
 
 def fetch_version(item, *, offline=False, refresh=None):
@@ -261,8 +269,19 @@ def fetch_version(item, *, offline=False, refresh=None):
         return cached
     refresh = AttachmentRefresh() if refresh is None else refresh
     cached, previous, manifest_current = reusable_attachments(meta_path, item)
-    pairs = checked_detail_attachments(item, previous)
     seq = item["행정규칙일련번호"]
+    refresh.details += bool(manifest_current)
+    try:
+        pairs = checked_detail_attachments(item, previous)
+    except TransportError as exc:
+        if not manifest_current:
+            raise
+        refresh.transport_failed(f"보험급여 상세 {seq}", exc, fallback=True)
+        return list(cached.values())
+    list_changed = bool(previous) and (
+        [(entry.get("ordinal"), entry["original_name"], entry["source_url"]) for entry in previous]
+        != [(ordinal, name, clean_attachment_url(url)) for ordinal, url, name in pairs]
+    )
     directory.mkdir(parents=True, exist_ok=True)
     staged = []
     metadata = []
@@ -272,16 +291,24 @@ def fetch_version(item, *, offline=False, refresh=None):
             source_url = clean_attachment_url(url)
             if existing and attachment_identity(existing) != (ordinal, name, source_url):
                 existing = None
-            validators = existing.get("validators", {}) if existing else {}
+            validators = existing.get("validators", {}) if existing and not list_changed else {}
             reason = None
             if existing:
-                reason = refresh.reason(f"benefit/{seq}/{ordinal}/{source_url}", item["발령일자"], validators)
+                reason = ("changed" if list_changed else
+                          refresh.reason(f"benefit/{seq}/{ordinal}/{source_url}", item["발령일자"], validators))
             if existing and not reason:
                 metadata.append(existing)
                 continue
             try:
                 result = download_attachment(directory, ordinal, url, name, extra_formats=EXTRA_FORMATS,
                                              refresh=refresh, reason=reason, conditional=validators)
+            except TransportError as exc:
+                fallback = reason in ("conditional", "recent", "rotation") and manifest_current
+                if reason:
+                    refresh.transport_failed(f"보험급여 첨부 {seq}/{ordinal}", exc, fallback=fallback)
+                if not fallback:
+                    raise
+                result = None
             finally:
                 time.sleep(PAUSE)
             if result is None:
@@ -381,7 +408,8 @@ def reusable_attachments(meta_path, item):
                      if isinstance(entry, dict) and entry.get("status") == "complete"
                      and all(isinstance(entry.get(key), str) for key in
                              ("source_url", "original_name", "stored_name")))
-    current = manifest["version"] == version_metadata(item) and len(usable) == len(manifest["attachments"])
+    current = (bool(usable) and manifest["version"] == version_metadata(item)
+               and len(usable) == len(manifest["attachments"]))
     return usable, previous, current
 
 

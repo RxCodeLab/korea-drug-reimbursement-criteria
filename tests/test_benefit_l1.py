@@ -116,7 +116,7 @@ def test_benefit_http_timeout_has_bounded_backoff(monkeypatch):
 
     monkeypatch.setattr(common.urllib.request, "urlopen", timeout)
     monkeypatch.setattr(common.time, "sleep", waits.append)
-    with pytest.raises(RuntimeError, match="fixture timeout"):
+    with pytest.raises(common.TransportError, match="응답 시간 초과"):
         common.api_json(fetch.SVC_URL, {"target": "admrul", "ID": "1234"})
     assert attempts == [common.HTTP_TIMEOUT_SECONDS] * 3
     assert waits == [2, 4]
@@ -685,7 +685,7 @@ def test_benefit_rejects_unreviewed_lineage_loss(monkeypatch):
     fetch.verify_lineage(previous, previous[:1], related)
 
 
-def test_benefit_only_downloads_changed_or_missing_attachments(tmp_path, monkeypatch):
+def test_benefit_reuses_unchanged_list_and_refetches_changed_list(tmp_path, monkeypatch):
     from io import BytesIO
     from unittest.mock import Mock
 
@@ -705,7 +705,7 @@ def test_benefit_only_downloads_changed_or_missing_attachments(tmp_path, monkeyp
     writer = PdfWriter()
     writer.add_blank_page(width=100, height=100)
     writer.write(output)
-    download = Mock(return_value=(output.getvalue(), {}))
+    download = Mock(return_value=(output.getvalue(), {"If-None-Match": '"old"'}))
     monkeypatch.setattr(fetch, "BENEFIT_RAW", tmp_path)
     monkeypatch.setattr(fetch, "detail_attachments", details)
     monkeypatch.setattr(drug, "http_get", download)
@@ -725,9 +725,12 @@ def test_benefit_only_downloads_changed_or_missing_attachments(tmp_path, monkeyp
     manifest["attachments"].pop(3)
     meta_path.write_text(json.dumps(manifest))
     details.return_value = [first[0], attachment(2, 22), *first[2:], attachment(6, 6)]
+    download.return_value = (output.getvalue(), {"If-None-Match": '"new"'})
     updated = fetch.fetch_version(version)
-    assert [call.args[0] for call in download.call_args_list] == [details.return_value[index][1] for index in (1, 2, 3, 5)]
-    assert updated[0] == before[0]
+    assert [call.args[0] for call in download.call_args_list] == [pair[1] for pair in details.return_value]
+    assert all(call.kwargs["conditional"] == {} for call in download.call_args_list)
+    assert updated[0] == {**before[0], "validators": {"If-None-Match": '"new"'}}
+    assert json.loads(meta_path.read_text())["attachments"] == updated
     assert [item["ordinal"] for item in updated] == [1, 2, 3, 4, 5, 6]
     assert list(fetch.benefit_publication_paths([version], tmp_path)) == [
         meta_path, *(directory / item["stored_name"] for item in updated)
