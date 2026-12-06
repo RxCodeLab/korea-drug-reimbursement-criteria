@@ -9,6 +9,8 @@ from drug_criteria.contracts.coverage_dates import member_state, parse_date, ser
 from drug_criteria.contracts.coverage_display import benefit_path, title_display
 from drug_criteria.contracts.publication import PublicationRecords
 from drug_criteria.site.build import approved_book_pages, build_output
+from drug_criteria.site.coverage import write_coverage
+from drug_criteria.site.home import render_index_page
 from drug_criteria.site.inputs import SiteInputs
 from drug_criteria.site.urls import page_slugs
 from drug_criteria.verify.coverage import BOOKS, assemble_coverage, load_registry, validate_staged
@@ -66,6 +68,37 @@ def test_registry_covers_inventory_and_rejects_unapproved_endpoint(tmp_path):
     registry.write_text(json.dumps(sources))
     with pytest.raises(ValueError, match="공식 주소"):
         load_registry(registry)
+
+
+def test_coverage_shows_matching_registry_values_in_the_table_and_static_list(tmp_path):
+    publication = PublicationRecords([], [])
+    content, _ = assemble_coverage(publication, [], {}, page_slugs, as_of="20261206")
+    view = json.loads(content)
+    write_coverage(tmp_path, content, view)
+    page = (tmp_path / "coverage/index.html").read_text()
+    table, cards = page.split('<ul class="coverage-list" role="list">')
+    assert table.count('<th scope="row">') == cards.count("<li><h2>") == 77
+    assert "<h2>국민건강보험법</h2>" in cards
+    for field in ("단계", "게시 방식", "이력 범위", "원장·게시 수"):
+        assert cards.count(f"<dt>{field}</dt>") == 77
+        assert f'<th scope="col">{field}</th>' in table
+    for value in ("66판 (연혁 63) · 2024년 6건, 2025년 2건, 2026년(조사일까지) 3건",
+                  "원장 0건<br>게시 0건"):
+        assert value in table and value in cards
+    assert "A 기본 건강보험 자료 · B 건강보험 추가 자료 · C 의료급여 자료" in table
+    assert "출처가 연혁으로 분류한 판 수" in table
+    assert "6/2/3" not in page
+    assert (tmp_path / "coverage/phase1.json").read_bytes() == content
+
+
+def test_search_date_hint_precedes_the_separate_labelled_care_date_editor():
+    page = render_index_page([], "", coverage={"sources": [], "benefit_members": []}, coverage_bytes=b"{}")
+    assert 'aria-describedby="search-scope query-help"' in page
+    assert page.index('id="query-help"') < page.index('id="care-date-control"')
+    assert 'aria-controls="care-date-editor" aria-expanded="false"' in page
+    assert '<div id="care-date-editor" hidden><label for="care-date">진료일</label>' in page
+    assert 'aria-describedby="care-date-scope care-date-error"' in page
+    assert 'id="care-date-error" role="status"' in page
 
 
 @pytest.fixture

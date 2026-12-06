@@ -87,9 +87,15 @@ function revisionNode(record,latest,primary=false,recent=null){
 function criterionNode(items){
   const article=el('article',undefined,'criterion'),newest=items[0],latest=data.criteria.latest.get(newest.key);
   const heading=el('h3');
+  let title=heading;
   if(newest.page_path){
-    const link=el('a',newest.title);link.href=newest.page_path;heading.append(link);
-  }else heading.textContent=newest.title;
+    title=el('a');title.href=newest.page_path;heading.append(title);
+  }
+  const parts=newest.title.split(/(?<=[+/,])(?=\S)/u);
+  for(const [index,part] of parts.entries()){
+    if(index)title.append(el('wbr'));
+    title.append(part);
+  }
   article.append(heading);
   article.append(revisionNode(newest,latest===newest,true,latest!==newest?latest:null));
   const meta=[];

@@ -1,4 +1,5 @@
 import json
+import re
 from collections import defaultdict
 from html import escape
 from pathlib import Path
@@ -9,12 +10,19 @@ from drug_criteria.site.assets import ASSETS, compact_css
 
 MODE_LABELS = {"full": "본문", "link": "공식 링크", "audit": "검증 전용", "uncollected": "미수록"}
 DATE_CONTROL = (
-    '<div class="coverage-date"><label for="care-date">진료일</label> '
+    '<div class="coverage-date" id="care-date-control" hidden>'
+    '<button id="care-date-toggle" type="button" aria-controls="care-date-editor" '
+    'aria-expanded="false" aria-describedby="care-date-scope"></button>'
+    '<span id="care-date-scope">보험급여 기준 이력에 적용</span>'
+    '<div id="care-date-editor" hidden><label for="care-date">진료일</label> '
     '<input id="care-date" type="date" min="0001-01-01" max="9999-12-31" '
     'aria-describedby="care-date-scope care-date-error"> '
-    '<span id="care-date-today"></span> <span id="care-date-scope">보험급여 기준 이력에 적용</span>'
-    '<p id="care-date-error" role="status" hidden></p></div>'
+    '<button id="care-date-done" type="button">완료</button> '
+    '<button id="care-date-cancel" type="button">취소</button>'
+    '<p id="care-date-error" role="status"></p></div></div>'
 )
+REGISTRY_FIELDS = ("단계", "게시 방식", "이력 범위", "원장·게시 수")
+REFERENCE_FREQUENCY = re.compile(r" · (\d+)/(\d+)/(\d+)$")
 
 
 def coverage_style() -> str:
@@ -82,7 +90,7 @@ def write_coverage(public: Path, content: bytes, view: dict) -> None:
     folder = public / "coverage"
     folder.mkdir()
     (folder / "phase1.json").write_bytes(content)
-    rows = []
+    rows, cards = [], []
     for source in view["sources"]:
         label = escape(source["label"])
         links = []
@@ -93,33 +101,43 @@ def write_coverage(public: Path, content: bytes, view: dict) -> None:
         if source.get("edition_url"):
             links.insert(0, f'<a href="{escape(source["edition_url"])}">확인한 책자 원문</a>')
         history = escape(source["history"])
-        reference = escape(source["reference_history"])
+        reference = REFERENCE_FREQUENCY.sub(
+            r" · 2024년 \1건, 2025년 \2건, 2026년(조사일까지) \3건",
+            source["reference_history"],
+        )
         edition = source["edition"]
         if edition:
             history = f"{escape(edition)} · {history}"
         if source.get("baseline_date"):
             history += f' · 기준일 {escape(source["baseline_date"])}'
         if reference:
-            history += f'<br><span class="meta">출처 이력 {reference}</span>'
+            history += f'<br><span class="meta">출처 이력 {escape(reference)}</span>'
         counts = []
         for field, name in (("ledger", "원장"), ("published", "게시")):
             count = source[f"{field}_count"]
             counts.append(f'{name} {count:,}{escape(source[f"{field}_unit"])}' if count is not None else f"{name} 미확인")
-        mode = MODE_LABELS[source["publish_mode"]]
-        rows.append(
-            f'<tr><th scope="row">{label}<div class="coverage-links">{" · ".join(links)}</div></th>'
-            f'<td>{source["phase"]}<br><span class="meta">{escape(source["regime"])}</span></td>'
-            f'<td>{mode}</td><td>{history}</td><td>{"<br>".join(counts)}</td></tr>'
+        source_links = f'<div class="coverage-links">{" · ".join(links)}</div>' if links else ""
+        values = (
+            f'{escape(source["phase"])} <span class="meta coverage-regime">{escape(source["regime"])}</span>',
+            MODE_LABELS[source["publish_mode"]], history, "<br>".join(counts),
         )
+        cells = "".join(f"<td>{value}</td>" for value in values)
+        rows.append(f'<tr><th scope="row">{label}{source_links}</th>{cells}</tr>')
+        fields = "".join(f"<div><dt>{field}</dt><dd>{value}</dd></div>"
+                         for field, value in zip(REGISTRY_FIELDS, values, strict=True))
+        cards.append(f"<li><h2>{label}</h2>{source_links}<dl>{fields}</dl></li>")
+    headings = "".join(f'<th scope="col">{field}</th>' for field in ("자료", *REGISTRY_FIELDS))
     page = (
         '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<title>수록 범위</title><style>{compact_css("site.css")}</style>{coverage_style()}'
         '</head><body><nav aria-label="탐색"><a href="../" data-coverage-link>급여기준 검색</a></nav>'
         f'<main><h1>수록 범위</h1><p class="meta">게시 자료 기준일 {view["as_of"]} (한국 시간)</p>'
-        '<div class="coverage-table" tabindex="0" role="region" aria-label="자료별 수록 범위">'
-        '<table><thead><tr><th scope="col">자료</th><th scope="col">단계</th><th scope="col">게시 방식</th>'
-        '<th scope="col">이력 범위</th><th scope="col">원장·게시 수</th></tr></thead>'
-        f'<tbody>{"".join(rows)}</tbody></table></div></main>{date_script()}</body></html>\n'
+        '<div class="coverage-legend">'
+        '<p><strong>수록 계획 단계</strong> A 기본 건강보험 자료 · B 건강보험 추가 자료 · C 의료급여 자료</p>'
+        '<p><strong>출처 이력</strong> 판은 출처에서 확인한 전체 판 수, 연혁은 그중 출처가 연혁으로 분류한 판 수입니다. '
+        '연도별 건수는 해당 연도에 발행된 판 수입니다.</p></div>'
+        f'<table class="coverage-table"><thead><tr>{headings}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+        f'<ul class="coverage-list" role="list">{"".join(cards)}</ul></main>{date_script()}</body></html>\n'
     )
     (folder / "index.html").write_text(page, encoding="utf-8")

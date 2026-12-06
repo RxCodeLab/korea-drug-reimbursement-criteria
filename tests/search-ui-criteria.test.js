@@ -2,6 +2,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { page, settled, criterion } = require('./search-ui-helpers.js');
 
+test('criterion headings allow wrapping at component boundaries without changing the title', () => {
+  const { run } = page();
+  const title = 'paclitaxel+carboplatin/cisplatin,gemcitabine';
+  for (const pagePath of ['criteria/item.html', '']) {
+    const record = { ...criterion, title, page_path: pagePath };
+    const heading = run(`criterionNode([${JSON.stringify(record)}])`).firstElementChild;
+    const label = pagePath ? heading.firstElementChild : heading;
+    assert.equal(label.textContent, title);
+    assert.deepEqual(label.children.map(child => child.tagName || child),
+      ['paclitaxel+', 'WBR', 'carboplatin/', 'WBR', 'cisplatin,', 'WBR', 'gemcitabine']);
+  }
+});
+
 test('HIRA links are added only for official HTTPS hosts', () => {
   const { run } = page();
   for (const [url, allowed] of [

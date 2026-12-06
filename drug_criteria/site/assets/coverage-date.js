@@ -29,10 +29,15 @@ const CoverageDate=(()=>{
   }
   function init(){
     const input=document.getElementById('care-date'),initial=new URLSearchParams(location.search);
-    let selected=initial.get('date');
-    let implicit=today(),invalidEdit=false,midnightTimer;
+    const initialDate=initial.get('date');
+    let selected=valid(initialDate)?initialDate:null;
+    let implicit=today(),invalidEdit=initialDate!==null&&!selected,midnightTimer,previous=selected;
     const current=()=>invalidEdit?'':selected??implicit;
-    const dateLabel=document.getElementById('care-date-today');
+    const control=document.getElementById('care-date-control');
+    const toggle=document.getElementById('care-date-toggle');
+    const editor=document.getElementById('care-date-editor');
+    const done=document.getElementById('care-date-done');
+    const cancel=document.getElementById('care-date-cancel');
     const error=document.getElementById('care-date-error');
     const originalHrefs=new WeakMap();
     function carry(anchor){
@@ -58,14 +63,16 @@ const CoverageDate=(()=>{
     function refreshLinks(){
       for(const anchor of document.querySelectorAll('[data-coverage-link]'))carry(anchor);
     }
-    function paint(){
+    function paint(syncInput=true){
       const value=current(),okay=valid(value);
       if(input){
-        if(!invalidEdit)input.value=okay?iso(value):'';
+        if(okay&&syncInput)input.value=iso(value);
         if(okay)input.removeAttribute('aria-invalid');else input.setAttribute('aria-invalid','true');
-        dateLabel.textContent=okay&&value===implicit?'오늘 (한국 시간)':'';
-        error.textContent=okay?'':'진료일을 확인해 주세요. 실제 날짜를 YYYYMMDD 형식으로 입력해야 합니다.';
-        error.hidden=okay;
+        const shown=selected??implicit;
+        toggle.textContent=`진료일 ${iso(shown)}${shown===implicit?'(오늘)':''} · 바꾸기`;
+        const message=okay?'':'입력한 진료일은 실제 날짜가 아닙니다. 달력에서 날짜를 선택하거나 입력란에 표시된 순서대로 다시 입력해 주세요.';
+        if(error.textContent!==message)error.textContent=message;
+        done.disabled=!okay;
       }
       for(const element of document.querySelectorAll('[data-coverage-state]'))paintState(element);
       refreshLinks();
@@ -79,22 +86,58 @@ const CoverageDate=(()=>{
       midnightTimer=setTimeout(refreshDay,day-(now.getTime()+9*60*60*1000)%day);
     }
     if(input){
+      function writeDate(){
+        const url=new URL(location.href);
+        if(url.searchParams.get('date')===selected)return;
+        if(selected===null)url.searchParams.delete('date');else url.searchParams.set('date',selected);
+        history.replaceState(null,'',url);
+      }
+      function showEditor(open){
+        editor.hidden=!open;
+        toggle.hidden=open;
+        toggle.setAttribute('aria-expanded',String(open));
+      }
+      function finish(revert){
+        if(revert){
+          selected=previous;
+          invalidEdit=false;
+          writeDate();
+          refreshDay();
+          paint();
+        }
+        showEditor(false);
+        toggle.focus();
+      }
       const onDateEdit=()=>{
-        if(input.validity.badInput||input.value&&!valid(input.value.replaceAll('-',''))){
+        const value=input.value.replaceAll('-','');
+        if(input.validity.badInput||value&&!valid(value)){
           invalidEdit=true;
           paint();
           return;
         }
         invalidEdit=false;
-        selected=input.value?input.value.replaceAll('-',''):null;
-        const url=new URL(location.href);
-        if(selected===null)url.searchParams.delete('date');else url.searchParams.set('date',selected);
-        history.replaceState(null,'',url);
+        selected=value||null;
+        writeDate();
         refreshDay();
-        paint();
+        paint(false);
       };
       input.addEventListener('input',onDateEdit);
       input.addEventListener('change',onDateEdit);
+      toggle.addEventListener('click',()=>{
+        previous=selected;
+        input.value=iso(selected??implicit);
+        showEditor(true);
+        input.focus();
+      });
+      done.addEventListener('click',()=>finish(false));
+      cancel.addEventListener('click',()=>finish(true));
+      editor.addEventListener('keydown',event=>{
+        if(event.key!=='Escape'||event.defaultPrevented)return;
+        event.preventDefault();
+        finish(true);
+      });
+      if(invalidEdit)showEditor(true);
+      control.hidden=false;
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDay()});
       refreshDay();
     }

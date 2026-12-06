@@ -1,14 +1,34 @@
 .coverage-date{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .55rem;margin:.35rem 0;font-size:.875rem;color:var(--muted)}
 .coverage-date label{font-weight:600;color:var(--fg)}
-#care-date{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--control-line);border-radius:.3rem;padding:.2rem .35rem}
-#care-date-error{flex-basis:100%;margin:0;color:var(--fg)}
+.coverage-date button,#care-date{min-height:2rem;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--control-line);border-radius:.375rem;padding:.2rem .5rem}
+.coverage-date button{cursor:pointer}
+#care-date-toggle{border-radius:999px;background:var(--soft);padding-inline:.7rem}
+#care-date-toggle:hover{text-decoration:underline}
+#care-date-editor{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .45rem}
+#care-date[aria-invalid="true"]{border-color:var(--del)}
+#care-date-error{flex-basis:100%;margin:0;color:var(--del)}
+#care-date-error:empty{position:absolute}
 .coverage-state{display:inline-block;border:1px solid var(--line);border-radius:.3rem;padding:0 .3rem;font-size:.8rem}
 .coverage-state[hidden]{display:none}
 .coverage-state[data-active="true"]{font-weight:700}
-.coverage-table{overflow:auto}
-.coverage-table table{border-collapse:collapse;width:100%;min-width:43rem}
+.coverage-legend{margin:1rem 0;font-size:.875rem;color:var(--muted);word-break:keep-all;overflow-wrap:anywhere}
+.coverage-legend p{margin:.3rem 0}
+.coverage-table{border-collapse:collapse;width:100%}
 .coverage-table th,.coverage-table td{padding:.55rem;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
 .coverage-table th:first-child{width:30%}
 .coverage-table td:last-child{min-width:7rem}
-.coverage-links{font-size:.875rem;font-weight:400;margin-top:.2rem}
+.coverage-regime{display:block}
+.coverage-links{font-size:.875rem;font-weight:400;margin-top:.2rem;overflow-wrap:anywhere}
+.coverage-list{display:none}
+@media(max-width:46rem){
+  .coverage-table{display:none}
+  .coverage-list{display:block;list-style:none;padding:0;margin:0}
+  .coverage-list>li{padding:.8rem 0;border-top:1px solid var(--line)}
+  .coverage-list h2{font-size:1rem;margin:0}
+  .coverage-list dl{display:grid;gap:.25rem;margin:.5rem 0 0;font-size:.875rem}
+  .coverage-list dl>div{display:grid;grid-template-columns:minmax(6rem,max-content) minmax(0,1fr);gap:.4rem}
+  .coverage-list dt{font-weight:600}
+  .coverage-list dd{margin:0;word-break:keep-all;overflow-wrap:anywhere}
+  .coverage-list .coverage-regime{display:inline}
+}
 #mohw_benefit h4{margin-bottom:.25rem}

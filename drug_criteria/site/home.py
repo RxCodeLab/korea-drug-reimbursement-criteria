@@ -23,7 +23,7 @@ __BASE_CSS__
 __SEARCH_CSS__
 </style>__COVERAGE_STYLE____SEMANTIC_STYLE__</head><body>
 <h1>__MAIN_TITLE__</h1>
-<div class="bar"><div class="bar-input" role="search" aria-label="급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="__PLACEHOLDER__" aria-label="검색어" aria-describedby="search-scope query-help" enterkeyhint="search">__SCOPE__<p id="query-help">시행일 형식 <span>YYYY-MM-DD</span></p></div><nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
+<div class="bar"><div class="bar-input" role="search" aria-label="급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="__PLACEHOLDER__" aria-label="검색어" aria-describedby="search-scope query-help" enterkeyhint="search">__SCOPE__<p id="query-help">검색어의 시행일 형식 <span>YYYY-MM-DD</span></p>__DATE_CONTROL__</div><nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
 __INTRO__
 <div id="search-recovery" aria-live="polite"></div>
 <main><div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
@@ -154,10 +154,11 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
     if coverage is not None:
         digest = sha256(coverage_bytes).hexdigest()
         head += f'\n<meta name="coverage-phase1" content="coverage/phase1.json" data-sha256="{digest}">'
-        scope = scope_markup(coverage) + DATE_CONTROL
+        scope = scope_markup(coverage)
     return (
         HTML.replace("__HEAD_META__", head)
         .replace("__SCOPE__", scope)
+        .replace("__DATE_CONTROL__", DATE_CONTROL if coverage is not None else "")
         .replace("__COVERAGE_STYLE__", coverage_style() if coverage is not None else "")
         .replace("__COVERAGE_SCRIPT__", date_script() if coverage is not None else "")
         .replace("__MAIN_TITLE__", "급여기준 변경 이력 검색" if notes else SITE_NAME)

@@ -36,18 +36,26 @@ function datePage(search='', time='2026-12-05T14:59:59Z'){
   const {runInNewContext}=require('node:vm');
   const {readFileSync}=require('node:fs');
   const source=readFileSync(require.resolve('../drug_criteria/site/assets/coverage-date.js'),'utf8');
-  const change={},events={},writes=[];
+  const change={},events={},writes=[],controls={};
+  let focused;
   const input={value:'',validity:{badInput:false},attributes:{},
     addEventListener(type,callback){change[type]=callback},
+    focus(){focused=this},
     setAttribute(name,value){this.attributes[name]=value},
     removeAttribute(name){delete this.attributes[name]}};
-  const error={},label={},badges=[];
+  for(const id of ['control','toggle','editor','done','cancel','error']){
+    controls[id]={hidden:id==='control'||id==='editor',attributes:{},listeners:{},
+      addEventListener(type,callback){this.listeners[type]=callback},
+      setAttribute(name,value){this.attributes[name]=value},
+      focus(){focused=this}};
+  }
+  const {error}=controls,badges=[];
   const badge=()=>({dataset:{kind:'operative',start:'20261205',end:'20261206',checked:'20261206'}});
   badges.push(badge());
   let now=new Date(time),timer;
   const location=new URL('https://example.test/'+search);
   const document={hidden:false,addEventListener(type,callback){events[type]=callback},
-    getElementById(id){return {'care-date':input,'care-date-today':label,'care-date-error':error}[id]},
+    getElementById(id){return id==='care-date'?input:controls[id.slice('care-date-'.length)]},
     querySelectorAll(selector){return selector==='[data-coverage-state]'?badges:[]}};
   const controller=runInNewContext(source+'\ncoverageDate;',{
     document,location,URL,URLSearchParams,history:{replaceState(_,unused,url){writes.push(url.search);location.href=url}},
@@ -55,7 +63,7 @@ function datePage(search='', time='2026-12-05T14:59:59Z'){
     setTimeout(callback,delay){timer={callback,delay};return timer},
     clearTimeout(){},
   });
-  return {input,error,badges,change,writes,document,events,
+  return {input,error,badges,change,writes,document,events,controls,location,focused:()=>focused,
     newBadge(){const node=badge();controller.paintState(node);badges.push(node);return node},
     tick(time){now=new Date(time);timer.callback()},
     now(time){now=new Date(time)}, delay:()=>timer.delay};
@@ -64,10 +72,11 @@ function datePage(search='', time='2026-12-05T14:59:59Z'){
 test('invalid edits hide existing and lazy badges without overwriting the last valid URL date',()=>{
   const page=datePage('?date=20261205');
   assert.equal(page.badges[0].textContent,'시행 중');
+  page.controls.toggle.listeners.click();
   page.input.validity.badInput=true;
   page.input.value='';
   page.change.input();
-  assert.equal(page.error.hidden,false);
+  assert.match(page.error.textContent,/실제 날짜가 아닙니다.*달력에서 날짜를 선택/);
   assert.equal(page.input.attributes['aria-invalid'],'true');
   assert.equal(page.badges[0].hidden,true);
   assert.equal(page.newBadge().hidden,true);
@@ -75,11 +84,63 @@ test('invalid edits hide existing and lazy badges without overwriting the last v
   page.input.validity.badInput=false;
   page.input.value='2026-12-05';
   page.change.change();
-  assert.equal(page.error.hidden,true);
+  assert.equal(page.error.textContent,'');
   assert.ok(page.badges.every(badge=>badge.textContent==='시행 중'));
   page.input.value='';
+  page.change.input();
   page.change.change();
   assert.equal(page.writes.at(-1),'');
+});
+
+test('the date chip opens a labelled editor and Escape or cancel restores the previous date and focus',()=>{
+  const page=datePage('?q=coil&date=20261205');
+  const {control,toggle,editor,done,cancel}=page.controls;
+  assert.equal(control.hidden,false);
+  assert.equal(editor.hidden,true);
+  assert.equal(toggle.textContent,'진료일 2026-12-05(오늘) · 바꾸기');
+  toggle.listeners.click();
+  assert.equal(toggle.attributes['aria-expanded'],'true');
+  assert.equal(editor.hidden,false);
+  assert.equal(page.focused(),page.input);
+  page.input.value='2026-12-04';
+  page.change.input();
+  assert.equal(page.location.search,'?q=coil&date=20261204');
+  page.input.validity.badInput=true;
+  page.change.input();
+  assert.equal(page.location.search,'?q=coil&date=20261204');
+  assert.equal(done.disabled,true);
+  let prevented=false;
+  editor.listeners.keydown({key:'Escape',preventDefault(){prevented=true}});
+  assert.equal(prevented,true);
+  assert.equal(editor.hidden,true);
+  assert.equal(toggle.attributes['aria-expanded'],'false');
+  assert.equal(page.focused(),toggle);
+  assert.equal(page.location.search,'?q=coil&date=20261205');
+  assert.equal(page.badges[0].textContent,'시행 중');
+  page.input.validity.badInput=false;
+  toggle.listeners.click();
+  page.input.value='2026-12-04';
+  page.change.change();
+  done.listeners.click();
+  assert.equal(toggle.textContent,'진료일 2026-12-04 · 바꾸기');
+  assert.equal(page.location.search,'?q=coil&date=20261204');
+  toggle.listeners.click();
+  cancel.listeners.click();
+  assert.equal(page.focused(),toggle);
+  assert.equal(page.location.search,'?q=coil&date=20261204');
+});
+
+test('invalid shared dates reveal the correction field and preserve the query',()=>{
+  const page=datePage('?q=coil&date=20260230');
+  assert.equal(page.controls.editor.hidden,false);
+  assert.equal(page.input.attributes['aria-invalid'],'true');
+  assert.equal(page.newBadge().hidden,true);
+  assert.deepEqual(page.writes,[]);
+  page.input.value='2026-12-05';
+  page.change.input();
+  page.controls.done.listeners.click();
+  assert.equal(page.location.search,'?q=coil&date=20261205');
+  assert.equal(page.controls.editor.hidden,true);
 });
 
 test('open pages refresh all implicit badges at KST midnight and on visibility, with explicit dates fixed',()=>{
@@ -87,6 +148,7 @@ test('open pages refresh all implicit badges at KST midnight and on visibility, 
   assert.equal(implicit.delay(),1000);
   implicit.tick('2026-12-05T15:00:00Z');
   assert.equal(implicit.input.value,'2026-12-06');
+  assert.equal(implicit.controls.toggle.textContent,'진료일 2026-12-06(오늘) · 바꾸기');
   assert.equal(implicit.badges[0].textContent,'종료');
   assert.equal(implicit.newBadge().textContent,'종료');
   implicit.now('2026-12-06T15:00:00Z');
@@ -95,6 +157,7 @@ test('open pages refresh all implicit badges at KST midnight and on visibility, 
   const explicit=datePage('?date=20261205');
   explicit.tick('2026-12-05T15:00:00Z');
   assert.equal(explicit.input.value,'2026-12-05');
+  assert.equal(explicit.controls.toggle.textContent,'진료일 2026-12-05 · 바꾸기');
   assert.equal(explicit.badges[0].textContent,'시행 중');
 });
 
