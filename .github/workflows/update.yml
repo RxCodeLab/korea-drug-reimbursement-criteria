@@ -285,7 +285,7 @@ jobs:
           import sys
           import urllib.parse
           from pathlib import Path
-          from drug_criteria.sources.law.benefit import benefit_publication_paths
+          from drug_criteria.sources.law.benefit import benefit_publication_paths, benefit_withdrawal_paths
           secrets = [value for value in (os.environ.get("LAW_OC"), os.environ.get("DATA_GO_KEY")) if value]
           key = os.environ.get("DATA_GO_KEY")
           if key:
@@ -319,7 +319,15 @@ jobs:
           ))
           benefit_raw = Path("data/raw_benefit")
           versions_benefit = json.loads(Path("data/versions_benefit.json").read_text(encoding="utf-8"))
-          tracked.update(benefit_publication_paths(versions_benefit, benefit_raw))
+          benefit_paths = set(benefit_publication_paths(versions_benefit, benefit_raw))
+          old_benefit_paths = subprocess.check_output(
+              ["git", "ls-files", "-z", "--cached", "--", str(benefit_raw)]
+          )
+          withdrawals = benefit_withdrawal_paths(
+              versions_benefit, json.loads(Path("data/lineage_benefit.json").read_text(encoding="utf-8")),
+              benefit_raw, benefit_paths, {Path(os.fsdecode(name)) for name in old_benefit_paths.split(b"\0") if name},
+          )
+          tracked.update(benefit_paths)
           for path in raw_paths:
               if path.is_dir() and not path.is_symlink():
                   tracked.update(path.rglob("*"))
@@ -336,9 +344,9 @@ jobs:
           pages_paths = {
               path for path in pages_root.rglob("*") if not any(part.startswith(".") for part in path.parts)
           }
-          if any(path.is_symlink() for path in (*canonical, *pages_paths)):
+          if any(path.is_symlink() for path in (*canonical, *withdrawals, *pages_paths)):
               sys.exit(link_error)
-          paths = sorted(set(canonical) | {path for path in audit_roots if path.is_file()}
+          paths = sorted(set(canonical) | set(withdrawals) | {path for path in audit_roots if path.is_file()}
                          | pages_paths)
           overlap = max(map(len, encoded), default=0)
 
@@ -372,6 +380,7 @@ jobs:
               target.parent.mkdir(parents=True, exist_ok=True)
               shutil.copyfile(path, target)
           (candidate / "canonical-paths").write_bytes(b"".join(os.fsencode(path) + b"\0" for path in canonical))
+          (candidate / "canonical-withdrawals").write_bytes(b"".join(os.fsencode(path) + b"\0" for path in withdrawals))
           shutil.copyfile("data/criteria.db", candidate / "criteria.db")
           print(f"비밀값 누출 없음 ({len(paths)}개 경로 검사)")
           PY
@@ -456,6 +465,9 @@ jobs:
         run: |
           cp -a candidate/canonical/. .
           git --literal-pathspecs add -f --pathspec-from-file=candidate/canonical-paths --pathspec-file-nul
+          if [ -s candidate/canonical-withdrawals ]; then
+            git --literal-pathspecs rm --pathspec-from-file=candidate/canonical-withdrawals --pathspec-file-nul
+          fi
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0

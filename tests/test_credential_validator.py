@@ -250,14 +250,17 @@ def test_benefit_rejects_embedded_credential_before_promotion(tmp_path, monkeypa
     fmt, payload = credential_attachment
     version = {"행정규칙일련번호": "1234", "발령번호": "2024-1", "발령일자": "20240101",
                "시행일자": "20240101", "행정규칙명": benefit.RULE_NAME}
-    detail = {"AdmRulService": {"첨부파일": {
-        "첨부파일링크": "https://www.law.go.kr/flDownload.do?flSeq=1",
-        "첨부파일명": f"별지.{fmt}",
-    }}}
+    detail = {"AdmRulService": {
+        "행정규칙기본정보": {**version, "행정규칙ID": benefit.RULE_ID},
+        "첨부파일": {
+            "첨부파일링크": "https://www.law.go.kr/flDownload.do?flSeq=1",
+            "첨부파일명": f"별지.{fmt}",
+        },
+    }}
     monkeypatch.setattr(benefit, "BENEFIT_RAW", tmp_path)
     monkeypatch.setattr(benefit, "api_json", lambda *args: detail)
     monkeypatch.setattr(benefit, "require_oc", lambda: "fixture")
-    monkeypatch.setattr(drug, "http_get", lambda url: payload)
+    monkeypatch.setattr(drug, "http_get", lambda url, **options: (payload, {}))
     monkeypatch.setattr(benefit.time, "sleep", lambda seconds: None)
     with pytest.raises(ValueError, match="인증정보"):
         benefit.fetch_version(version)

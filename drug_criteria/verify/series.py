@@ -132,7 +132,8 @@ def hira_origins(data, series):
                     raise ValueError(f"심평원 상세 첨부 목록이 수집 자료와 일치하지 않습니다 ({folder}/{row['id']})")
             for attachment in row.get("attachments", []):
                 if "file" not in attachment:
-                    if folder == "onc" and attachment["role"] == "full" and not attachment.get("error"):
+                    if (folder == "onc" and attachment["role"] == "full"
+                            and not (attachment.get("error") or row.get("full_attachments_required"))):
                         continue
                     raise ValueError(f"심평원 첨부 수집 실패 ({folder}/{row['id']})")
                 path = raw_hira_file(root, attachment["file"])

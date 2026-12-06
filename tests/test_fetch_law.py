@@ -309,7 +309,7 @@ def test_list_versions_rejects_repeated_serial_across_pages(monkeypatch):
         return {"AdmRulSearch": {"totalCnt": 101, "admrul": rows if params["page"] == 1 else rows[:1]}}
 
     monkeypatch.setattr(fetch_law, "api_json", response)
-    with pytest.raises(ValueError, match="일련번호가 중복"):
+    with pytest.raises(ValueError, match="중복 ID"):
         fetch_law.list_versions()
 
 
@@ -440,3 +440,23 @@ def test_fetch_waits_for_requests_and_failures_but_not_cache_hits(law_fetch, mon
     with pytest.raises(SystemExit):
         fetch_law.main()
     assert pauses == [0.2]
+
+
+def test_law_list_refetches_first_page_before_returning_repaired_rows(monkeypatch):
+    rows = [{"행정규칙일련번호": str(identity)} for identity in range(101)]
+    calls = []
+
+    def response(_url, params):
+        page = params["page"]
+        calls.append((params["nw"], page))
+        if params["nw"] == 2:
+            return {"AdmRulSearch": {"totalCnt": 0}}
+        if page == 1:
+            return {"AdmRulSearch": {"totalCnt": 101, "admrul": rows[:100]}}
+        if len(calls) == 2:
+            return {"AdmRulSearch": {"totalCnt": 100}}
+        return {"AdmRulSearch": {"totalCnt": 101, "admrul": rows[100:]}}
+
+    monkeypatch.setattr(fetch_law, "require_oc", lambda: "fixture")
+    assert list(fetch_law.list_search_items("고시", response)) == rows
+    assert calls == [(1, 1), (1, 2), (1, 1), (1, 2), (2, 1)]

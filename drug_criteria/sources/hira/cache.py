@@ -15,9 +15,12 @@ from urllib.request import Request, urlopen
 from drug_criteria.contracts.criteria_constants import norm_title
 from drug_criteria.contracts.research_paths import HIRA_RAW
 from drug_criteria.contracts.text_normalization import normalize_punctuation
+from drug_criteria.infra.attachment_refresh import AttachmentRefresh
 from drug_criteria.infra.attachment_urls import OLE_SIGNATURE, validate_attachment_urls
 from drug_criteria.infra.checked_files import safe_url, write_bytes, write_checked_json
-from drug_criteria.infra.common import HTTP_TIMEOUT_SECONDS, UA, today_kst, validate_credential_urls
+from drug_criteria.infra.common import (
+    HTTP_TIMEOUT_SECONDS, UA, checked_validators, response_validators, today_kst, validate_credential_urls,
+)
 from drug_criteria.parsing.hira_drug import (
     HANDBOOK_CITATION,
     LIST_NOTICE,
@@ -136,10 +139,7 @@ def http_get(address, retries=3, *, conditional=None, include_validators=False):
             with urlopen(Request(address, headers=headers), timeout=HTTP_TIMEOUT_SECONDS) as response:
                 result = response.read(), response.headers.get_content_charset()
                 if include_validators:
-                    validators = {request: value for header, request in (
-                        ("ETag", "If-None-Match"), ("Last-Modified", "If-Modified-Since"),
-                    ) if (value := response.headers.get(header))}
-                    return (*result, validators)
+                    return (*result, response_validators(response.headers))
                 return result
         except HTTPError as exc:
             if exc.code == 304 and conditional:
@@ -186,6 +186,7 @@ class Cache:
         self.publication = publication
         self.next_request = 0
         today = date.fromisoformat(today_kst())
+        self.attachments = AttachmentRefresh(today)
         self.cutoff = today.replace(year=today.year - 2,
                                     day=min(today.day, monthrange(today.year - 2, today.month)[1]))
         self.rotation = int(os.environ.get("GITHUB_RUN_NUMBER") or today.toordinal()) % 7
@@ -196,7 +197,8 @@ class Cache:
         return (not posted or posted >= self.cutoff.strftime("%Y%m%d")
                 or int(hashlib.sha256(identity.encode()).hexdigest(), 16) % 7 == self.rotation)
 
-    def get(self, address, name, *, revision=None, refresh=False, validate=None, missing_ok=False):
+    def get(self, address, name, *, revision=None, refresh=False, validate=None, missing_ok=False,
+            attachment_date=None, pinned_sha256=None, force=False):
         if not safe_url(address) or urlsplit(address).netloc != "www.hira.or.kr":
             raise ValueError("허용되지 않는 HIRA 주소")
         path = self.root / name
@@ -204,6 +206,8 @@ class Cache:
         receipt_path = path.with_suffix(path.suffix + ".cache.json")
         if not self.publication and path.exists():
             return path.read_bytes()
+
+        attachment = attachment_date is not None or pinned_sha256 is not None
 
         def checked(body, charset):
             text = validate_cache_payload(body, charset)
@@ -215,22 +219,27 @@ class Cache:
             return codecs.lookup(charset).name if text is not None and charset else None
 
         conditional = {}
+        reason = None
+        cached = None
         if self.publication:
             try:
                 receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
                 charset = json.loads(charset_path.read_text(encoding="utf-8")) if charset_path.exists() else None
                 body = path.read_bytes()
-                conditional = receipt.pop("validators", {})
-                if (not isinstance(conditional, dict)
-                        or any(key not in {"If-None-Match", "If-Modified-Since"}
-                               or not isinstance(value, str) or "\r" in value or "\n" in value
-                               for key, value in conditional.items())
-                        or not body or receipt != self.receipt(address, revision, body, charset)):
+                validators = checked_validators(receipt.pop("validators", {}))
+                saved_revision = receipt.get("revision")
+                if (receipt != self.receipt(address, saved_revision, body, charset)
+                        or (pinned_sha256 and receipt["sha256"] != pinned_sha256)):
                     raise ValueError("HIRA 캐시 검증 정보가 일치하지 않습니다")
-                validate_credential_urls(str(conditional))
                 checked(body, charset)
-                if self.offline or not (refresh or conditional):
-                    return body
+                revision_changed = saved_revision != revision
+                if not revision_changed or attachment:
+                    cached = receipt
+                    conditional = {} if force else validators
+                    if attachment and not self.offline and not revision_changed:
+                        reason = self.attachments.reason(f"hira/{name}/{address}", attachment_date, validators)
+                    if not revision_changed and (self.offline or not (refresh or force or conditional or reason)):
+                        return body
             except (OSError, AttributeError, TypeError, ValueError):
                 conditional = {}
 
@@ -239,26 +248,34 @@ class Cache:
         for attempt in range(3 if self.publication else 1):
             time.sleep(max(0, self.next_request - time.monotonic()))
             self.next_request = time.monotonic() + 1
+            self.attachments.requested(reason)
             response = (http_get(address, conditional=conditional, include_validators=True)
                         if self.publication else http_get(address))
             if response is None and conditional:
+                if revision_changed:
+                    write_checked_json(receipt_path, {**cached, "revision": revision, "validators": conditional})
                 return body
             if isinstance(response, tuple):
                 incoming, encoding, *validators = response
             else:
                 incoming, encoding, validators = response, None, []
+            self.attachments.received(reason, len(incoming))
             try:
                 encoding = checked(incoming, encoding)
                 metadata = self.receipt(address, revision, incoming, encoding)
                 if validators and validators[0]:
-                    metadata["validators"] = validators[0]
-                    validate_credential_urls(str(validators[0]))
+                    metadata["validators"] = checked_validators(validators[0])
                 break
             except ValueError:
                 if attempt == 2 or not self.publication:
                     raise
                 conditional = {}
-        write_bytes(path, incoming)
+        if pinned_sha256 and metadata["sha256"] != pinned_sha256:
+            raise ValueError(f"심평원 책자 원본이 검토된 해시와 달라 재검토가 필요합니다 ({name})")
+        if cached is not None and attachment and cached["sha256"] != metadata["sha256"]:
+            print(f"심평원 첨부 원본 변경 ({name})", flush=True)
+        if cached is None or cached["sha256"] != metadata["sha256"]:
+            write_bytes(path, incoming)
         if encoding:
             write_checked_json(charset_path, encoding)
         else:

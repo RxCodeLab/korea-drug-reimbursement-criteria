@@ -2,15 +2,17 @@ import json
 import os
 import re
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from drug_criteria.contracts.research_paths import BENEFIT_RAW
-from drug_criteria.infra.common import DATA, api_json, credential_free_url, http_get, require_oc
-from drug_criteria.infra.common import has_credential_query, validate_credential_fields
+from drug_criteria.infra.attachment_refresh import AttachmentRefresh
 from drug_criteria.infra.attachment_urls import validate_attachment_file
 from drug_criteria.infra.checked_files import write_bytes, write_checked_json
+from drug_criteria.infra.common import (
+    DATA, api_json, credential_free_url, has_credential_query, http_get, require_oc, validate_credential_fields,
+)
 from drug_criteria.sources.law.drug import (
     LIST_URL,
     SVC_URL,
@@ -19,6 +21,7 @@ from drug_criteria.sources.law.drug import (
     completed_attachment_valid,
     download_attachment,
     list_search_items,
+    validate_detail_version,
     version_metadata,
 )
 
@@ -35,6 +38,7 @@ RULE_ID = "2105208"
 PAUSE = 0.35
 EXTRA_FORMATS = frozenset({"xlsx"})
 REVIEWED_LINEAGE_REMOVALS = {}
+REVIEWED_ATTACHMENT_WITHDRAWALS = frozenset()
 
 
 PORTAL_CACHE = DATA / "hira_portal" / "raw_benefit"
@@ -194,7 +198,58 @@ def benefit_publication_paths(versions, raw_dir):
             yield directory / attachment["stored_name"]
 
 
-def fetch_version(item, *, offline=False):
+def benefit_withdrawal_paths(versions, related, raw_dir, published, tracked):
+    removed = set()
+    current_ids = {item["행정규칙일련번호"] for item in versions}
+    names_by_seq = {}
+    for seq, name in REVIEWED_ATTACHMENT_WITHDRAWALS:
+        names_by_seq.setdefault(seq, set()).add(name)
+    for item in versions:
+        directory = version_dir(item, raw_dir)
+        removed.update(directory / name for name in names_by_seq.get(item["행정규칙일련번호"], ())
+                       if re.fullmatch(r"[0-9]{3,}_[^/]+", name) and (directory / name).name == name)
+    if REVIEWED_LINEAGE_REMOVALS.keys() - current_ids:
+        for meta_path in sorted(path for path in tracked if path.name == "meta.json"):
+            item = json.loads(meta_path.read_text(encoding="utf-8"))["version"]
+            seq = item["행정규칙일련번호"]
+            if seq in REVIEWED_LINEAGE_REMOVALS and seq not in current_ids:
+                if version_dir(item, raw_dir) != meta_path.parent:
+                    raise ValueError("철회 검토 고시의 원본 경로가 일치하지 않습니다")
+                verify_lineage([item], versions, related)
+                removed.update(path for path in tracked if path.parent == meta_path.parent)
+    return sorted((removed & tracked) - published)
+
+
+def checked_detail_attachments(item, previous):
+    seq = item["행정규칙일련번호"]
+    for attempt in range(2):
+        try:
+            pairs = detail_attachments(item)
+            by_url = defaultdict(list)
+            names = Counter()
+            for _, url, name in pairs:
+                by_url[clean_attachment_url(url)].append(name)
+                names[name] += 1
+            remaining = []
+            for entry in previous:
+                matching = by_url[entry["source_url"]]
+                if matching:
+                    names[matching.pop()] -= 1
+                else:
+                    remaining.append(entry)
+            for entry in remaining:
+                name = entry["original_name"]
+                if names[name] > 0:
+                    names[name] -= 1
+                elif (seq, entry["stored_name"]) not in REVIEWED_ATTACHMENT_WITHDRAWALS:
+                    raise ValueError(f"검토된 철회 근거 없이 보험급여 첨부가 누락되었습니다 ({seq})")
+            return pairs
+        except (ValueError, RuntimeError):
+            if attempt:
+                raise
+
+
+def fetch_version(item, *, offline=False, refresh=None):
     directory = version_dir(item)
     meta_path = directory / "meta.json"
     if directory.is_symlink() or directory.parent.is_symlink():
@@ -204,30 +259,49 @@ def fetch_version(item, *, offline=False):
         if cached is None:
             raise ValueError("보험급여 고시 첨부 캐시가 없거나 검증에 실패했습니다")
         return cached
-    pairs = detail_attachments(item)
-    cached, manifest_current = reusable_attachments(meta_path, item)
-    if manifest_current and [attachment_identity(a) for a in cached.values()] == [
-        (ordinal, name, clean_attachment_url(url)) for ordinal, url, name in pairs
-    ]:
-        return list(cached.values())
+    refresh = AttachmentRefresh() if refresh is None else refresh
+    cached, previous, manifest_current = reusable_attachments(meta_path, item)
+    pairs = checked_detail_attachments(item, previous)
+    seq = item["행정규칙일련번호"]
     directory.mkdir(parents=True, exist_ok=True)
     staged = []
     metadata = []
     try:
         for ordinal, url, name in pairs:
             existing = cached.get(ordinal)
-            if existing and attachment_identity(existing) == (ordinal, name, clean_attachment_url(url)):
+            source_url = clean_attachment_url(url)
+            if existing and attachment_identity(existing) != (ordinal, name, source_url):
+                existing = None
+            validators = existing.get("validators", {}) if existing else {}
+            reason = None
+            if existing:
+                reason = refresh.reason(f"benefit/{seq}/{ordinal}/{source_url}", item["발령일자"], validators)
+            if existing and not reason:
                 metadata.append(existing)
                 continue
-            attachment, temporary = download_attachment(directory, ordinal, url, name, extra_formats=EXTRA_FORMATS)
+            try:
+                result = download_attachment(directory, ordinal, url, name, extra_formats=EXTRA_FORMATS,
+                                             refresh=refresh, reason=reason, conditional=validators)
+            finally:
+                time.sleep(PAUSE)
+            if result is None:
+                metadata.append(existing)
+                continue
+            attachment, temporary = result
             staged.append((attachment, temporary))
             validate_attachment_file(temporary)
-            attachment["source_url"] = clean_attachment_url(attachment["source_url"])
-            time.sleep(PAUSE)
+            attachment["source_url"] = source_url
             metadata.append(attachment)
+        if manifest_current and metadata == list(cached.values()):
+            return metadata
         manifest = {"schema_version": 1, "complete": True, "version": version_metadata(item), "attachments": metadata}
         validate_credential_fields(manifest)
         for attachment, temporary in staged:
+            existing = cached.get(attachment["ordinal"])
+            if existing and existing["stored_name"] == attachment["stored_name"]:
+                if existing["sha256"] == attachment["sha256"]:
+                    continue
+                print(f"보험급여 첨부 원본 변경 ({seq}/{attachment['ordinal']})", flush=True)
             os.replace(temporary, directory / attachment["stored_name"])
         write_checked_json(meta_path, manifest)
         return metadata
@@ -265,6 +339,7 @@ def detail_attachments(item):
     service = payload.get("AdmRulService")
     if not isinstance(service, dict):
         raise ValueError("법제처 상세 응답에 AdmRulService가 없습니다")
+    validate_detail_version(service, RULE_ID, item)
     attachments = service.get("첨부파일") or {}
     if not isinstance(attachments, dict):
         raise ValueError("법제처 상세 응답의 첨부파일 목록 형식이 올바르지 않습니다")
@@ -280,16 +355,16 @@ def attachment_identity(attachment):
 
 def reusable_attachments(meta_path, item):
     if meta_path.is_symlink():
-        return {}, False
+        return {}, (), False
     try:
         manifest = json.loads(meta_path.read_text(encoding="utf-8"))
         if (manifest["schema_version"] != 1 or manifest["complete"] is not True
                 or manifest["version"]["행정규칙일련번호"] != item["행정규칙일련번호"]
                 or not isinstance(manifest["attachments"], list)):
-            return {}, False
+            return {}, (), False
         validate_credential_fields(manifest)
     except (OSError, KeyError, ValueError, TypeError):
-        return {}, False
+        return {}, (), False
     usable, seen, duplicates = {}, set(), set()
     for entry in manifest["attachments"]:
         if not completed_attachment_valid(meta_path, entry, extra_formats=EXTRA_FORMATS):
@@ -302,8 +377,12 @@ def reusable_attachments(meta_path, item):
                 and clean_attachment_url(entry["source_url"]) == entry["source_url"]):
             usable[ordinal] = entry
     usable = {ordinal: entry for ordinal, entry in usable.items() if ordinal not in duplicates}
+    previous = tuple(entry for entry in manifest["attachments"]
+                     if isinstance(entry, dict) and entry.get("status") == "complete"
+                     and all(isinstance(entry.get(key), str) for key in
+                             ("source_url", "original_name", "stored_name")))
     current = manifest["version"] == version_metadata(item) and len(usable) == len(manifest["attachments"])
-    return usable, current
+    return usable, previous, current
 
 
 def clean_attachment_url(url):

@@ -66,7 +66,8 @@ def benefit_candidate(tmp_path, monkeypatch):
     }))
     versions = data / "versions_benefit.json"
     versions.write_text(json.dumps([item]))
-    return {str(path.relative_to(tmp_path)): path.read_bytes() for path in (attachment, manifest, versions)}
+    (data / "lineage_benefit.json").write_text("[]")
+    return {str(path.relative_to(tmp_path)): path.read_bytes() for path in (attachment, manifest, versions, data / "lineage_benefit.json")}
 
 
 def test_workflow_parses_as_yaml():
@@ -830,3 +831,43 @@ def test_mfds_checkpoint_carries_validated_progress_to_a_clean_runner(tmp_path, 
     assert result.returncode != 0
     assert "synthetic-private-key-value" not in result.stdout + result.stderr
     assert not checkpoint.exists()
+
+
+def test_promotion_removes_only_reviewed_benefit_withdrawals(tmp_path, benefit_candidate, monkeypatch):
+    from drug_criteria.sources.law import benefit
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LAW_OC", "")
+    monkeypatch.setenv("DATA_GO_KEY", "")
+    (tmp_path / "data/criteria.db").touch()
+    raw = Path("data/raw_benefit")
+    current = next(raw.glob("*/meta.json")).parent
+    reviewed = current / "002_[철회] 별지.pdf"
+    unreviewed = current / "003_보존.pdf"
+    previous = {"행정규칙일련번호": "41", "행정규칙명": RULE_NAME, "발령번호": "2026-41",
+                "발령일자": "20261201", "시행일자": "20261202"}
+    withdrawn = version_dir(previous, raw)
+    withdrawn.mkdir()
+    (withdrawn / "meta.json").write_text(json.dumps({"version": previous}))
+    (withdrawn / "001_철회.pdf").touch()
+    reviewed.touch()
+    unreviewed.touch()
+
+    def git(*args):
+        return subprocess.check_output(["git", *args])
+
+    git("init", "-q")
+    git("add", "-f", str(raw))
+    git("-c", "user.email=fixture@example.com", "-c", "user.name=Fixture", "commit", "-qm", "fixture")
+    monkeypatch.setattr(benefit, "REVIEWED_ATTACHMENT_WITHDRAWALS", {("42", reviewed.name)})
+    monkeypatch.setattr(benefit, "REVIEWED_LINEAGE_REMOVALS", {"41": None})
+    audit = _step("build", AUDIT)["run"].splitlines()[1:-1]
+    exec(compile("\n".join(audit), "workflow_audit", "exec"), {})
+    paths = Path("candidate/canonical-withdrawals").read_bytes().decode().strip("\0").split("\0")
+    assert set(paths) == {str(reviewed), str(withdrawn / "meta.json"), str(withdrawn / "001_철회.pdf")}
+    script = _step("publish-data", "Promote canonical data and commit")["run"]
+    subprocess.run(["bash", "-e", "-c", script.split("if git diff --cached --quiet", 1)[0]], check=True)
+    assert not reviewed.exists()
+    assert not withdrawn.exists()
+    assert unreviewed.exists()
+    assert (current / "001_별지.pdf").is_file()

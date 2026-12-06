@@ -31,14 +31,14 @@ def test_benefit_cli_collects_lineage_and_saves_one_version(tmp_path, monkeypatc
     first = {"AdmRulSearch": {"totalCnt": 1, "admrul": item}}
     second = {"AdmRulSearch": {"totalCnt": 2, "admrul": [item, related]}}
     address = "https://www.law.go.kr/flDownload.do?flSeq=1"
-    detail = {"AdmRulService": {"첨부파일": {"첨부파일링크": address, "첨부파일명": "별지.pdf"}}}
+    detail = {"AdmRulService": {"행정규칙기본정보": item, "첨부파일": {"첨부파일링크": address, "첨부파일명": "별지.pdf"}}}
     api = Mock(side_effect=[first, second, detail])
     output = BytesIO()
     pdf = PdfWriter()
     pdf.add_blank_page(width=100, height=100)
     pdf.write(output)
     payload = output.getvalue()
-    download = Mock(return_value=payload)
+    download = Mock(return_value=(payload, {}))
     versions_path = tmp_path / "versions_benefit.json"
     lineage_path = tmp_path / "lineage_benefit.json"
 
@@ -47,6 +47,8 @@ def test_benefit_cli_collects_lineage_and_saves_one_version(tmp_path, monkeypatc
     monkeypatch.setattr(fetch, "BENEFIT_RAW", tmp_path / "raw_benefit")
     monkeypatch.setattr(fetch, "api_json", api)
     monkeypatch.setattr(fetch, "require_oc", lambda: "fixture")
+    monkeypatch.setattr(drug, "require_oc", lambda: "fixture")
+    monkeypatch.setattr(fetch.AttachmentRefresh, "reason", lambda *_: None)
     monkeypatch.setattr(fetch.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(drug, "http_get", download)
     monkeypatch.setattr(sys, "argv", ["fetch_law_benefit", "--seq", "1234"])
@@ -55,7 +57,7 @@ def test_benefit_cli_collects_lineage_and_saves_one_version(tmp_path, monkeypatc
 
     assert [call.args[0] for call in api.call_args_list] == [fetch.LIST_URL, fetch.LIST_URL, fetch.SVC_URL]
     assert [call.args[1].get("nw", call.args[1].get("ID")) for call in api.call_args_list] == [1, 2, "1234"]
-    download.assert_called_once_with(address)
+    download.assert_called_once_with(address, conditional={}, include_validators=True)
     version, = json.loads(versions_path.read_text())
     assert version == drug.version_metadata(item)
     assert json.loads(lineage_path.read_text()) == [{**drug.version_metadata(related), "행정규칙ID": fetch.RULE_ID}]
@@ -89,15 +91,16 @@ def test_benefit_cli_collects_lineage_and_saves_one_version(tmp_path, monkeypatc
             fetch.fetch_version(version)
         api.side_effect = [detail]
         assert fetch.fetch_version(version) == [attachment]
-        assert api.call_count == 5
+        assert api.call_count == 6
         assert download.call_count == (1 if damage == "metadata" else 2)
     else:
-        api.side_effect = [first, second, detail, RuntimeError("fixture upstream timeout")]
+        api.side_effect = [first, second, detail, RuntimeError("fixture upstream timeout"),
+                           RuntimeError("fixture upstream timeout")]
         fetch_law_benefit.main()
         assert api.call_count == 6
         with pytest.raises(RuntimeError, match="fixture upstream timeout"):
             fetch.fetch_version({**version, "발령번호": "2024-2", "행정규칙일련번호": "1235"})
-        download.assert_called_once_with(address)
+        download.assert_called_once_with(address, conditional={}, include_validators=True)
     assert path.read_bytes() == payload
     assert list(fetch.benefit_publication_paths([version], raw)) == [manifest_path, path]
 
@@ -702,12 +705,13 @@ def test_benefit_only_downloads_changed_or_missing_attachments(tmp_path, monkeyp
     writer = PdfWriter()
     writer.add_blank_page(width=100, height=100)
     writer.write(output)
-    download = Mock(return_value=output.getvalue())
+    download = Mock(return_value=(output.getvalue(), {}))
     monkeypatch.setattr(fetch, "BENEFIT_RAW", tmp_path)
     monkeypatch.setattr(fetch, "detail_attachments", details)
     monkeypatch.setattr(drug, "http_get", download)
     monkeypatch.setattr(fetch.time, "sleep", lambda seconds: None)
 
+    monkeypatch.setattr(fetch.AttachmentRefresh, "reason", lambda *_: None)
     before = fetch.fetch_version(version)
     download.reset_mock()
     assert fetch.fetch_version(version) == before
@@ -720,11 +724,11 @@ def test_benefit_only_downloads_changed_or_missing_attachments(tmp_path, monkeyp
     manifest = json.loads(meta_path.read_text())
     manifest["attachments"].pop(3)
     meta_path.write_text(json.dumps(manifest))
-    details.return_value = [first[0], attachment(2, 22, "새 별지.pdf"), first[2], first[3], attachment(6, 6)]
+    details.return_value = [first[0], attachment(2, 22), *first[2:], attachment(6, 6)]
     updated = fetch.fetch_version(version)
-    assert [call.args[0] for call in download.call_args_list] == [pair[1] for pair in details.return_value[1:]]
+    assert [call.args[0] for call in download.call_args_list] == [details.return_value[index][1] for index in (1, 2, 3, 5)]
     assert updated[0] == before[0]
-    assert [item["ordinal"] for item in updated] == [1, 2, 3, 4, 6]
+    assert [item["ordinal"] for item in updated] == [1, 2, 3, 4, 5, 6]
     assert list(fetch.benefit_publication_paths([version], tmp_path)) == [
         meta_path, *(directory / item["stored_name"] for item in updated)
     ]

@@ -74,6 +74,7 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
                 f'{box}<div class="content"><div class="view">{body}</div></div></body></html>')
 
     attachment = (FIXTURES / "guideline.pdf").read_bytes()
+    book = (FIXTURES / "onc.pdf").read_bytes()
     requests = []
 
     def response(address, **_options):
@@ -81,7 +82,7 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
         parts = urlsplit(address)
         query = parse_qs(parts.query)
         if address == COMPILATION_URL:
-            return (FIXTURES / "onc.pdf").read_bytes(), None
+            return book, None
         if parts.path.endswith("/bbsCDownLoad.do"):
             ordinal = int(query["apndNo"][0])
             return (attachment if good_attachment and ordinal == 1 else missing_reply), None
@@ -99,6 +100,10 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
             html = onc
         return html.encode(), "utf-8"
 
+    from drug_criteria.cli import fetch_hira
+
+    monkeypatch.setattr(fetch_hira, "ONC_DIGEST", hashlib.sha256(book).hexdigest())
+    monkeypatch.setattr(cache.AttachmentRefresh, "reason", lambda *args: None)
     monkeypatch.setattr(cache, "today_kst", lambda: "20261206")
     monkeypatch.setattr(cache, "http_get", response)
     monkeypatch.setattr(cache.time, "sleep", lambda seconds: None)
@@ -133,7 +138,8 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
     popup_file.write_bytes(popup_file.read_bytes()[:-1])
     amendment = amendment.replace("2025-10-24", "2025-10-25")
     amendment_body += " 본문 개정"
-    monkeypatch.setattr("drug_criteria.cli.fetch_hira.ONC_DIGEST", "new-reviewed-checksum")
+    book += b"\n"
+    monkeypatch.setattr(fetch_hira, "ONC_DIGEST", hashlib.sha256(book).hexdigest())
     requests.clear()
     collect(cache.Cache(raw, publication=True))
     assert requests == [COMPILATION_URL, *lists, onc_address, popup["url"], entry["url"],

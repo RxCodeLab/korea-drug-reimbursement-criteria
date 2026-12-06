@@ -2,6 +2,7 @@ import argparse
 import sys
 
 from drug_criteria.contracts.research_paths import BENEFIT_LINEAGE, BENEFIT_VERSIONS
+from drug_criteria.infra.attachment_refresh import AttachmentRefresh
 from drug_criteria.infra.checked_files import write_checked_json
 from drug_criteria.sources.law.benefit import (
     fetch_portal, fetch_version, list_versions, previous_benefit_versions, verify_lineage,
@@ -29,17 +30,20 @@ def main():
     except (OSError, ValueError, RuntimeError, KeyError, TypeError):
         raise SystemExit("보험급여 연혁을 수집하거나 검증할 수 없습니다") from None
     print(f"보험급여 연혁 {len(versions)}건, 과거 명칭·동명 연혁 후보 {len(related)}건", flush=True)
+    refresh = AttachmentRefresh()
     failed = 0
     for item in versions:
         seq = item["행정규칙일련번호"]
         if selected and seq not in selected:
             continue
         try:
-            attachments = fetch_version(item, offline=args.offline)
+            attachments = fetch_version(item, offline=args.offline, refresh=refresh)
             print(f"[완료] {seq} {item['발령번호']} 첨부 {len(attachments)}건", flush=True)
         except (OSError, ValueError, RuntimeError, TypeError):
             failed += 1
             print(f"[실패] {seq} 첨부 수집 또는 검증 실패", file=sys.stderr, flush=True)
+    if not args.offline:
+        refresh.report("보험급여")
     if failed:
         raise SystemExit(f"수집 실패 {failed}건")
     if not args.offline:

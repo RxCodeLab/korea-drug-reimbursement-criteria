@@ -8,7 +8,7 @@ from drug_criteria.infra.common import api_json, attachment_role, require_oc, va
 from drug_criteria.sources.law.benefit import clean_attachment_url, notice_order
 from drug_criteria.sources.law.drug import (
     SVC_URL, attachment_pairs, download_attachment, format_for_name, list_versions,
-    validate_payload, version_metadata,
+    validate_detail_version, validate_payload, version_metadata,
 )
 
 
@@ -89,11 +89,7 @@ def collect_version(folder, rule, version, formats):
             return
     service = api_json(SVC_URL, {"OC": require_oc(), "target": "admrul", "type": "JSON", "ID": seq})
     detail = service["AdmRulService"]
-    info = detail["행정규칙기본정보"]
-    detail_version = version_metadata(info)
-    comparable = {key: str(value).strip() for key, value in version.items()}
-    if info["행정규칙ID"] != rule or {key: str(value).strip() for key, value in detail_version.items()} != comparable:
-        raise ValueError(f"목록과 상세의 판 정보가 일치하지 않습니다 ({seq})")
+    validate_detail_version(detail, rule, version)
     folder.mkdir(exist_ok=True)
     attachments = detail.get("첨부파일") or {}
     pairs = attachment_pairs(attachments.get("첨부파일링크"), attachments.get("첨부파일명"))

@@ -4,6 +4,7 @@ import re
 from html import unescape
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+from drug_criteria.infra.pagination import checked_pages
 from drug_criteria.parsing.hira_dates import DATE, first_date, notice_no
 from drug_criteria.parsing.hira_drug import Popup
 from drug_criteria.sources.hira.cache import decode_cache_text, format_of, missing_attachment
@@ -175,7 +176,7 @@ def save_attachment(cache, folder, row, attachment, detail_hash=None):
     path = f"{folder}/attachments/{row['id']}-{attachment['ordinal']}.bin"
     try:
         body = cache.get(attachment["url"], path, missing_ok=folder == "guideline_amendment",
-                         revision={"row": row, "attachment": attachment, "detail_sha256": detail_hash})
+                         attachment_date=row.get("posted") or "", revision={"row": row, "attachment": attachment, "detail_sha256": detail_hash})
     except RuntimeError as exc:
         if blocked(exc):
             raise
@@ -190,16 +191,13 @@ def save_attachment(cache, folder, row, attachment, detail_hash=None):
     return {**file, "error": "첨부 응답의 파일 형식 확인 실패"}
 
 
-def checked_board(cache, folder, address, *, guideline=False):
-    rows = {}
-    page = 1
-    while True:
-        html = cache.html(address(page), f"{folder}/list-{page:02}.html", refresh=True)
+def checked_board(cache, folder, address, *, guideline=False, required_ids=()):
+    def fetch(page, retry):
+        html = cache.html(address(page), f"{folder}/list-{page:02}.html", refresh=True, force=retry)
         total, returned, last = pagination(html)
-        if page != returned:
-            raise ValueError(f"게시판 페이지 불일치 ({page}, {returned})")
-        for entry in board_rows(html, guideline=guideline):
-            rows.setdefault(entry["id"], entry)
-        if page >= last:
-            return total, list(rows.values())
-        page += 1
+        if not total:
+            raise ValueError(f"심평원 게시판이 비어 있습니다 ({folder})")
+        rows = [(entry["id"], entry) for entry in board_rows(html, guideline=guideline)]
+        return total, returned, last, rows
+
+    return checked_pages(fetch, 30, f"심평원 게시판 ({folder})", required_ids=required_ids)

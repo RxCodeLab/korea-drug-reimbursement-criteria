@@ -115,7 +115,7 @@ ALLOWED_IMPORTS = {
     },
     "cli.fetch_law": {"sources.law.drug"},
     "cli.fetch_law_benefit": {
-        "contracts.research_paths", "infra.checked_files", "sources.law.benefit", "storage.l1",
+        "contracts.research_paths", "infra.attachment_refresh", "infra.checked_files", "sources.law.benefit", "storage.l1",
     },
     "cli.fetch_qa_sources": {
         "contracts.paths", "infra.attachment_urls", "infra.checked_files", "infra.common",
@@ -158,6 +158,8 @@ ALLOWED_IMPORTS = {
     "contracts.table_records": set(),
     "contracts.table_text": {"contracts.table_records"},
     "contracts.text_normalization": set(),
+    "infra.attachment_refresh": {"infra.common"},
+    "infra.pagination": set(),
     "infra.attachment_urls": {"infra.common"},
     "infra.checked_files": {"infra.common"},
     "infra.clock": set(),
@@ -300,25 +302,25 @@ ALLOWED_IMPORTS = {
     "site.presentation.tables": {"contracts.public_paths", "contracts.table_records"},
     "site.publish": set(),
     "site.urls": set(),
-    "sources.hira.boards": {"parsing.hira_dates", "parsing.hira_drug", "sources.hira.cache"},
+    "sources.hira.boards": {"infra.pagination", "parsing.hira_dates", "parsing.hira_drug", "sources.hira.cache"},
     "sources.hira.cache": {
         "contracts.criteria_constants", "contracts.research_paths", "contracts.text_normalization",
-        "infra.attachment_urls", "infra.checked_files", "infra.common", "parsing.hira_drug",
+        "infra.attachment_refresh", "infra.attachment_urls", "infra.checked_files", "infra.common", "parsing.hira_drug",
     },
     "sources.hira.drug_portal": {
         "contracts.law_fields", "infra.checked_files", "infra.common", "parsing.hira_drug", "sources.law.drug",
     },
-    "sources.hira.guideline": {"parsing.hira_dates", "sources.hira.boards"},
+    "sources.hira.guideline": {"infra.pagination", "parsing.hira_dates", "sources.hira.boards"},
     "sources.hira.qa": {
         "infra.checked_files", "infra.common", "parsing.documents", "parsing.hira_drug",
         "sources.hira.boards", "sources.hira.cache", "sources.law.drug",
     },
     "sources.hira.onc": {"parsing.documents", "parsing.hira_dates", "parsing.hira_onc_history"},
     "sources.law.benefit": {
-        "contracts.research_paths", "infra.attachment_urls", "infra.checked_files", "infra.common", "parsing.hira_drug",
+        "contracts.research_paths", "infra.attachment_refresh", "infra.attachment_urls", "infra.checked_files", "infra.common", "parsing.hira_drug",
         "sources.hira.drug_portal", "sources.law.drug",
     },
-    "sources.law.drug": {"infra.common"},
+    "sources.law.drug": {"infra.common", "infra.pagination"},
     "sources.law.mohw": {
         "infra.attachment_urls", "infra.checked_files", "infra.common", "parsing.documents",
         "parsing.hira_dates", "sources.law.drug", "sources.law.renditions",

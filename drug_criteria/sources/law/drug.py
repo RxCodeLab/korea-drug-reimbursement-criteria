@@ -13,9 +13,11 @@ from pathlib import Path
 
 from drug_criteria.infra.common import (
     LAW_ATTACHMENT_FORMAT_RANK, RAW, RULE_NAME, api_json, atomic_json, attachment_role,
-    credential_free_url, http_get, is_official_https_url, parse_changes_since, parse_url_query,
+    checked_validators, credential_free_url, http_get, is_official_https_url, parse_changes_since, parse_url_query,
     redact_text, require_oc, supported_attachment_type,
 )
+
+from drug_criteria.infra.pagination import checked_pages
 
 LIST_URL = "https://www.law.go.kr/DRF/lawSearch.do"
 SVC_URL = "https://www.law.go.kr/DRF/lawService.do"
@@ -35,6 +37,14 @@ def filter_versions(versions: list[dict], changes_since: str | None) -> list[dic
 
 def version_metadata(item: dict) -> dict:
     return {field: item.get(field, "") for field in VERSION_FIELDS}
+
+
+def validate_detail_version(detail, rule, version):
+    info = detail.get("행정규칙기본정보") if isinstance(detail, dict) else None
+    if (not isinstance(info, dict) or str(info.get("행정규칙ID", "")).strip() != str(rule)
+            or {key: str(value).strip() for key, value in version_metadata(info).items()}
+            != {key: str(value).strip() for key, value in version_metadata(version).items()}):
+        raise ValueError(f"목록과 상세의 판 정보가 일치하지 않습니다 ({version['행정규칙일련번호']})")
 
 
 def safe_filename(name: str, ordinal: int) -> str:
@@ -104,11 +114,12 @@ def completed_meta_valid(meta_path: Path, item: dict, *, extra_formats=()) -> bo
 def completed_attachment_valid(meta_path, attachment, *, extra_formats=()):
     required = {"ordinal", "source_url", "original_name", "stored_name", "format",
                 "role", "size", "sha256", "status"}
-    if not isinstance(attachment, dict) or set(attachment) != required or attachment["status"] != "complete":
+    if not isinstance(attachment, dict) or set(attachment) - {"validators"} != required or attachment["status"] != "complete":
         return False
     if type(attachment["ordinal"]) is not int:
         return False
     try:
+        checked_validators(attachment.get("validators", {}))
         if credential_free_url(attachment["source_url"]) != attachment["source_url"]:
             return False
         if not supported_attachment_type(attachment, extra_formats=extra_formats):
@@ -128,10 +139,7 @@ def completed_attachment_valid(meta_path, attachment, *, extra_formats=()):
 def list_search_items(query, request_json, address=LIST_URL):
     oc = require_oc()
     for nw in (1, 2):
-        page = 1
-        expected_total = None
-        page_serials: set[str] = set()
-        while True:
+        def fetch(page, _retry):
             j = request_json(address, {
                 "OC": oc, "target": "admrul", "type": "JSON", "nw": nw,
                 "query": query, "display": 100, "page": page, "sort": "efdes",
@@ -142,27 +150,21 @@ def list_search_items(query, request_json, address=LIST_URL):
             page_items = body.get("admrul", [])
             if isinstance(page_items, dict):
                 page_items = [page_items]
+            if not isinstance(page_items, list):
+                raise ValueError("법제처 고시 목록 형식이 올바르지 않습니다")
             total = body["totalCnt"]
             if isinstance(total, str) and re.fullmatch(r"[0-9]+", total):
                 total = int(total)
-            if type(total) is not int or total < 0:
-                raise ValueError("법제처 고시 목록의 전체 건수는 음이 아닌 정수여야 합니다")
-            if expected_total is None:
-                expected_total = total
-            expected_page_size = min(100, total - (page - 1) * 100)
-            if total != expected_total or not isinstance(page_items, list) or len(page_items) != expected_page_size:
-                raise ValueError(f"법제처 고시 목록의 건수가 일치하지 않습니다: 조회 {nw}, 페이지 {page}")
-            for it in page_items:
-                serial = str(it.get("행정규칙일련번호", ""))
+            rows = []
+            for item in page_items:
+                serial = str(item.get("행정규칙일련번호", "")) if isinstance(item, dict) else ""
                 if not serial.isdecimal():
-                    raise ValueError(f"법제처 고시 목록의 일련번호가 올바르지 않습니다: 조회 {nw}, 페이지 {page}")
-                if serial in page_serials:
-                    raise ValueError(f"법제처 고시 목록의 일련번호가 중복되었습니다: 조회 {nw}, 페이지 {page}")
-                page_serials.add(serial)
-            yield from page_items
-            if page * 100 >= total:
-                break
-            page += 1
+                    raise ValueError(f"법제처 고시 목록의 일련번호가 올바르지 않습니다 ({nw}, {page})")
+                rows.append((serial, item))
+            return total, page, None, rows
+
+        _, rows = checked_pages(fetch, 100, f"법제처 고시 목록 {nw}")
+        yield from rows
 
 
 def list_versions(*, rule_id=RULE_ID, query=RULE_NAME.removesuffix("(약제)"),
@@ -223,18 +225,31 @@ def detected_document_format(path: Path, *, allow_hwpml=False) -> str:
 
 
 def download_attachment(vdir: Path, ordinal: int, url: str, name: str, *, extra_formats=(),
-                        detect_format=False) -> tuple[dict, Path]:
+                        detect_format=False, refresh=None, reason=None, conditional=None):
     fmt = format_for_name(name)
     if not detect_format and fmt not in LAW_ATTACHMENT_FORMAT_RANK and fmt not in extra_formats:
         raise ValueError("지원하지 않는 첨부파일 형식입니다")
     source_url = credential_free_url(url)
+    validators = {}
+    if refresh is not None:
+        refresh.requested(reason)
+        try:
+            response = http_get(url, conditional=conditional, include_validators=True)
+        finally:
+            time.sleep(0.3)
+        if response is None:
+            return None
+        body, validators = response
+        refresh.received(reason, len(body))
     fd, temporary_name = tempfile.mkstemp(prefix=".download-", suffix=".tmp", dir=vdir)
     try:
         with os.fdopen(fd, "wb") as temporary:
-            try:
-                temporary.write(http_get(url))
-            finally:
-                time.sleep(0.3)
+            if refresh is None:
+                try:
+                    body = http_get(url)
+                finally:
+                    time.sleep(0.3)
+            temporary.write(body)
         temporary = Path(temporary_name)
         if detect_format:
             fmt = detected_document_format(temporary, allow_hwpml="hml" in extra_formats)
@@ -252,6 +267,7 @@ def download_attachment(vdir: Path, ordinal: int, url: str, name: str, *, extra_
         "ordinal": ordinal, "source_url": source_url,
         "original_name": name, "stored_name": safe_filename(name, ordinal), "format": fmt,
         "role": attachment_role(name), "size": size, "sha256": digest, "status": "complete",
+        **({"validators": validators} if validators else {}),
     }, temporary
 
 

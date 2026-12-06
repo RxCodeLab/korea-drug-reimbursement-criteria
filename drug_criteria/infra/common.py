@@ -4,6 +4,7 @@ import os
 import re
 import tempfile
 import time
+from urllib.error import HTTPError
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -289,16 +290,41 @@ def redact_text(text: str, *, secret: str = "") -> str:
 HTTP_TIMEOUT_SECONDS = 15
 
 
-def http_get(url: str, params: dict | None = None, retries: int = 3) -> bytes:
+HTTP_VALIDATORS = {"ETag": "If-None-Match", "Last-Modified": "If-Modified-Since"}
+
+
+def checked_validators(values):
+    if (not isinstance(values, dict)
+            or any(key not in HTTP_VALIDATORS.values() or not isinstance(value, str)
+                   or not re.fullmatch(r"[ -~]{1,512}", value) for key, value in values.items())):
+        raise ValueError("HTTP 첨부 검증자 형식이 올바르지 않습니다")
+    validate_credential_urls(str(values))
+    return values
+
+
+def response_validators(headers):
+    try:
+        return checked_validators({request: value for header, request in HTTP_VALIDATORS.items()
+                                   if (value := headers.get(header))})
+    except ValueError:
+        return {}
+
+
+def http_get(url: str, params: dict | None = None, retries: int = 3, *,
+             conditional=None, include_validators=False):
     if params:
         url = url + ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     last = None
     for i in range(retries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": "https://www.law.go.kr/"})
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": "https://www.law.go.kr/",
+                                                        **(conditional or {})})
             with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SECONDS) as r:
-                return r.read()
+                body = r.read()
+                return (body, response_validators(r.headers)) if include_validators else body
         except Exception as e:  # noqa: BLE001
+            if isinstance(e, HTTPError) and e.code == 304 and conditional:
+                return None
             last = e
             if i + 1 < retries:
                 time.sleep(2 * (i + 1))
