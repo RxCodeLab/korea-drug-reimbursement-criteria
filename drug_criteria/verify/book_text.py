@@ -47,6 +47,17 @@ def source_texts(documents):
                 yield " ".join(cells)
 
 
+def record_texts(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from record_texts(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from record_texts(item)
+
+
 class BookText:
     def __init__(self):
         self.fingerprints = set()

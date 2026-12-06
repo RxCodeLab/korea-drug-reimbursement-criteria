@@ -17,7 +17,7 @@ from drug_criteria.site.urls import page_slugs
 from drug_criteria.storage.criteria_db import IngestedWrapsError, database_snapshot, with_ingested_wraps
 from drug_criteria.storage.fingerprints import matches_ingest_run
 from drug_criteria.storage.normalized import load_normalized
-from drug_criteria.verify.book_text import BookText, source_texts
+from drug_criteria.verify.book_text import BookText, record_texts, source_texts
 from drug_criteria.verify.coverage import assemble_coverage, book_metadata_texts, validate_staged
 from drug_criteria.verify.series import book_page_texts, load_series
 from drug_criteria.storage.qa_sources import validate_public_qa
@@ -98,6 +98,7 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
             restricted.allow(source_texts(doc for doc in series_documents
                                           if doc["entries"][0]["series"] == "mohw_benefit"))
             restricted.allow(book_metadata_texts(books))
+            restricted.allow(record_texts([item for _, item in inputs.mfds_items or ()]))
             inputs = replace(inputs, coverage=coverage)
             approved = approved_output(inputs, books, semantic=semantic_cache is not None)
         semantic_manifest = None

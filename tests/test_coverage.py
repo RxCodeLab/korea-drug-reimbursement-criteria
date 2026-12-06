@@ -17,7 +17,7 @@ from drug_criteria.site.coverage import coverage_page
 from drug_criteria.site.home import render_index_page
 from drug_criteria.site.inputs import SiteInputs
 from drug_criteria.site.urls import page_slugs
-from drug_criteria.verify.book_text import BookText, source_texts
+from drug_criteria.verify.book_text import BookText, record_texts, source_texts
 from drug_criteria.verify.coverage import BOOKS, HISTORY_CONFLICTS, assemble_coverage, load_registry, validate_staged
 from drug_criteria.verify.series import series_document
 from tests.site_test_support import normalized_document
@@ -472,3 +472,18 @@ def test_book_text_scan_decodes_staged_text_formats(tmp_path, path, encode):
     restricted.add(BOOK_SENTENCE)
     with pytest.raises(ValueError, match=rf"^{re.escape(path)}:[0-9]+$"):
         restricted.validate(tmp_path, [path])
+
+
+def test_book_text_allows_sentences_quoted_from_published_permit_records(tmp_path):
+    other = "심사 책자에만 있는 이 문장은 허가사항에 없으므로 게시 파일에 나타나면 차단되어야 하는 회귀 테스트용 예시입니다."
+    restricted = BookText()
+    restricted.add("책자 서문 " + BOOK_SENTENCE + " 책자 설명")
+    restricted.add(other)
+    restricted.allow(record_texts([{"item_seq": "1", "revisions": [{"ee": ["효능 " + BOOK_SENTENCE]}]}]))
+    target = tmp_path / "mfds" / "items" / "1.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps({"revisions": [{"ee": [BOOK_SENTENCE]}]}, ensure_ascii=False), encoding="utf-8")
+    restricted.validate(tmp_path, ["mfds/items/1.json"])
+    target.write_text(json.dumps({"revisions": [{"ee": [other]}]}, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"^mfds/items/1\.json:[0-9]+$"):
+        restricted.validate(tmp_path, ["mfds/items/1.json"])
