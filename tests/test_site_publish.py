@@ -481,6 +481,7 @@ def test_publication_never_opens_research_files(hira_input, entry, output, inclu
     source = DATA.parent
     shutil.copytree(source / "drug_criteria", root / "drug_criteria",
                     ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(source / "data/coverage", data / "coverage")
     for shim in ("ingest.py", "build_site.py"):
         shutil.copyfile(source / shim, root / shim)
     startup = root / "startup"

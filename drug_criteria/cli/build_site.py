@@ -1,5 +1,6 @@
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from drug_criteria.contracts.paths import BASE, DATA
@@ -12,9 +13,11 @@ from drug_criteria.parsing.documents import PARSER_VERSION
 from drug_criteria.site.build import build_output
 from drug_criteria.site.inputs import load_site_inputs
 from drug_criteria.site.publish import publish_output
+from drug_criteria.site.urls import page_slugs
 from drug_criteria.storage.criteria_db import IngestedWrapsError, database_snapshot, with_ingested_wraps
 from drug_criteria.storage.fingerprints import matches_ingest_run
 from drug_criteria.storage.normalized import load_normalized
+from drug_criteria.verify.coverage import assemble_coverage, validate_staged
 from drug_criteria.verify.series import load_series
 from drug_criteria.storage.qa_sources import validate_public_qa
 
@@ -46,7 +49,9 @@ def prepare_publication(data_root: Path, documents: list[dict], *, paired: bool,
 
 def publish(data_root: Path, public: Path, *, include_hira: bool = False, replace_output: bool = True,
             include_series: tuple[str, ...] = (), hira_book_mode: str = "links",
-            semantic_cache: Path | None = None, semantic_threads: int = 4) -> None:
+            semantic_cache: Path | None = None, semantic_threads: int = 4, phase1: bool = False) -> None:
+    if phase1 and hira_book_mode != "links":
+        raise ValueError("수록 범위 게시에는 심평원 책자 링크 방식이 필요합니다.")
     if hira_book_mode == "body":
         if replace_output:
             raise ValueError("HIRA 책자 본문 모드에는 명시적인 --output이 필요합니다")
@@ -78,6 +83,10 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
             series_documents.extend(additions)
         inputs = load_site_inputs(data_root, publication=publication, include_hira=include_hira,
                                   series_documents=series_documents, series_notes=series_notes)
+        if phase1:
+            coverage, books = assemble_coverage(publication, series_documents, series_notes, page_slugs,
+                                                mfds_count=len(inputs.mfds_items or ()))
+            inputs = replace(inputs, coverage=coverage)
         if semantic_cache is None:
             counts = build_output(staged, inputs)
         else:
@@ -87,6 +96,8 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
                 build_semantic(public, groups, catalog, semantic_cache, semantic_threads)
 
             counts = build_output(staged, inputs, semantic_builder=semantic_builder)
+        if phase1:
+            validate_staged(staged, coverage, books)
         stamp = None
         if (replace_output and paired and snapshot == database_snapshot(database)
                 and matches_ingest_run(database, normalized, snapshot)):
@@ -121,6 +132,7 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m drug_criteria.cli.build_site")
+    parser.add_argument("--data-dir", type=Path, default=DATA, help="읽을 게시 입력 디렉터리")
     parser.add_argument("--output", type=Path, help="새 로컬 출력 디렉터리")
     parser.add_argument("--include-hira", action="store_true", help="HIRA 스냅샷이 없으면 빌드를 중단")
     parser.add_argument("--semantic-cache", type=Path, help="의미 검색을 게시하고 이 경로에 추론 캐시를 저장")
@@ -135,14 +147,16 @@ def main() -> None:
     if args.semantic_threads < 1:
         parser.error("--semantic-threads는 1 이상이어야 합니다")
     output = args.output or BASE / "public"
+    if args.data_dir.resolve() != DATA.resolve() and args.output is None:
+        parser.error("--data-dir을 지정하려면 별도의 --output이 필요합니다")
     if args.semantic_cache is not None:
         cache = args.semantic_cache.resolve()
-        if cache.is_relative_to(output.resolve()) or cache.is_relative_to(DATA.resolve()):
+        if cache.is_relative_to(output.resolve()) or cache.is_relative_to(args.data_dir.resolve()):
             parser.error("--semantic-cache는 게시 디렉터리와 데이터 디렉터리 밖에 있어야 합니다")
     try:
-        publish(DATA, output, include_hira=args.include_hira, replace_output=args.output is None,
+        publish(args.data_dir, output, include_hira=args.include_hira, replace_output=args.output is None,
                 include_series=selected, hira_book_mode=args.hira_book_mode,
-                semantic_cache=args.semantic_cache, semantic_threads=args.semantic_threads)
+                semantic_cache=args.semantic_cache, semantic_threads=args.semantic_threads, phase1=args.hira_book_mode == "links")
     except (FingerprintWriteError, HiraPublicationError, IngestedWrapsError, PublicationInputError,
             SourceParagraphError, OSError, ValueError, TypeError, KeyError) as error:
         raise SystemExit(str(error)) from None

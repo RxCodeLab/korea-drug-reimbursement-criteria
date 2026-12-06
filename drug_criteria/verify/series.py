@@ -58,12 +58,14 @@ def load_benefit(data):
         source = row["source"]
         attachment = attachments[(source["sequence"], source["attachment_ordinal"])]
         documents.append(series_document(row, "mohw_benefit", attachment_name=attachment["original_name"]))
-    counts = series_counts(rows)
+    counts = dict(series_counts(rows))
     counts.update(revisions=len(rows), ledger_rows=len(rows), unplaced=len(issues),
+                  first_issued=min(version["발령일자"] for version in versions),
+                  checked_through=max(version["발령일자"] for version in versions),
                   published_end_unknown=counts["end_unknown"],
                   title_unplaced=sum(row["reason"] == "제목 열 또는 셀을 판별할 수 없음" for row in issues),
                   instruction_unplaced=sum(row["reason"] == "개정 지시문을 대비표 항목과 연결할 수 없음" for row in issues))
-    return documents, dict(counts)
+    return documents, counts
 
 
 def series_counts(rows):

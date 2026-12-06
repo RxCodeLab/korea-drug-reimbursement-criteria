@@ -2,7 +2,10 @@ import argparse
 import sys
 
 from drug_criteria.contracts.paths import DATA
+from drug_criteria.contracts.publication import PublicationRecords, hira_document
 from drug_criteria.contracts.site_series import SERIES_LABELS
+from drug_criteria.site.urls import page_slugs
+from drug_criteria.verify.coverage import assemble_coverage
 from drug_criteria.verify.series import load_series
 
 from drug_criteria.verify.runner import validate
@@ -14,17 +17,27 @@ def main() -> None:
     args = parser.parse_args()
     warnings: list[str] = []
     infos: list[str] = []
-    errors = validate(outline_warnings=warnings, outline_infos=infos)
+    series_documents, notes, errors = [], {}, []
     for series, label in SERIES_LABELS.items():
         if not args.require_series and not (DATA / "items" / f"{series}.jsonl").exists():
             continue
         try:
-            _, note = load_series(DATA, series)
+            documents, note = load_series(DATA, series)
+            series_documents.extend(documents)
+            notes[series] = note
             infos.append(f"{label} 개정 {note['revisions']}건 · 미배치 {note['unplaced']}건 · "
                          f"미분류 {note['unclassified']}건 · 종료일 미확인 {note['end_unknown']}건 · "
                          f"검토 전용 {note.get('review_only', 0)}건 · 책자 미배치 {note.get('book_unplaced', 0)}건")
         except (OSError, ValueError, TypeError, KeyError) as error:
             errors.append(f"{label} 검증 실패 ({error})")
+    def check_coverage(documents, hira_rows):
+        try:
+            publication = PublicationRecords(documents, [hira_document(row) for row in hira_rows])
+            assemble_coverage(publication, series_documents, notes, page_slugs)
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            errors.append(f"수록 범위 검증 실패 ({error})")
+
+    errors.extend(validate(outline_warnings=warnings, outline_infos=infos, publication_check=check_coverage))
     for info in infos:
         print(f"[정보] {info}")
     for warning in warnings:

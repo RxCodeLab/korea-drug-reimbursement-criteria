@@ -2,6 +2,8 @@ const {MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeadin
 const q=document.querySelector('#q'),bar=document.querySelector('.bar'),counts=document.querySelector('#result-counts'),status=document.querySelector('#status'),root=document.querySelector('#results'),intro=document.querySelector('#intro');
 const recovery=document.querySelector('#search-recovery'),sectionRecovery=document.querySelector('#section-recovery'),catalogStats=document.querySelector('#catalog-stats');
 const barInput=q.parentElement;
+const coveragePin=document.querySelector('meta[name="coverage-phase1"]');
+const coverageDates=typeof coverageDate==='undefined'?null:coverageDate;
 const stickyObserver=new ResizeObserver(updateScrollMargin);
 stickyObserver.observe(bar,{box:'border-box'});
 stickyObserver.observe(barInput,{box:'border-box'});

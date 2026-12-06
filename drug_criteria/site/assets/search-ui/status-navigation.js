@@ -122,12 +122,25 @@ function stateNotes(empty,localFailures){
     const note=el('p','기준명, 성분명, 제품명 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요.');
     const source=el('p',undefined,'empty-official-source');
     source.append(officialDrugNoticeLink(),' 또는 ',officialHiraCriteriaLink(),'에서 급여기준을 확인하세요.');
-    empty.append(el('h2','일치 결과 0건'),note,source,edit);
+    if(coveragePin){
+      const scope=el('a','수록 범위');scope.href='coverage/index.html';scope.dataset.coverageLink='';
+      source.prepend(scope,' · ');
+    }
+    empty.append(el('h2',coveragePin?'수록 자료에서 결과 없음':'일치 결과 0건'),note,source,edit);
     return empty;
   }]);
   return notes;
 }
-const syncUrl=()=>{history.replaceState(null,'',queryTerms().length?`?q=${encodeURIComponent(committedQuery.trim())}`:location.pathname)};
+const syncUrl=()=>{
+  if(!coveragePin){
+    history.replaceState(null,'',queryTerms().length?`?q=${encodeURIComponent(committedQuery.trim())}`:location.pathname);
+    return;
+  }
+  const url=new URL(location.href);
+  if(queryTerms().length)url.searchParams.set('q',committedQuery.trim());else url.searchParams.delete('q');
+  history.replaceState(null,'',url);
+  coverageDates.refreshLinks();
+};
 let renderTimer=null;const scheduleRender=()=>{clearTimeout(renderTimer);renderTimer=setTimeout(render,150)};
 function render(){
   const terms=queryTerms();

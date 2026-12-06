@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import collections
 import json
+from hashlib import sha256
 from html import escape as html_escape
 
 from drug_criteria.contracts.criteria_constants import ACTION_LABELS, FORM_SUFFIX, ROLE_ORDER
 from drug_criteria.contracts.site_series import SERIES_LABELS
 from drug_criteria.search.names import PRODUCT_STRIPPED, iso_date, title_head
 from drug_criteria.site.assets import ASSETS, compact_css, search_script
+from drug_criteria.site.coverage import DATE_CONTROL, benefit_catalog, coverage_style, date_script, scope_markup
 from drug_criteria.site.metadata import FOOTER_LABEL_PLACEHOLDER, json_ld, latest_effective_date, social_meta
 from drug_criteria.site.urls import DB_DOWNLOAD_URL, SITE_NAME, SITE_URL
 
@@ -19,16 +21,16 @@ __HEAD_META__
 <style>
 __BASE_CSS__
 __SEARCH_CSS__
-</style>__SEMANTIC_STYLE__</head><body>
+</style>__COVERAGE_STYLE____SEMANTIC_STYLE__</head><body>
 <h1>__MAIN_TITLE__</h1>
-<div class="bar"><div class="bar-input" role="search" aria-label="급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="__PLACEHOLDER__" aria-label="검색어" aria-describedby="search-scope query-help" enterkeyhint="search"><p id="search-scope">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다. 심평원 책자 기준은 제목·분류·날짜로 찾습니다.</p><p id="query-help">시행일 형식 <span>YYYY-MM-DD</span></p></div><nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
+<div class="bar"><div class="bar-input" role="search" aria-label="급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="__PLACEHOLDER__" aria-label="검색어" aria-describedby="search-scope query-help" enterkeyhint="search">__SCOPE__<p id="query-help">시행일 형식 <span>YYYY-MM-DD</span></p></div><nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
 __INTRO__
 <div id="search-recovery" aria-live="polite"></div>
 <main><div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
 <div id="results"></div>__SEMANTIC_SECTION__<div id="section-recovery"></div></main>
 <aside id="search-resources">__DRUG_CATALOG____SERIES_CATALOG__<p id="catalog-stats" class="meta"></p></aside>
 <footer>__FOOTER_LABEL__<a href="https://github.com/RxCodeLab/korea-drug-reimbursement-criteria">데이터 수집·검증 과정 보기</a></footer>
-<script>
+__COVERAGE_SCRIPT__<script>
 __SEARCH_JS__
 </script></body></html>'''
 
@@ -63,10 +65,13 @@ def static_drug_list(catalog: list[dict], *, label: str = "전체 수록 기준 
             f"{sections}</details>")
 
 
-def series_catalog(catalog: list[dict], notes: dict[str, dict]) -> str:
+def series_catalog(catalog: list[dict], notes: dict[str, dict], benefit_members: list[dict] | None = None) -> str:
     sections = []
     for series, label in SERIES_LABELS.items():
         if series not in notes:
+            continue
+        if series == "mohw_benefit" and benefit_members is not None:
+            sections.append(benefit_catalog(benefit_members))
             continue
         entries = [entry for entry in catalog if entry.get("series") == series]
         count = notes[series]
@@ -139,11 +144,22 @@ def index_head(latest_notice: str) -> str:
 
 def render_index_page(catalog: list[dict], footer_label: str, documents: list[dict] | None = None,
                       latest_notice: str = "", mfds_build: str = "", *, product_suffixes: tuple[str, ...] = PRODUCT_STRIPPED,
-                      semantic: bool = False, series_notes: dict[str, dict] | None = None) -> str:
+                      semantic: bool = False, series_notes: dict[str, dict] | None = None,
+                      coverage: dict | None = None, coverage_bytes: bytes | None = None) -> str:
     notes = series_notes or {}
     role_ranks = {role: rank for rank, role in enumerate(ROLE_ORDER)}
+    head = index_head(latest_notice)
+    scope = ('<p id="search-scope">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다. '
+             '심평원 책자 기준은 제목·분류·날짜로 찾습니다.</p>')
+    if coverage is not None:
+        digest = sha256(coverage_bytes).hexdigest()
+        head += f'\n<meta name="coverage-phase1" content="coverage/phase1.json" data-sha256="{digest}">'
+        scope = scope_markup(coverage) + DATE_CONTROL
     return (
-        HTML.replace("__HEAD_META__", index_head(latest_notice))
+        HTML.replace("__HEAD_META__", head)
+        .replace("__SCOPE__", scope)
+        .replace("__COVERAGE_STYLE__", coverage_style() if coverage is not None else "")
+        .replace("__COVERAGE_SCRIPT__", date_script() if coverage is not None else "")
         .replace("__MAIN_TITLE__", "급여기준 변경 이력 검색" if notes else SITE_NAME)
         .replace("__PLACEHOLDER__", "기준명·성분명·제품명·시행일" if notes else "성분명·제품명·시행일")
         .replace("__BASE_CSS__", compact_css("site.css"))
@@ -159,5 +175,5 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
         .replace(FOOTER_LABEL_PLACEHOLDER, footer_label)
         .replace("__DRUG_CATALOG__", static_drug_list([entry for entry in catalog if not entry.get("series")],
                                                          label="약제 기준 목록" if notes else "전체 수록 기준 목록"))
-        .replace("__SERIES_CATALOG__", series_catalog(catalog, notes))
+        .replace("__SERIES_CATALOG__", series_catalog(catalog, notes, coverage["benefit_members"] if coverage is not None else None))
     )

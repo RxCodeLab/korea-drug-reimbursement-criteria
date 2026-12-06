@@ -18,6 +18,15 @@ function revisionNode(record,latest,primary=false,recent=null){
   if(hira&&!record.series)badges.append(badge('수록 기준'));
   else if(!hira&&latest&&record.effective_date)badges.append(badge('최신','latest'));
   if(!hira||!record.series&&record.action!=='기준')badges.append(badge(actionLabel(record.action),record.action));
+  if(record.coverageMember){
+    const member=record.coverageMember;
+    const state=el('span',undefined,'coverage-state');
+    Object.assign(state.dataset,{coverageState:'',kind:member.kind,start:member.valid_from||'',
+      end:member.valid_to||'',unverified:member.unverified_from||'',
+      checked:member.proof[0]?.checked_through||''});
+    coverageDates.paintState(state);
+    badges.append(state);
+  }
   head.append(versionHeader(record,' '),badges);
   if(recent)head.append(el('span',`${recent.series?"최근 기록":"최근 개정"} ${criterionRevisionDate(recent)}`,'recent-revision'));
   head.id=`revision-${++revisionId}`;head.tabIndex=-1;
@@ -120,11 +129,26 @@ function updateCriteria(){
   updateMfdsNotice();
   renderStatus();
 }
+async function loadBenefitMembers(){
+  if(!coveragePin)return null;
+  const response=await fetch(coveragePin.content);
+  if(!response.ok)throw new Error('수록 범위 자료를 불러오지 못했습니다.');
+  const bytes=await response.arrayBuffer();
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
+  const hex=Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+  if(hex!==coveragePin.dataset.sha256)throw new Error('수록 범위 자료의 버전이 다릅니다.');
+  const view=JSON.parse(new TextDecoder().decode(bytes));
+  if(view.schema_version!==1)throw new Error('수록 범위 자료 형식을 확인할 수 없습니다.');
+  return new Map(view.benefit_members.map(member=>[CoverageDate.memberKey(member.item_id,member.revision_id),member]));
+}
 function loadCriteria(){
   data.criteria.state='loading';
   if(view)renderStatus();else setStatus();
-  return getJson('search-index.json').then(raw=>{
-    const rows=raw.map(searchableCriterion),latest=new Map(),revisionsOf=new Map();
+  return Promise.all([getJson('search-index.json'),loadBenefitMembers()]).then(([raw,members])=>{
+    const rows=raw.map(record=>{
+      const member=members&&CoverageDate.forRecord(record,members);
+      return searchableCriterion(member?{...record,title:member.title_display,coverageMember:member}:record);
+    }),latest=new Map(),revisionsOf=new Map();
     for(const record of rows){
       const current=latest.get(record.key);if(!current||byNewest(record,current)<0)latest.set(record.key,record);
       revisionsOf.set(record.key,(revisionsOf.get(record.key)||0)+1);

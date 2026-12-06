@@ -1,0 +1,14 @@
+.coverage-date{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .55rem;margin:.35rem 0;font-size:.875rem;color:var(--muted)}
+.coverage-date label{font-weight:600;color:var(--fg)}
+#care-date{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--control-line);border-radius:.3rem;padding:.2rem .35rem}
+#care-date-error{flex-basis:100%;margin:0;color:var(--fg)}
+.coverage-state{display:inline-block;border:1px solid var(--line);border-radius:.3rem;padding:0 .3rem;font-size:.8rem}
+.coverage-state[hidden]{display:none}
+.coverage-state[data-active="true"]{font-weight:700}
+.coverage-table{overflow:auto}
+.coverage-table table{border-collapse:collapse;width:100%;min-width:43rem}
+.coverage-table th,.coverage-table td{padding:.55rem;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+.coverage-table th:first-child{width:30%}
+.coverage-table td:last-child{min-width:7rem}
+.coverage-links{font-size:.875rem;font-weight:400;margin-top:.2rem}
+#mohw_benefit h4{margin-bottom:.25rem}

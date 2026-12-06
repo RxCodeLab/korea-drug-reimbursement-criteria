@@ -46,6 +46,7 @@ IMPLEMENTATION_ENTRIES = {
 }
 PURE_MODULES = {
     "ontology.aliases", "rules.compare", "rules.evaluate",
+    "contracts.coverage_dates", "contracts.coverage_display",
     "contracts.hira_records", "contracts.site_series", "parsing.hira_dates",
     "contracts.drug_l1", "contracts.law_fields",
     "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization", "parsing.outline",
@@ -98,7 +99,7 @@ ALLOWED_IMPORTS = {
     "cli.build_site": {
         "contracts.paths", "contracts.publication", "contracts.site_series", "infra.common", "ingest.publication", "site.build",
         "site.inputs", "site.publish", "storage.criteria_db", "storage.fingerprints", "storage.normalized", "storage.qa_sources",
-        "l1.drug_evidence", "parsing.documents", "verify.hira_audit", "verify.hira_snapshot", "verify.series",
+        "l1.drug_evidence", "parsing.documents", "verify.hira_audit", "verify.hira_snapshot", "verify.series", "verify.coverage", "site.urls",
         "site.semantic.publication",
     },
     "cli.consolidate_benefit": {
@@ -136,7 +137,8 @@ ALLOWED_IMPORTS = {
     "cli.parse_hira_guideline": {"contracts.research_paths", "l1.hira_guideline"},
     "cli.parse_hira_onc": {"contracts.research_paths", "l1.hira_onc"},
     "cli.search": {"search.local"},
-    "cli.verify": {"contracts.paths", "contracts.site_series", "verify.runner", "verify.series"},
+    "cli.verify": {"contracts.paths", "contracts.publication", "contracts.site_series", "site.urls",
+                   "verify.coverage", "verify.runner", "verify.series"},
     "contracts.criteria_constants": set(),
     "contracts.criterion_text": {
         "contracts.criteria_constants", "contracts.table_records", "contracts.text_normalization",
@@ -147,6 +149,8 @@ ALLOWED_IMPORTS = {
     "contracts.mfds_paths": {"contracts.paths"},
     "contracts.paths": set(),
     "contracts.product_names": set(),
+    "contracts.coverage_dates": set(),
+    "contracts.coverage_display": {"contracts.text_normalization"},
     "contracts.public_paths": set(),
     "contracts.publication": {"contracts.site_series"},
     "contracts.site_series": set(),
@@ -278,11 +282,12 @@ ALLOWED_IMPORTS = {
     "site.assets": set(),
     "site.build": {
         "search.indexes", "search.mfds_indexes", "search.names", "site.annex", "site.assets", "site.criterion",
-        "site.data", "site.home", "site.inputs", "site.metadata", "site.presentation.tables", "site.urls",
+        "site.coverage", "site.data", "site.home", "site.inputs", "site.metadata", "site.presentation.tables", "site.urls",
     },
-    "site.criterion": {"contracts.site_series", "search.names", "site.assets", "site.metadata", "site.presentation.body", "site.urls"},
+    "site.coverage": {"contracts.coverage_display", "site.assets"},
+    "site.criterion": {"contracts.site_series", "search.names", "site.assets", "site.coverage", "site.metadata", "site.presentation.body", "site.urls"},
     "site.data": {"contracts.criterion_text", "contracts.site_series"},
-    "site.home": {"contracts.criteria_constants", "contracts.site_series", "search.names", "site.assets", "site.metadata", "site.urls"},
+    "site.home": {"contracts.criteria_constants", "contracts.site_series", "search.names", "site.assets", "site.coverage", "site.metadata", "site.urls"},
     "site.inputs": {
         "contracts.publication", "storage.class_names", "storage.hira_snapshot", "storage.mfds_public",
     },
@@ -364,6 +369,8 @@ ALLOWED_IMPORTS = {
         "infra.common", "parsing.documents", "parsing.outline", "storage.mfds", "storage.normalized",
         "verify.db", "verify.law", "verify.mfds", "verify.outline", "verify.tables",
     },
+    "verify.coverage": {"contracts.coverage_dates", "contracts.coverage_display", "contracts.paths",
+                        "contracts.site_series", "infra.common", "verify.series"},
     "verify.series": {
         "contracts.site_series", "infra.common", "l1.benefit_inputs", "l1.mohw_benefit",
         "parsing.hira_dates", "parsing.hira_guideline_pdf", "parsing.hira_onc", "parsing.hira_onc_history", "parsing.hira_onc_pdf", "sources.law.benefit",

@@ -1,0 +1,304 @@
+import json
+import re
+from hashlib import sha256
+from html import escape
+from itertools import chain
+from urllib.parse import parse_qsl, quote, unquote, urlsplit
+
+from drug_criteria.contracts.coverage_dates import parse_date, today_kst
+from drug_criteria.contracts.coverage_display import BENEFIT_SERIES, benefit_path, title_display
+from drug_criteria.contracts.paths import DATA
+from drug_criteria.contracts.site_series import SERIES_FIELDS
+from drug_criteria.infra.common import file_sha256, validate_credential_fields
+from drug_criteria.verify.series import (
+    COMPILATION_URL, GUIDELINE_DIGEST, GUIDELINE_URL, ONC_DIGEST, ONC_SECTION_ALIASES,
+)
+
+
+REGISTRY = DATA / "coverage" / "registry.json"
+REGISTRY_FIELDS = {
+    "id", "label", "publisher", "official_url", "phase", "regime", "domains", "document_types",
+    "collect_mode", "publish_mode", "status", "reuse_basis", "reference_history", "dependencies", "feeds",
+}
+MODES = {"published": "full", "link": "link", "audit": "audit", "not_collected": "uncollected"}
+BOOKS = {
+    "hira_onc": ("hira-oncology", COMPILATION_URL, ONC_DIGEST, 33),
+    "hira_guideline": ("hira-guideline", GUIDELINE_URL, GUIDELINE_DIGEST, 8),
+}
+PUBLIC_SOURCES = {
+    "37382": "published", "2105208": "published", "hira-criteria": "published",
+    "hira-oncology": "link", "hira-guideline": "link", "hira-material-file": "link",
+}
+OFFICIAL_PATHS = {
+    "www.law.go.kr": {"/LSW/", "/admRulInfoP.do"},
+    "www.hira.or.kr": {"/ebooksc/", "/rc/", "/bbsDummy.do", "/bbsDummyKR.do"},
+    "repository.hira.or.kr": {"/handle/"},
+    "www.data.go.kr": {"/data/"},
+    "www.nhis.or.kr": {"/announce/"},
+}
+QUERY_FIELDS = {"admRulId", "admRulSeq", "brdBltNo", "brdScnBltNo", "decIteTpCd", "efYd", "lsiSeq",
+                "pgmid", "searchYn", "tabGbn"}
+
+
+def canonical_json(value) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def official_endpoint(url: str) -> None:
+    parsed = urlsplit(url)
+    fields = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=True)
+    if (not re.fullmatch(r"https://[A-Za-z0-9./_?=&#%-]+", url)
+            or not any(parsed.path.startswith(path) for path in OFFICIAL_PATHS.get(parsed.netloc, ()))
+            or any(name not in QUERY_FIELDS or not re.fullmatch(r"[A-Za-z0-9]+", value) for name, value in fields)
+            or parsed.fragment and not re.fullmatch(r"page=[1-9][0-9]*", parsed.fragment)):
+        raise ValueError("수록 범위의 공식 주소를 확인할 수 없습니다.")
+
+
+def load_registry(path=REGISTRY) -> list[dict]:
+    sources = validate_credential_fields(json.loads(path.read_bytes()))
+    if not isinstance(sources, list) or len(sources) != 77:
+        raise ValueError("수록 범위 등록부의 자료 수가 올바르지 않습니다.")
+    ids, feed_ids = set(), set()
+    for source in sources:
+        if not REGISTRY_FIELDS <= source.keys() <= REGISTRY_FIELDS | {"scope_label"}:
+            raise ValueError("수록 범위 등록부의 필드를 확인할 수 없습니다.")
+        identifier = source["id"]
+        if (identifier in ids or not re.fullmatch(r"[a-z0-9-]+", identifier)
+                or source["phase"] not in ("A", "B", "C")
+                or source["regime"] != ("의료급여" if source["phase"] == "C" else "건강보험")
+                or source["collect_mode"] not in ("checked", "audit", "uncollected")
+                or MODES.get(source["status"]) != source["publish_mode"]
+                or PUBLIC_SOURCES.get(identifier) != (source["status"] if source["status"] in ("published", "link") else None)):
+            raise ValueError("수록 범위 등록부의 단계 또는 게시 방식이 올바르지 않습니다.")
+        ids.add(identifier)
+        official_endpoint(source["official_url"])
+        endpoints = set()
+        for feed in source["feeds"]:
+            if (feed.keys() != {"id", "label", "official_url", "role"}
+                    or not re.fullmatch(re.escape(identifier) + r"-[1-9][0-9]*", feed["id"])
+                    or feed["id"] in feed_ids or feed["role"] not in ("official", "link", "verification")):
+                raise ValueError("수록 범위 등록부의 조회 원천을 확인할 수 없습니다.")
+            official_endpoint(feed["official_url"])
+            feed_ids.add(feed["id"])
+            endpoints.add(feed["official_url"])
+        if source["official_url"] not in endpoints:
+            raise ValueError("등록부 대표 주소에 해당하는 조회 원천이 없습니다.")
+    if any(source["id"] in source["dependencies"] or not ids.issuperset(source["dependencies"])
+           for source in sources):
+        raise ValueError("수록 범위 등록부의 선행 자료를 확인할 수 없습니다.")
+    return sources
+
+
+def benefit_member(document: dict, entry: dict, page: str, horizon: str | None) -> dict:
+    version = document["version"]
+    sequence, sep, revision = version["행정규칙일련번호"].rpartition(":")
+    identifier = entry["block_identity"]
+    if (not sep or not re.fullmatch(r"[0-9a-f]{16}", revision)
+            or not re.fullmatch(r"mohw_benefit:[0-9a-f]{24}", identifier)
+            or entry["source_url"] != f"https://www.law.go.kr/admRulInfoP.do?admRulSeq={sequence}"):
+        raise ValueError("보험급여 개정과 공식 원문을 연결할 수 없습니다.")
+    official_endpoint(entry["source_url"])
+    start, end, unverified = (version["시행일자"] or None, entry["valid_to"] or None,
+                              entry.get("unverified_from") or None)
+    for value in (start, end, unverified):
+        if value is not None:
+            parse_date(value)
+    status = entry["status"]
+    if status not in ("deleted", "in_force") or start and end and start > end:
+        raise ValueError("보험급여 개정의 시행 구간을 확인할 수 없습니다.")
+    kind = ("deletion" if status == "deleted" else
+            "observation" if not start or entry.get("partial") else "operative")
+    domain, path = benefit_path(entry["series"], tuple(entry["class_header"].split(" › ")))
+    proof = []
+    attachment, = document["attachments"]
+    locator = entry.get("source_locator")
+    if kind == "operative" and entry.get("end_unknown") and not unverified and not end:
+        unverified = start
+    if (kind == "operative" and horizon and start <= horizon and locator
+            and re.fullmatch(r"[0-9a-f]{64}", attachment["sha256"])
+            and (not unverified or start < unverified) and (not end or start < end)):
+        proof.append({"checked_through": horizon, "attachment_ordinal": attachment["ordinal"],
+                      "attachment_sha256": attachment["sha256"], "locator": locator})
+    return {"item_id": identifier, "revision_id": revision, "page_path": page,
+            "title_display": title_display(entry["title"]), "domain": domain, "path_display": path,
+            "official_url": entry["source_url"], "kind": kind, "valid_from": start,
+            "valid_to": end, "unverified_from": unverified, "proof": proof}
+
+
+def approved_book_record(document: dict, entry: dict, page: str) -> dict:
+    series = entry["series"]
+    _, book_url, digest, offset = BOOKS[series]
+    version = document["version"]
+    attachment, = document["attachments"]
+    start, last = entry["book_pages"]
+    expected_url = f"{book_url}#page={start + offset}"
+    expected_fields = {
+        "title", "body", "action", "class_no", "class_header", "block_identity", "attachment_ordinal",
+        "series", "series_label", "source_url", "notice_label", "valid_to", "status",
+        "end_unknown", "baseline_date", "link_only", "book_pages", "hira_url",
+    }
+    if (not expected_fields <= entry.keys() <= expected_fields | {"partial", "aliases"}
+            or entry["body"] != "" or entry["link_only"] is not True or entry["status"] != "snapshot"
+            or entry.get("aliases", "") != (ONC_SECTION_ALIASES.get(entry["title"], "") if series == "hira_onc" else "")
+            or version["행정규칙일련번호"].rsplit(":", 1)[-1] != digest[:16]
+            or attachment["sha256"] != digest or last < start or start + offset < 1
+            or any(expected_url != value for value in (entry["source_url"], entry["hira_url"], attachment["hira_url"]))):
+        raise ValueError("심평원 책자의 링크 게시 허용 범위를 확인할 수 없습니다.")
+    official_endpoint(expected_url)
+    return {
+        "key": entry["block_identity"], "title": entry["title"], "body": "", "action": entry["action"],
+        "class_header": entry["class_header"], "effective_date": version["시행일자"],
+        "notice_number": version["발령번호"], "sequence": version["행정규칙일련번호"],
+        "source_name": attachment["original_name"], "hira_url": expected_url, "page_path": page,
+        **{key: entry[key] for key in SERIES_FIELDS if key in entry},
+        **({"aliases": entry["aliases"]} if entry.get("aliases") else {}),
+    }
+
+
+def count_criteria(documents) -> int:
+    return sum(bool(entry["class_no"]) for doc in documents for entry in doc["entries"])
+
+
+def note_source(source: dict, published: int, ledger_count: int | None, history: str,
+                unit: str, edition: str | None = None) -> None:
+    source.update(published_count=published, ledger_count=ledger_count, history=history, edition=edition,
+                  published_unit=unit, ledger_unit=unit)
+    if not published and source["id"] in PUBLIC_SOURCES and source["id"] != "hira-material-file":
+        source.update(status="not_collected", publish_mode="uncollected")
+
+
+def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_count=0, as_of=None):
+    sources = load_registry()
+    as_of = as_of or today_kst()
+    parse_date(as_of)
+    identifiers = {entry["block_identity"] for doc in chain(publication.documents, publication.hira_documents,
+                                                           series_documents) for entry in doc["entries"] if entry["class_no"]}
+    paths = {identifier: f"criteria/{quote(slug)}.html" for identifier, slug in page_slugs(list(identifiers)).items()}
+    members, books = {}, {}
+    benefit_note = notes.get(BENEFIT_SERIES, {})
+    horizon = None
+    if benefit_note:
+        first = benefit_note["first_issued"]
+        checked_through = benefit_note["checked_through"]
+        if parse_date(first) > parse_date(checked_through):
+            raise ValueError("보험급여 고시의 수록 범위를 확인할 수 없습니다.")
+        horizon = min(as_of, checked_through)
+    by_series = {series: [] for series in BOOKS}
+    for document in series_documents:
+        for entry in document["entries"]:
+            series, item = entry["series"], entry["block_identity"]
+            if series == BENEFIT_SERIES:
+                member = benefit_member(document, entry, paths[item], horizon)
+                key = (item, member["revision_id"])
+                if key in members:
+                    raise ValueError("보험급여 게시 개정 ID가 중복됩니다.")
+                members[key] = member
+            else:
+                record = approved_book_record(document, entry, paths[item])
+                key = (series, item, record["sequence"])
+                if key in books:
+                    raise ValueError("심평원 책자 게시 항목이 중복됩니다.")
+                books[key] = record
+                by_series[series].append(record)
+    by_id = {source["id"]: source for source in sources}
+    for source in sources:
+        note_source(source, 0, 0 if source["collect_mode"] == "uncollected" else None,
+                    "수록 이력 없음", "건")
+    drug_count = count_criteria(publication.documents)
+    note_source(by_id["37382"], drug_count, drug_count, "검증한 고시 변경 이력", "개정")
+    hira_count = count_criteria(publication.hira_documents)
+    note_source(by_id["hira-criteria"], hira_count, None, "검토한 약제 기준 일부", "기준")
+    if benefit_note:
+        history = (f'확인한 고시 발령 {benefit_note["first_issued"]}–{horizon} · '
+                   f'미배치 {benefit_note["unplaced"]:,}건 · 연속 이력 일부 미확인')
+        note_source(by_id["2105208"], len(members), benefit_note["ledger_rows"], history, "개정", horizon)
+    for series, (family, url, digest, _) in BOOKS.items():
+        if not by_series[series]:
+            continue
+        source = by_id[family]
+        date = max(row["baseline_date"] for row in by_series[series])
+        note_source(source, len(by_series[series]), notes[series]["ledger_rows"],
+                    "확인한 책자 1판 · 이전 및 이후 이력 미수록", "책자 링크", date)
+        source.update(ledger_unit="감사 원장 개정", edition_url=url, edition_sha256=digest)
+    material = by_id["hira-material-file"]
+    material.update(official_url=next(feed["official_url"] for feed in material["feeds"] if feed["role"] == "link"),
+                    history="질병군 별도보상 공식 링크 · 재료대 파일은 미수록")
+    qa_count = sum(not entry["class_no"] and "qa_source" in
+                   next(attachment for attachment in doc["attachments"] if attachment["ordinal"] == entry["attachment_ordinal"])
+                   for doc in publication.documents for entry in doc["entries"])
+    for identifier, label, scope, count, unit in (
+        ("reviewed-qa", "검토된 보충 질의응답", "질의응답 일부", qa_count, "첨부 항목"),
+        ("mfds-permits", "식품의약품안전처 의약품 허가사항", "식약처 허가사항", mfds_count, "품목"),
+    ):
+        supplemental = dict(id=identifier, label=label, scope_label=scope, status="published", publish_mode="full",
+                            phase="A", regime="건강보험 관련 참고자료", reference_history="", feeds=[])
+        note_source(supplemental, count, None, "검토된 게시 자료", unit)
+        if count:
+            sources.append(supplemental)
+    view = {"schema_version": 1, "as_of": as_of, "sources": sources,
+            "benefit_members": [members[key] for key in sorted(members)]}
+    view["build_id"] = sha256(canonical_json([view, [books[key] for key in sorted(books)]])).hexdigest()
+    validate_credential_fields(view)
+    return canonical_json(view), books
+
+
+def validate_semantic(staged, drug_rows: list[dict]) -> None:
+    folder = staged / "semantic"
+    if not folder.exists():
+        return
+    manifest = json.loads((folder / "index.json").read_bytes())
+    fields = {"item_id", "title", "page", "url", "valid_from", "hira", "chunk_start", "chunk_count"}
+    allowed = {(row["key"], row["title"], row["effective_date"]) for row in drug_rows}
+    if (file_sha256(folder / "index.bin") != manifest["binary_sha256"]
+            or any(row.keys() != fields
+                   or (row["item_id"], row["title"], row["valid_from"]) not in allowed
+                   for row in manifest["items"])):
+        raise ValueError("의미 검색 색인이 허용된 약제 급여기준 범위와 다릅니다.")
+
+
+def validate_staged(staged, coverage: bytes, books: dict) -> None:
+    folder = staged / "coverage"
+    data = folder / "phase1.json"
+    digest = sha256(coverage).hexdigest()
+    pin = f'<meta name="coverage-phase1" content="coverage/phase1.json" data-sha256="{digest}">'
+    if ({path.name for path in folder.iterdir()} != {"index.html", "phase1.json"}
+            or any(path.is_symlink() or not path.is_file() for path in folder.iterdir())
+            or data.read_bytes() != coverage or pin not in (staged / "index.html").read_text(encoding="utf-8")):
+        raise ValueError("게시할 수록 범위 파일 또는 홈의 지문이 일치하지 않습니다.")
+    view = json.loads(coverage)
+    rows = json.loads((staged / "search-index.json").read_bytes())
+    projected_books = [row for row in rows if row.get("series") in BOOKS]
+    actual_books = {(row["series"], row["key"], row["sequence"]): row for row in projected_books}
+    if len(actual_books) != len(projected_books) or actual_books != books:
+        raise ValueError("심평원 책자 검색 색인이 허용된 링크 투영과 다릅니다.")
+    benefit_rows = [row for row in rows if row.get("series") == BENEFIT_SERIES]
+    index = {(row["key"], row["sequence"].rsplit(":", 1)[-1]): row for row in benefit_rows}
+    if len(index) != len(benefit_rows) or len(index) != len(view["benefit_members"]):
+        raise ValueError("보험급여 개정과 검색 색인의 수가 다릅니다.")
+    for member in view["benefit_members"]:
+        row = index.get((member["item_id"], member["revision_id"]))
+        if (not row or row["page_path"] != member["page_path"] or row["source_url"] != member["official_url"]
+                or title_display(row["title"]) != member["title_display"]):
+            raise ValueError("보험급여 개정의 검색 색인 연결이 일치하지 않습니다.")
+    for row in chain(benefit_rows, projected_books):
+        page = staged / unquote(row["page_path"])
+        if not page.is_file() or page.is_symlink():
+            raise ValueError("게시할 급여기준 이력 페이지가 없습니다.")
+    for row in projected_books:
+        page = (staged / unquote(row["page_path"])).read_text(encoding="utf-8")
+        if (f'href="{escape(row["source_url"])}"' not in page
+                or 'class="notice-body"' in page or 'class="notice-table"' in page):
+            raise ValueError("심평원 책자 이력 페이지가 허용된 링크 게시 방식과 다릅니다.")
+    documents = json.loads((staged / "documents-index.json").read_bytes())
+    if any(any(str(row.get(field, "")).split("#")[0] in {book[1] for book in BOOKS.values()}
+               for field in ("source_url", "hira_url")) for row in documents):
+        raise ValueError("심평원 책자 항목이 관련 문서 검색 색인에 들어 있습니다.")
+    drug_rows = [row for row in rows if not row.get("series")]
+    counts = {"37382": sum(not row.get("hira_url") for row in drug_rows),
+              "hira-criteria": sum(bool(row.get("hira_url")) for row in drug_rows),
+              "2105208": len(benefit_rows), "reviewed-qa": sum(bool(row.get("publisher")) for row in documents)}
+    counts.update({family: sum(row["series"] == series for row in projected_books)
+                   for series, (family, _, _, _) in BOOKS.items()})
+    if any(source["published_count"] != counts[source["id"]] for source in view["sources"] if source["id"] in counts):
+        raise ValueError("수록 범위 등록부의 게시 집계와 검색 색인의 수가 다릅니다.")
+    validate_semantic(staged, drug_rows)

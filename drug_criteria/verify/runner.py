@@ -30,7 +30,8 @@ def validate_database(normalized: dict[str, dict]) -> list[str]:
     return verify_db.validate_database(normalized, DB_PATH)
 
 
-def validate(*, outline_warnings: list[str] | None = None, outline_infos: list[str] | None = None) -> list[str]:
+def validate(*, outline_warnings: list[str] | None = None, outline_infos: list[str] | None = None,
+             publication_check=None) -> list[str]:
     try:
         errors, normalized = verify_law.validate_law(
             RAW, NORMALIZED, DATA, outline_warnings, outline_infos=outline_infos,
@@ -53,6 +54,8 @@ def validate(*, outline_warnings: list[str] | None = None, outline_infos: list[s
     hira_rows, hira_errors = _published_hira_rows(notices, DATA)
     errors.extend(hira_errors)
     errors.extend(validate_class_names(notices, hira_rows, DATA / "drug_class_names.json"))
+    if publication_check is not None and not errors:
+        publication_check(notices, hira_rows)
     return errors
 
 

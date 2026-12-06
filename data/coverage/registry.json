@@ -1,0 +1,2405 @@
+[
+  {
+    "id": "001971",
+    "label": "국민건강보험법",
+    "publisher": "국회 제정 법률",
+    "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286213",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "국회 제정 법률",
+      "별도 첨부 미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제1호",
+    "reference_history": "66판 (연혁 63) · 6/2/3",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "001971-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286213",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "002813",
+    "label": "국민건강보험법 시행령 및 별표 2",
+    "publisher": "대통령령",
+    "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=292081",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "대통령령",
+      "HWP",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제1호",
+    "reference_history": "133판 (연혁 132) · 7/5/3",
+    "dependencies": [
+      "89623"
+    ],
+    "feeds": [
+      {
+        "id": "002813-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=292081",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "006696",
+    "label": "국민건강보험법 시행규칙",
+    "publisher": "보건복지부령",
+    "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=290599",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부령",
+      "HWP",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제1호",
+    "reference_history": "99판 (연혁 98) · 6/4/3",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "006696-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=290599",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "006697",
+    "label": "국민건강보험 요양급여의 기준에 관한 규칙 및 별표",
+    "publisher": "보건복지부령",
+    "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=291953",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부령",
+      "HWP",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제1호",
+    "reference_history": "77판 (연혁 75) · 4/2/4",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "006697-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=291953",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "001788",
+    "label": "의료법 제45조·제45조의2",
+    "publisher": "국회 제정 법률",
+    "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=279731",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "국회 제정 법률",
+      "별도 첨부 미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제1호",
+    "reference_history": "89판 (연혁 83) · 5/3/7",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "001788-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=279731",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "010431",
+    "label": "신의료기술평가에 관한 규칙",
+    "publisher": "보건복지부령",
+    "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=283063",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부령",
+      "HWP",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제1호",
+    "reference_history": "18판 (연혁 17) · 0/1/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "010431-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=283063",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "002029",
+    "label": "보건의료기본법 제44조",
+    "publisher": "국회 제정 법률",
+    "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=279701",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "국회 제정 법률",
+      "별도 첨부 미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제1호",
+    "reference_history": "22판 (연혁 20) · 3/3/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "002029-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=279701",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "37382",
+    "label": "요양급여의 적용기준 및 방법에 관한 세부사항(약제)",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288752",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "HWP",
+      "HWPX",
+      "PDF"
+    ],
+    "collect_mode": "checked",
+    "publish_mode": "full",
+    "status": "published",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "143판 (연혁 142) · 14/13/12",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "37382-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288752",
+        "role": "official"
+      }
+    ],
+    "scope_label": "약제 급여기준 일부"
+  },
+  {
+    "id": "2105208",
+    "label": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288946",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "행위",
+      "치료재료",
+      "약제",
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "HWP",
+      "HWPX",
+      "PDF",
+      "XLSX"
+    ],
+    "collect_mode": "checked",
+    "publish_mode": "full",
+    "status": "published",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "311판 (연혁 310) · 36/24/24",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "2105208-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288946",
+        "role": "official"
+      }
+    ],
+    "scope_label": "행위·치료재료 등 보험급여 기준 일부"
+  },
+  {
+    "id": "36723",
+    "label": "건강보험 행위 급여·비급여 목록표 및 급여 상대가치점수",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288582",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "HWPX",
+      "PDF, 심평원 전체판 XLSX"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "323판 (연혁 322) · 29/27/28",
+    "dependencies": [
+      "38049"
+    ],
+    "feeds": [
+      {
+        "id": "36723-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288582",
+        "role": "official"
+      },
+      {
+        "id": "36723-2",
+        "label": "수가기준 API",
+        "official_url": "https://www.data.go.kr/data/15021028/openapi.do",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "28658",
+    "label": "치료재료 급여·비급여 목록 및 급여상한금액표",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288936",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "치료재료"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "HWP",
+      "ZIP",
+      "XLSX",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "154판 (연혁 153) · 19/16/7",
+    "dependencies": [
+      "36723",
+      "28464"
+    ],
+    "feeds": [
+      {
+        "id": "28658-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288936",
+        "role": "official"
+      },
+      {
+        "id": "28658-2",
+        "label": "치료재료 API",
+        "official_url": "https://www.data.go.kr/data/3074384/openapi.do",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "26307",
+    "label": "약제 급여 목록 및 급여 상한금액표",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288680",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "XLSX"
+    ],
+    "collect_mode": "audit",
+    "publish_mode": "audit",
+    "status": "audit",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "153판 (연혁 152) · 18/16/12",
+    "dependencies": [
+      "28464"
+    ],
+    "feeds": [
+      {
+        "id": "26307-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288680",
+        "role": "official"
+      },
+      {
+        "id": "26307-2",
+        "label": "약가기준 API",
+        "official_url": "https://www.data.go.kr/data/15054445/openapi.do",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "36163",
+    "label": "한약제제 급여목록 및 상한금액표",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000287748",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "XLSX"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "84판 (연혁 83) · 5/5/4",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "36163-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000287748",
+        "role": "official"
+      },
+      {
+        "id": "36163-2",
+        "label": "한방약가 API",
+        "official_url": "https://www.data.go.kr/data/15054445/openapi.do",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "38049",
+    "label": "건강보험요양급여비용의 내역",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000287058",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "18판 (연혁 17) · 1/1/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "38049-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000287058",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "72306",
+    "label": "치료재료의 허가·신고 또는 인정범위 초과 사용에 관한 절차 및 방법 등에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000233858",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "치료재료"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "3판 (연혁 2) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "72306-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000233858",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "43592",
+    "label": "선별급여 지정 및 실시 등에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288992",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "HWP",
+      "HWPX",
+      "PDF"
+    ],
+    "collect_mode": "audit",
+    "publish_mode": "audit",
+    "status": "audit",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "199판 (연혁 198) · 27/12/13",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "43592-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288992",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "36368",
+    "label": "본인일부부담금 산정특례에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288848",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "HWP",
+      "HWPX",
+      "PDF",
+      "ZIP"
+    ],
+    "collect_mode": "audit",
+    "publish_mode": "audit",
+    "status": "audit",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "50판 (연혁 49) · 1/2/4",
+    "dependencies": [
+      "37389"
+    ],
+    "feeds": [
+      {
+        "id": "36368-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288848",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "28453",
+    "label": "조혈모세포이식의 요양급여에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000217609",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "HWP"
+    ],
+    "collect_mode": "audit",
+    "publish_mode": "audit",
+    "status": "audit",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "8판 (연혁 7) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "28453-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000217609",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "65226",
+    "label": "심실 보조장치 치료술의 요양급여에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288578",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "HWP",
+      "HWPX",
+      "PDF"
+    ],
+    "collect_mode": "audit",
+    "publish_mode": "audit",
+    "status": "audit",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "4판 (연혁 3) · 2/0/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "65226-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288578",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "26308",
+    "label": "허가 또는 신고범위 초과 약제 비급여 사용승인에 관한 기준 및 절차",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000191300",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "HWP",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "4판 (연혁 3) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "26308-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000191300",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "62821",
+    "label": "임상연구의 요양급여 적용에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000286024",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "7판 (연혁 6) · 1/1/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "62821-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000286024",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "36762",
+    "label": "행위·치료재료 등의 결정 및 조정기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000285736",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위",
+      "치료재료"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "23판 (연혁 22) · 1/0/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "36762-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000285736",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "39548",
+    "label": "약제의 결정 및 조정 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000283422",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "24판 (연혁 23) · 0/2/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "39548-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000283422",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "28464",
+    "label": "약제 및 치료재료의 비용에 대한 결정기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000005120",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "약제",
+      "치료재료"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "HWP"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "5판 (연혁 4) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "28464-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000005120",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "69881",
+    "label": "요양급여대상·비급여대상 여부 확인의 절차와 방법 등에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000214999",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위",
+      "치료재료"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "4판 (연혁 3) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "69881-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000214999",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "84673",
+    "label": "요양급여 대상 여부의 확인 방법 및 절차 등에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000219938",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "1판 (연혁 0) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "84673-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000219938",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "37389",
+    "label": "요양급여비용 청구방법, 심사청구서·명세서서식 및 작성요령",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288948",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "93판 (연혁 92) · 11/6/10",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "37389-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288948",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "28454",
+    "label": "요양급여비용 심사·지급업무 처리기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000234078",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "9판 · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "28454-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000234078",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "89623",
+    "label": "외래진료 본인부담차등 기준 등에 관한 고시",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000243466",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "1판 · 1/0/0",
+    "dependencies": [
+      "002813",
+      "37389"
+    ],
+    "feeds": [
+      {
+        "id": "89623-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000243466",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "34183",
+    "label": "본인부담상한액 기준보험료의 산정기준 등에 관한 고시",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000259758",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "17판 (연혁 16) · 1/1/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "34183-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000259758",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "40494",
+    "label": "만성질환관리에 대한 요양급여비용의 가산지급기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000219942",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "5판 (연혁 4) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "40494-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000219942",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "28159",
+    "label": "요양급여의 적정성평가 및 요양급여비용의 가감지급 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000219940",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "7판 · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "28159-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000219940",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "50669",
+    "label": "의료질평가지원금 산정을 위한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000281092",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "20판 (연혁 19) · 1/1/2",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "50669-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000281092",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "37221",
+    "label": "요양비의 보험급여 기준 및 방법",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288522",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "24판 (연혁 23) · 2/0/2",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "37221-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000288522",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "28462",
+    "label": "장애인보조기기 보험급여 기준 등 세부사항",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000276312",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "치료재료"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "22판 (연혁 21) · 2/0/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "28462-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000276312",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "78977",
+    "label": "장애인 보조기기 급여제품 및 결정가격 고시",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000276300",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "치료재료"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "11판 (연혁 10) · 2/1/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "78977-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000276300",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "39483",
+    "label": "장애인 전동보조기기 급여제품 및 결정가격 고시",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2200000079257",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "치료재료"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "24판 (연혁 24) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "39483-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2200000079257",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "36725",
+    "label": "임신·출산 진료비 지급 등에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000277954",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "21판 (연혁 20) · 2/1/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "36725-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000277954",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "38208",
+    "label": "건강검진 실시기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000272270",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "21판 (연혁 20) · 0/1/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "38208-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000272270",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "33872",
+    "label": "암검진 실시기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000286910",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "21판 · 2/1/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "33872-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000286910",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "2090948",
+    "label": "비급여 진료비용 등의 고지 지침",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000230772",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "HWP"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "5판 (연혁 4) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "2090948-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000230772",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "54511",
+    "label": "비급여 진료비용 등의 보고 및 공개에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000274952",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "10판 (연혁 9) · 0/1/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "54511-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000274952",
+        "role": "official"
+      },
+      {
+        "id": "54511-2",
+        "label": "비급여진료비 API",
+        "official_url": "https://www.data.go.kr/data/15001700/openapi.do",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "44343",
+    "label": "신의료기술의 안전성·유효성 평가결과 고시",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000289186",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "155판 (연혁 154) · 8/10/8",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "44343-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000289186",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "58981",
+    "label": "평가 유예 신의료기술 고시",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000289188",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "43판 · 7/10/8",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "58981-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000289188",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "66912",
+    "label": "혁신의료기술의 평가와 실시 등에 관한 규정",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000268218",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "6판 · 0/1/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "66912-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000268218",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "81787",
+    "label": "건강보험 시범사업 추진절차 및 평가에 대한 훈령",
+    "publisher": "보건복지부 훈령",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000255486",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 훈령",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "2판 (연혁 1) · 0/1/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "81787-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000255486",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "74588",
+    "label": "진료의뢰·회송 중계시스템 운영 등에 관한 세부사항",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000273788",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "4판 · 1/0/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "74588-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000273788",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "32048",
+    "label": "요양기관 간 동일성분 의약품 중복투약 관리에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000002343",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "2판 · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "32048-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000002343",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-criteria",
+    "label": "보험인정기준 · 고시 탭",
+    "publisher": "심평원 게시 기준, 원문은 주로 복지부 고시",
+    "official_url": "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "행위",
+      "치료재료",
+      "약제",
+      "일반"
+    ],
+    "document_types": [
+      "심평원 게시 기준, 원문은 주로 복지부 고시",
+      "HTML, 첨부별 상이"
+    ],
+    "collect_mode": "checked",
+    "publish_mode": "full",
+    "status": "published",
+    "reuse_basis": "확인된 국가 고시 원문은 제7조제2호, 편집·설명은 별도",
+    "reference_history": "수시 · 4,622 항목 표시, 판 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-criteria-1",
+        "label": "심평원 고시 탭",
+        "official_url": "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410",
+        "role": "official"
+      }
+    ],
+    "scope_label": "심평원 약제 기준 일부"
+  },
+  {
+    "id": "hira-interpretation",
+    "label": "보험인정기준 · 행정해석",
+    "publisher": "복지부 등 해석을 심평원이 게시",
+    "official_url": "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410&tabGbn=02&decIteTpCd=02&searchYn=Y",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위",
+      "치료재료",
+      "약제",
+      "일반"
+    ],
+    "document_types": [
+      "복지부 등 해석을 심평원이 게시",
+      "HTML, 그 밖의 형식 미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "원 발행 주체와 자료별 미확인",
+    "reference_history": "수시 · 2,454 항목 표시, 판 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-interpretation-1",
+        "label": "행정해석 탭",
+        "official_url": "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410&tabGbn=02&decIteTpCd=02&searchYn=Y",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-guideline",
+    "label": "심사지침 · 본문 및 개정 공고",
+    "publisher": "심평원 공고·게시 기준",
+    "official_url": "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410&tabGbn=09&decIteTpCd=09&searchYn=Y",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "행위",
+      "치료재료",
+      "약제",
+      "일반"
+    ],
+    "document_types": [
+      "심평원 공고",
+      "HTML",
+      "HWP",
+      "HWPX",
+      "PDF"
+    ],
+    "collect_mode": "checked",
+    "publish_mode": "link",
+    "status": "link",
+    "reuse_basis": "개별 공고 표시 확인, 전자자료 제4유형",
+    "reference_history": "수시 · 본문 탭 200건, 법제처 판 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-guideline-1",
+        "label": "심사지침 탭",
+        "official_url": "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410&tabGbn=09&decIteTpCd=09&searchYn=Y",
+        "role": "official"
+      }
+    ],
+    "scope_label": "심평원 심사지침 일부(제목·분류)"
+  },
+  {
+    "id": "hira-review-cases",
+    "label": "공개심의사례",
+    "publisher": "심평원 게시 심의사례",
+    "official_url": "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410&tabGbn=10&decIteTpCd=10&searchYn=Y",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위",
+      "치료재료",
+      "약제",
+      "일반"
+    ],
+    "document_types": [
+      "심평원 게시 심의사례",
+      "HTML, 첨부별 상이"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "개별 자료 표시",
+    "reference_history": "수시 · 1,222 항목 표시, 판 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-review-cases-1",
+        "label": "심의사례 탭",
+        "official_url": "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410&tabGbn=10&decIteTpCd=10&searchYn=Y",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-case-guideline",
+    "label": "심사사례지침",
+    "publisher": "심평원 게시 사례지침",
+    "official_url": "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410&tabGbn=17&decIteTpCd=17&searchYn=Y",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위",
+      "치료재료",
+      "약제",
+      "일반"
+    ],
+    "document_types": [
+      "심평원 게시 사례지침",
+      "HTML, 첨부 형식 미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "개별 자료 표시",
+    "reference_history": "수시 · 65 항목 표시, 판 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-case-guideline-1",
+        "label": "심사사례지침 탭",
+        "official_url": "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrList.do?pgmid=HIRAA030069000410&tabGbn=17&decIteTpCd=17&searchYn=Y",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-oncology",
+    "label": "암환자에게 처방·투여하는 약제에 대한 요양급여의 적용기준 및 방법에 관한 세부사항",
+    "publisher": "심평원장 공고 · 급여규칙 제5조제4항 위임",
+    "official_url": "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030023010000",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "심평원장 공고",
+      "HTML",
+      "HWP",
+      "HWPX",
+      "PDF"
+    ],
+    "collect_mode": "checked",
+    "publish_mode": "link",
+    "status": "link",
+    "reuse_basis": "제7조 적용 미확인, 전자자료 제4유형",
+    "reference_history": "수시 · 포털 항암제공고 299 항목, 법제처 판 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-oncology-1",
+        "label": "심평원 항암 공고",
+        "official_url": "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030023010000",
+        "role": "official"
+      },
+      {
+        "id": "hira-oncology-2",
+        "label": "승인절차 별표 포함 공고",
+        "official_url": "https://www.hira.or.kr/bbsDummy.do?brdBltNo=45659&brdScnBltNo=4&pgmid=HIRAA030023010000",
+        "role": "official"
+      }
+    ],
+    "scope_label": "심평원 항암요법 일부(제목·분류)"
+  },
+  {
+    "id": "hira-off-label-drug",
+    "label": "허가초과 약제 비급여 사용 승인·불승인 사례 및 운영규정",
+    "publisher": "심평원 공개 공지·기관 운영규정",
+    "official_url": "https://www.hira.or.kr/bbsDummy.do?brdBltNo=12241&brdScnBltNo=4&pgmid=HIRAA020002000100",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "심평원 공개 공지",
+      "XLS 계열",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "개별 표시 미확인",
+    "reference_history": "수시 · 202605·202609 사례 확인, 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-off-label-drug-1",
+        "label": "승인·불승인 사례",
+        "official_url": "https://www.hira.or.kr/bbsDummy.do?brdBltNo=12241&brdScnBltNo=4&pgmid=HIRAA020002000100",
+        "role": "official"
+      },
+      {
+        "id": "hira-off-label-drug-2",
+        "label": "운영규정",
+        "official_url": "https://repository.hira.or.kr/handle/2019.oak/3320",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "nhis-conversion",
+    "label": "연도별 환산지수 결정 현황",
+    "publisher": "국민건강보험공단 경영공시",
+    "official_url": "https://www.nhis.or.kr/announce/wbhaec11413m01.do",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "국민건강보험공단 경영공시",
+      "HTML"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "공공누리 유형 미확인",
+    "reference_history": "연도별 · 법제처 판 해당 없음",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "nhis-conversion-1",
+        "label": "공단 자율공시",
+        "official_url": "https://www.nhis.or.kr/announce/wbhaec11413m01.do",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-fee-file",
+    "label": "의·치과·한방·약국 수가파일",
+    "publisher": "심평원 공개 참고파일",
+    "official_url": "https://www.hira.or.kr/bbsDummy.do?brdBltNo=12381&brdScnBltNo=4&pgmid=HIRAA020002000100",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "심평원 공개 참고파일",
+      "XLSX ",
+      " 게시판 아이콘은 XLS"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "파일 개별 유형 미확인, API 제1유형+제3자",
+    "reference_history": "수시 · 전체판 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-fee-file-1",
+        "label": "20261201 전체판 게시",
+        "official_url": "https://www.hira.or.kr/bbsDummy.do?brdBltNo=12381&brdScnBltNo=4&pgmid=HIRAA020002000100",
+        "role": "verification"
+      },
+      {
+        "id": "hira-fee-file-2",
+        "label": "수가기준 API",
+        "official_url": "https://www.data.go.kr/data/15021028/openapi.do",
+        "role": "verification"
+      }
+    ]
+  },
+  {
+    "id": "hira-material-file",
+    "label": "치료재료 재료대 파일 및 질병군 별도보상 코드",
+    "publisher": "심평원 공개 참고파일",
+    "official_url": "https://www.hira.or.kr/rc/drug/insuadtcrtr/bbsView.do?brdBltNo=53054&brdScnBltNo=4&pgmid=HIRAA030069000400",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "치료재료"
+    ],
+    "document_types": [
+      "심평원 공개 참고파일",
+      "XLSX ",
+      " 별도보상 XLS 계열"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "link",
+    "status": "link",
+    "reuse_basis": "파일 개별 유형 미확인, API 제1유형+제3자",
+    "reference_history": "수시 · 전체판 전수 미확인",
+    "dependencies": [
+      "28658",
+      "36723",
+      "28464"
+    ],
+    "feeds": [
+      {
+        "id": "hira-material-file-1",
+        "label": "재료대 파일",
+        "official_url": "https://www.hira.or.kr/rc/drug/insuadtcrtr/bbsView.do?brdBltNo=53054&brdScnBltNo=4&pgmid=HIRAA030069000400",
+        "role": "verification"
+      },
+      {
+        "id": "hira-material-file-2",
+        "label": "별도보상 코드",
+        "official_url": "https://www.hira.or.kr/bbsDummy.do?brdBltNo=12391&brdScnBltNo=4&pgmid=HIRAA020002000100",
+        "role": "link"
+      },
+      {
+        "id": "hira-material-file-3",
+        "label": "치료재료 API",
+        "official_url": "https://www.data.go.kr/data/3074384/openapi.do",
+        "role": "verification"
+      }
+    ]
+  },
+  {
+    "id": "hira-drug-price-file",
+    "label": "약제급여목록표 · 공개용 약가파일",
+    "publisher": "심평원 공개 참고파일",
+    "official_url": "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030014050000",
+    "phase": "A",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "심평원 공개 참고파일",
+      "XLSX"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "파일 개별 유형 미확인, API 제1유형+제3자",
+    "reference_history": "월별 게시 · 목록 234건 표시, 고유 전체판 수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-drug-price-file-1",
+        "label": "약가 목록",
+        "official_url": "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030014050000",
+        "role": "verification"
+      },
+      {
+        "id": "hira-drug-price-file-2",
+        "label": "20261201 공개용",
+        "official_url": "https://www.hira.or.kr/bbsDummyKR.do?pgmid=HIRAA030014050000&brdScnBltNo=4&brdBltNo=1712",
+        "role": "verification"
+      },
+      {
+        "id": "hira-drug-price-file-3",
+        "label": "약가기준 API",
+        "official_url": "https://www.data.go.kr/data/15054445/openapi.do",
+        "role": "verification"
+      }
+    ]
+  },
+  {
+    "id": "hira-flexible-price",
+    "label": "약가유연계약제 대상 공고 및 인가자용 약가파일",
+    "publisher": "복지부 공고·심평원 제한 제공",
+    "official_url": "https://www.hira.or.kr/bbsDummyKR.do?pgmid=HIRAA030014050000&brdScnBltNo=4&brdBltNo=1712",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "복지부 공고",
+      "인가자용 형식 미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "복지부 공고 자체 제7조제2호, 제한 자료 재사용 미확인",
+    "reference_history": "20260421 공고를 심평원이 인용, 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-flexible-price-1",
+        "label": "공고 인용 및 접근 안내",
+        "official_url": "https://www.hira.or.kr/bbsDummyKR.do?pgmid=HIRAA030014050000&brdScnBltNo=4&brdBltNo=1712",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-essential-drugs",
+    "label": "퇴장방지의약품 목록",
+    "publisher": "심평원 게시 목록",
+    "official_url": "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030019000000",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "심평원 게시 목록",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "개별 표시 미확인",
+    "reference_history": "월별 게시, 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-essential-drugs-1",
+        "label": "퇴장방지의약품",
+        "official_url": "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030019000000",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-low-cost-substitution",
+    "label": "저가약 대체조제 장려금 지급대상 목록",
+    "publisher": "심평원 게시 목록",
+    "official_url": "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030015000000",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "심평원 게시 목록",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "개별 표시 미확인",
+    "reference_history": "월별 게시, 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-low-cost-substitution-1",
+        "label": "저가약 대체조제",
+        "official_url": "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030015000000",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-new-drg",
+    "label": "신포괄지불제도 지침 및 신포괄기준정보",
+    "publisher": "복지부·심평원 시범사업 지침 및 심평원 공개 데이터",
+    "official_url": "https://repository.hira.or.kr/handle/2019.oak/3461",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "복지부",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "지침·API 개별 표시 확인",
+    "reference_history": "사업별 수시, 법제처 판 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-new-drg-1",
+        "label": "신포괄지불제도 지침",
+        "official_url": "https://repository.hira.or.kr/handle/2019.oak/3461",
+        "role": "official"
+      },
+      {
+        "id": "hira-new-drg-2",
+        "label": "신포괄기준 API",
+        "official_url": "https://www.data.go.kr/data/15040343/openapi.do",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-pilots",
+    "label": "그 밖의 수가 시범·지원사업 지침",
+    "publisher": "복지부 지침·심평원 공지",
+    "official_url": "https://www.hira.or.kr/bbsDummy.do?brdBltNo=12025&brdScnBltNo=4&pgmid=HIRAA020002000100",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "복지부 지침",
+      "HWP",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "지침·첨부별 확인",
+    "reference_history": "사업별 수시, 사업·판 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-pilots-1",
+        "label": "일차의료 방문진료 의과·한의",
+        "official_url": "https://www.hira.or.kr/bbsDummy.do?brdBltNo=12025&brdScnBltNo=4&pgmid=HIRAA020002000100",
+        "role": "official"
+      },
+      {
+        "id": "hira-pilots-2",
+        "label": "질환별 재택관리",
+        "official_url": "https://www.hira.or.kr/bbsDummy.do?brdBltNo=12170&brdScnBltNo=4&pgmid=HIRAA020002000100",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-noncovered-prices",
+    "label": "비급여진료비정보조회서비스",
+    "publisher": "심평원 공개 데이터",
+    "official_url": "https://www.data.go.kr/data/15001700/openapi.do",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위"
+    ],
+    "document_types": [
+      "심평원 공개 데이터",
+      "REST XML"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "API 상세 페이지 조건",
+    "reference_history": "API 갱신 공시 참조 · 법제처 판 해당 없음",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-noncovered-prices-1",
+        "label": "비급여진료비 API",
+        "official_url": "https://www.data.go.kr/data/15001700/openapi.do",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-reference-books",
+    "label": "급여기준·심사지침 및 요양급여비용 편람",
+    "publisher": "심평원 기관 편집물",
+    "official_url": "https://www.hira.or.kr/ebooksc/2024/08/BZ202408140370897.pdf",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "행위",
+      "치료재료",
+      "약제",
+      "일반"
+    ],
+    "document_types": [
+      "심평원 기관 편집물",
+      "PDF"
+    ],
+    "collect_mode": "audit",
+    "publish_mode": "audit",
+    "status": "audit",
+    "reuse_basis": "전자자료 제4유형 표시, 개별 판권면 확인",
+    "reference_history": "판별 발간, 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-reference-books-1",
+        "label": "세부사항·심사지침",
+        "official_url": "https://www.hira.or.kr/ebooksc/2024/08/BZ202408140370897.pdf",
+        "role": "official"
+      },
+      {
+        "id": "hira-reference-books-2",
+        "label": "202601 요양급여비용",
+        "official_url": "https://www.hira.or.kr/ebooksc/2026/02/BZ202602273023260.pdf",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-material-guide",
+    "label": "치료재료 건강보험 가이드맵",
+    "publisher": "심평원 게시 안내·편집물",
+    "official_url": "https://www.hira.or.kr/ebooksc/2024/12/BZ202412230959380.pdf",
+    "phase": "B",
+    "regime": "건강보험",
+    "domains": [
+      "치료재료"
+    ],
+    "document_types": [
+      "심평원 게시 안내",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "전자자료 제4유형 표시, 개별 판권면 확인",
+    "reference_history": "2024년 게시본 확인, 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-material-guide-1",
+        "label": "치료재료 건강보험 가이드맵",
+        "official_url": "https://www.hira.or.kr/ebooksc/2024/12/BZ202412230959380.pdf",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "001780",
+    "label": "의료급여법",
+    "publisher": "국회 제정 법률",
+    "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=252715",
+    "phase": "C",
+    "regime": "의료급여",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "국회 제정 법률",
+      "별도 첨부 미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제1호",
+    "reference_history": "37판 (연혁 35) · 3/1/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "001780-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=252715",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "004487",
+    "label": "의료급여법 시행령 및 별표",
+    "publisher": "대통령령",
+    "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=280521",
+    "phase": "C",
+    "regime": "의료급여",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "대통령령",
+      "HWP",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제1호",
+    "reference_history": "53판 (연혁 52) · 3/2/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "004487-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=280521",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "007867",
+    "label": "의료급여법 시행규칙 및 별표",
+    "publisher": "보건복지부령",
+    "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=288079",
+    "phase": "C",
+    "regime": "의료급여",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부령",
+      "HWP",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제1호",
+    "reference_history": "59판 (연혁 58) · 2/4/2",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "007867-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=288079",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "37499",
+    "label": "의료급여수가의 기준 및 일반기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000281444",
+    "phase": "C",
+    "regime": "의료급여",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "59판 (연혁 58) · 2/3/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "37499-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000281444",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "37501",
+    "label": "선택의료급여기관 적용 대상자 및 이용 절차 등에 관한 규정",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000196650",
+    "phase": "C",
+    "regime": "의료급여",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "6판 (연혁 5) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "37501-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000196650",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "37502",
+    "label": "임신·출산 진료비 등의 의료급여기준 및 방법",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000282172",
+    "phase": "C",
+    "regime": "의료급여",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "24판 (연혁 23) · 0/0/1",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "37502-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000282172",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "86920",
+    "label": "의료급여 대상 여부의 확인 방법 및 절차 등에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000230548",
+    "phase": "C",
+    "regime": "의료급여",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "1판 (연혁 0) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "86920-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000230548",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "95367",
+    "label": "의료급여 외래진료 본인부담차등 기준 등에 관한 고시",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000271124",
+    "phase": "C",
+    "regime": "의료급여",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "1판 · 0/1/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "95367-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000271124",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "37503",
+    "label": "의료급여기관 간 동일성분 의약품 중복투약 관리에 관한 기준",
+    "publisher": "보건복지부 고시",
+    "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000217380",
+    "phase": "C",
+    "regime": "의료급여",
+    "domains": [
+      "약제"
+    ],
+    "document_types": [
+      "보건복지부 고시",
+      "미확인"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "제7조제2호",
+    "reference_history": "6판 (연혁 5) · 0/0/0",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "37503-1",
+        "label": "법제처",
+        "official_url": "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000217380",
+        "role": "official"
+      }
+    ]
+  },
+  {
+    "id": "hira-medical-aid-manual",
+    "label": "의료급여 실무편람",
+    "publisher": "심평원 게시 편람",
+    "official_url": "https://www.hira.or.kr/ebooksc/2025/03/BZ202503311390224.pdf",
+    "phase": "C",
+    "regime": "의료급여",
+    "domains": [
+      "일반"
+    ],
+    "document_types": [
+      "심평원 게시 편람",
+      "PDF"
+    ],
+    "collect_mode": "uncollected",
+    "publish_mode": "uncollected",
+    "status": "not_collected",
+    "reuse_basis": "전자자료는 표시된 유형, 개별본 미확인",
+    "reference_history": "2025년판 확인 · 전수 미확인",
+    "dependencies": [],
+    "feeds": [
+      {
+        "id": "hira-medical-aid-manual-1",
+        "label": "심평원 실무편람",
+        "official_url": "https://www.hira.or.kr/ebooksc/2025/03/BZ202503311390224.pdf",
+        "role": "official"
+      }
+    ]
+  }
+]

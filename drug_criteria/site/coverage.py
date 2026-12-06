@@ -1,0 +1,121 @@
+from collections import defaultdict
+from html import escape
+from pathlib import Path
+
+from drug_criteria.contracts.coverage_display import BENEFIT_DOMAINS
+from drug_criteria.site.assets import ASSETS, compact_css
+
+
+MODE_LABELS = {"full": "본문", "link": "공식 링크", "audit": "검증 전용", "uncollected": "미수록"}
+DATE_CONTROL = (
+    '<div class="coverage-date"><label for="care-date">진료일</label> '
+    '<input id="care-date" type="date" min="0001-01-01" max="9999-12-31" '
+    'aria-describedby="care-date-scope care-date-error"> '
+    '<span id="care-date-today"></span> <span id="care-date-scope">보험급여 기준 이력에 적용</span>'
+    '<p id="care-date-error" role="status" hidden></p></div>'
+)
+
+
+def coverage_style() -> str:
+    return f"<style>{compact_css('coverage.css')}</style>"
+
+
+def date_script() -> str:
+    return "<script>" + (ASSETS / "coverage-date.js").read_text(encoding="utf-8") + "</script>"
+
+
+def scope_markup(view: dict) -> str:
+    labels = [source["scope_label"] for source in view["sources"]
+              if source.get("scope_label") and source["published_count"]]
+    return (f'<p id="search-scope">{escape(" · ".join(labels) or "수록된 검색 자료 없음")} '
+            '<a href="coverage/index.html" data-coverage-link>수록 범위</a></p>')
+
+
+def state_markup(member: dict) -> str:
+    proof = max((item["checked_through"] for item in member["proof"]), default="")
+    fields = {"kind": member["kind"], "start": member["valid_from"], "end": member["valid_to"],
+              "unverified": member["unverified_from"], "checked": proof}
+    attributes = " ".join(f'data-{name}="{escape(value or "")}"' for name, value in fields.items())
+    return f'<span class="coverage-state" data-coverage-state {attributes} hidden></span>'
+
+
+def benefit_catalog(members: list[dict]) -> str:
+    domains = defaultdict(lambda: defaultdict(list))
+    by_item = defaultdict(list)
+    for member in members:
+        by_item[member["item_id"]].append(member)
+    anchors = {}
+    for revisions in by_item.values():
+        revisions.sort(key=lambda row: (row["valid_from"] or "", row["official_url"].split("=")[-1] + ":" + row["revision_id"]), reverse=True)
+        for number, member in enumerate(revisions, 1):
+            anchors[member["item_id"], member["revision_id"]] = number
+    for member in members:
+        path = tuple(member["path_display"])
+        chapter = path if member["domain"] == "미분류" else path[1:]
+        domains[member["domain"]][chapter].append(member)
+    sections = []
+    for domain in BENEFIT_DOMAINS:
+        if domain not in domains:
+            continue
+        chapters = []
+        for path, rows in sorted(domains[domain].items()):
+            title = f'<h4>{escape(" › ".join(path))}</h4>' if path else ""
+            items = []
+            for member in sorted(rows, key=lambda row: (row["title_display"], row["valid_from"] or "")):
+                original = escape(member["page_path"])
+                number = anchors[member["item_id"], member["revision_id"]]
+                start = member["valid_from"]
+                date = f'{start[:4]}-{start[4:6]}-{start[6:]} 시행' if start else "시행일 미상"
+                items.append(
+                    f'<li><a href="{original}#revision-{number}">{escape(member["title_display"])}</a> '
+                    f'<span class="meta">{date}</span> {state_markup(member)}</li>'
+                )
+            chapters.append(title + "<ul>" + "".join(items) + "</ul>")
+        sections.append(f'<section><h3>{domain}</h3>{"".join(chapters)}</section>')
+    return ('<details class="catalog" id="mohw_benefit">'
+            f'<summary><h2>보험급여 기준 이력 {len(members):,}건</h2></summary>{"".join(sections)}</details>')
+
+
+def write_coverage(public: Path, content: bytes, view: dict) -> None:
+    folder = public / "coverage"
+    folder.mkdir()
+    (folder / "phase1.json").write_bytes(content)
+    rows = []
+    for source in view["sources"]:
+        label = escape(source["label"])
+        links = []
+        for feed in source["feeds"]:
+            if feed["role"] == "verification":
+                continue
+            links.append(f'<a href="{escape(feed["official_url"])}">{escape(feed["label"])}</a>')
+        if source.get("edition_url"):
+            links.insert(0, f'<a href="{escape(source["edition_url"])}">확인한 책자 원문</a>')
+        history = escape(source["history"])
+        reference = escape(source["reference_history"])
+        edition = source["edition"]
+        if edition:
+            history = f"{edition} 기준 · {history}"
+        if reference:
+            history += f'<br><span class="meta">출처 이력 {reference}</span>'
+        counts = []
+        for field, name in (("ledger", "원장"), ("published", "게시")):
+            count = source[f"{field}_count"]
+            counts.append(f'{name} {count:,}{escape(source[f"{field}_unit"])}' if count is not None else f"{name} 미확인")
+        mode = MODE_LABELS[source["publish_mode"]]
+        rows.append(
+            f'<tr><th scope="row">{label}<div class="coverage-links">{" · ".join(links)}</div></th>'
+            f'<td>{source["phase"]}<br><span class="meta">{escape(source["regime"])}</span></td>'
+            f'<td>{mode}</td><td>{history}</td><td>{"<br>".join(counts)}</td></tr>'
+        )
+    page = (
+        '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<title>수록 범위</title><style>{compact_css("site.css")}</style>{coverage_style()}'
+        '</head><body><nav aria-label="탐색"><a href="../" data-coverage-link>급여기준 검색</a></nav>'
+        f'<main><h1>수록 범위</h1><p class="meta">게시 자료 기준일 {view["as_of"]} (한국 시간)</p>'
+        '<div class="coverage-table" tabindex="0" role="region" aria-label="자료별 수록 범위">'
+        '<table><thead><tr><th scope="col">자료</th><th scope="col">단계</th><th scope="col">게시 방식</th>'
+        '<th scope="col">이력 범위</th><th scope="col">원장·게시 수</th></tr></thead>'
+        f'<tbody>{"".join(rows)}</tbody></table></div></main>{date_script()}</body></html>\n'
+    )
+    (folder / "index.html").write_text(page, encoding="utf-8")

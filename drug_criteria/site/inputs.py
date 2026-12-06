@@ -18,6 +18,7 @@ class SiteInputs:
     mfds_items: tuple[tuple[str, dict], ...] | None
     series_documents: list[dict] = field(default_factory=list)
     series_notes: dict[str, dict] = field(default_factory=dict)
+    coverage: bytes | None = None
 
 
 def read_last_success_date(path: Path) -> str:

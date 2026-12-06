@@ -12,6 +12,7 @@ from drug_criteria.contracts.site_series import (
 )
 from drug_criteria.search.names import HANGUL, iso_date, title_head
 from drug_criteria.site.assets import ASSETS, compact_css
+from drug_criteria.site.coverage import DATE_CONTROL, coverage_style, date_script, state_markup
 from drug_criteria.site.metadata import FOOTER_LABEL_PLACEHOLDER, json_ld, social_meta
 from drug_criteria.site.presentation.body import criterion_body_html
 from drug_criteria.site.urls import REPO_URL, SITE_NAME, SITE_URL, official_hira_url, page_slugs
@@ -52,8 +53,18 @@ def page_description(items: list[dict], names: dict | None) -> str:
 
 def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | None = None,
                   related: list[tuple[str, str]] = (), siblings: list[tuple[str, str]] = (),
-                  heading: str | None = None, class_label: str | None = None) -> str:
+                  heading: str | None = None, class_label: str | None = None, *,
+                  coverage_members: dict | None = None) -> str:
     title = newest["title"]
+    members = coverage_members or {}
+    def member_for(record):
+        if record.get("series") == "mohw_benefit":
+            return members.get((record["identity"], record["sequence"].rsplit(":", 1)[-1]))
+        return None
+
+    current = member_for(newest)
+    if current is not None:
+        heading = f'{current["title_display"]} · {newest["series_label"]}'
     heading = heading or page_heading(title_head(title) or title, names)
     series = newest.get("series")
     description = page_description(items, names)
@@ -74,6 +85,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             {"@type": "ListItem", "position": 2, "name": title, "item": canonical},
         ]},
     ]
+    coverage_link = " data-coverage-link" if coverage_members is not None else ""
     parts = [
         '<!doctype html>',
         '<html lang="ko"><head><meta charset="utf-8">'
@@ -84,11 +96,14 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         *social_meta(heading, description, canonical, "article"),
         f'<link rel="canonical" href="{html_escape(canonical)}">',
         json_ld({"@context": "https://schema.org", "@graph": graph}),
-        f"<style>{compact_css('site.css')}{compact_css('criterion.css')}</style></head><body>",
-        f'<nav class="crumbs meta"><a href="../">{site_name}</a> › '
+        f"<style>{compact_css('site.css')}{compact_css('criterion.css')}</style>"
+        + (coverage_style() if current is not None else "") + "</head><body>",
+        f'<nav class="crumbs meta"><a href="../"{coverage_link}>{site_name}</a> › '
         f'{crumb}</nav>',
         f"<main><h1>{html_escape(title)}</h1>",
     ]
+    if current is not None:
+        parts.append('<p class="meta"><a href="../coverage/index.html" data-coverage-link>수록 범위</a></p>' + DATE_CONTROL)
     if series and len(items) > 1:
         revisions = "".join(
             f'<li><a href="#revision-{i}">{revision_date(record)}</a></li>'
@@ -125,6 +140,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         source = (f'<a href="{html_escape(notice_url)}" target="_blank" rel="noopener">{html_escape(source_label)}</a>'
                   if notice_url else html_escape(source_label))
         revision_id = f"revision-{number}"
+        member = member_for(record)
         raw_body = record["body"]
         body, has_sections = ("", False) if record.get("link_only") else criterion_body_html(
             record, hira, revision_id, record["title"])
@@ -139,6 +155,8 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             badge = '<span class="badge" data-kind="latest">최신</span>'
         if not hira or not series and record["action"] != "기준":
             badge += f'<span class="badge" data-kind="{action}">{action}</span>'
+        if member is not None:
+            badge += state_markup(member)
         notice = "" if hira and not series else notice_heading(record)
         notice_html = f'<span class="revision-date">{html_escape(notice)}</span> ' if notice else ""
         effective = revision_date(record)
@@ -181,6 +199,8 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                      'for(const table of article.querySelectorAll(".notice-table"))'
                      'NoticeTables.detail(table,{title,effective_date:date,notice_number:notice,url});'
                      '}</script>')
+    if coverage_members is not None:
+        parts.append(date_script())
     parts.append("</body></html>")
     return chr(10).join(parts)
 
@@ -212,7 +232,7 @@ def unique_titles(groups: list[list[dict]], names: dict[str, dict]) -> dict[str,
 
 def build_criteria_pages(groups: list[list[dict]], footer_label: str,
                          names: dict[str, dict] | None = None, *,
-                         class_headings: dict[str, str], public: Path) -> list[dict]:
+                         class_headings: dict[str, str], public: Path, coverage_members: dict | None = None) -> list[dict]:
     """Writes one page per criterion and returns catalog entries (title, path, class_header, class_no, lastmod)."""
     names = names or {}
     output = public / "criteria"
@@ -246,7 +266,7 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
                     if not entry.get("series") and entry["class_no"] != "미상" and other is not entry]
         page = criteria_page(newest, items, entry["path"], names.get(entry["identity"]), related, siblings,
                              (f'{entry["title"]} · {newest["series_label"]}' if entry.get("series")
-                              else titles[entry["identity"]]), entry["class_header"])
+                              else titles[entry["identity"]]), entry["class_header"], coverage_members=coverage_members)
         output.mkdir(parents=True, exist_ok=True)
         (output / f"{slugs[entry['identity']]}.html").write_text(
             page.replace(FOOTER_LABEL_PLACEHOLDER, footer_label) + chr(10), encoding="utf-8")
