@@ -39,6 +39,7 @@ CLI_MODULES = {
         "rules",
         "replay_ledger",
         "search",
+        "shadow_benefit",
         "verify",
     )
 }
@@ -46,7 +47,7 @@ IMPLEMENTATION_ENTRIES = {
     "search.local", "sources.law.drug",
 }
 PURE_MODULES = {
-    "ontology.aliases", "rules.compare", "rules.evaluate",
+    "ontology.aliases", "rules.compare", "rules.evaluate", "l1.benefit_succession",
     "contracts.coverage_dates", "contracts.coverage_display", "contracts.ledger",
     "contracts.hira_records", "contracts.site_series", "parsing.hira_dates",
     "contracts.drug_l1", "contracts.law_fields",
@@ -140,6 +141,11 @@ ALLOWED_IMPORTS = {
     "cli.parse_hira_guideline": {"contracts.research_paths", "l1.hira_guideline"},
     "cli.parse_hira_onc": {"contracts.research_paths", "l1.hira_onc"},
     "cli.search": {"search.local"},
+    "cli.shadow_benefit": {
+        "infra.checked_files", "infra.common", "l1.benefit_inputs", "l1.benefit_records",
+        "l1.benefit_succession", "l1.mohw_benefit", "parsing.benefit", "parsing.documents",
+        "site.build", "site.criterion", "site.data", "site.inputs", "sources.law.benefit", "verify.series",
+    },
     "cli.verify": {"contracts.paths", "contracts.publication", "contracts.site_series", "site.urls",
                    "verify.coverage", "verify.runner", "verify.series"},
     "contracts.criteria_constants": set(),
@@ -197,6 +203,7 @@ ALLOWED_IMPORTS = {
         "infra.common", "l1.benefit_patch", "l1.benefit_records", "parsing.benefit", "parsing.hira_drug",
     },
     "l1.benefit_records": {"contracts.text_normalization", "infra.common"},
+    "l1.benefit_succession": set(),
     "l1.drug_evidence": {
         "contracts.criteria_constants", "contracts.drug_l1", "contracts.law_fields", "contracts.publication",
         "contracts.text_normalization", "infra.common", "l1.mohw_drug", "parsing.hira_drug",

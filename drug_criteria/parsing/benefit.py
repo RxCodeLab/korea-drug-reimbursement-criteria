@@ -15,6 +15,9 @@ from drug_criteria.parsing.table_placement import _nested_cell_lines
 PARSER_VERSION = "benefit-tables-8"
 
 
+SHADOW_PARSER_VERSION = "benefit-tables-9-shadow"
+
+
 FIELDS = {"항목": "item", "제목": "title", "세부인정사항": "body",
           "세부인정기준": "body", "인정기준": "body", "세부기준": "body"}
 
@@ -138,7 +141,76 @@ def material_fields(path, cells, bounds):
     return None
 
 
-def side_rows(table, bounds, whole_rows, sections=(), *, extend_body=False):
+def clause_prefix(value):
+    match = re.match(r"^\s*(?:(\d+)([.)])|([가-하])([.)]))\s+", value)
+    if not match:
+        return None
+    number, numeric_style, letter, letter_style = match.groups()
+    return ("number" if number else "letter", numeric_style or letter_style,
+            int(number) if number else "가나다라마바사아자차카타파하".find(letter))
+
+
+def shadow_continuation(active, row, values, covered, by_row, bounds, fields):
+    if not active or not fields or active["end"] != row or active["bounds"] != bounds:
+        return False
+    lo, hi = bounds
+    body_column = active["body_column"]
+    if fields["body"] != body_column or any(
+            c["col"] < body_column or c["col"] + c["colSpan"] > hi
+            or ANNEX.match(c["text"].strip()) or MARK.fullmatch(compact(c["text"]))
+            or heading_path([], c["text"]) or c.get("nested") for c in values):
+        return False
+    layout = tuple((c["col"], c["colSpan"]) for c in covered if body_column <= c["col"] < hi)
+    if layout != active["body_layout"] or len(values) != 1:
+        return False
+    following = [c for c in by_row.get(row + 1, ()) if body_column <= c["col"] < hi]
+    if following and tuple(sorted((c["col"], c["colSpan"]) for c in following)) != layout:
+        return False
+    owner = active["item_cell"]
+    if owner and owner["text"].strip() and any(c is owner for c in covered):
+        return True
+    if not active["body"]:
+        return False
+    previous = clause_prefix(active["body"][-1].splitlines()[-1])
+    current = clause_prefix(values[0]["text"])
+    return bool(previous and current and previous[:2] == current[:2]
+                and previous[2] >= 0 and current[2] == previous[2] + 1)
+
+
+def shifted_fields(row, covered, by_row, bounds, fields, path):
+    if not fields or not path or "item" not in fields or len(covered) != 3:
+        return None
+    lo, hi = bounds
+    item, title, body = covered
+    if not (item["col"] in (lo, lo + 1) and title["col"] == fields["title"] + 1
+            and body["col"] == fields["body"] and body["col"] + body["colSpan"] == hi
+            and item["col"] + item["colSpan"] == title["col"]
+            and title["col"] + title["colSpan"] == body["col"]
+            and item["row"] == title["row"] == row and item["rowSpan"] == title["rowSpan"]
+            and title["rowSpan"] > 1 and item["text"].strip() and title["text"].strip()
+            and body["text"].strip() and not any(c.get("nested") for c in (item, title))
+            and not any(pattern.search(title["text"]) for pattern in (OMISSION, ANNEX))
+            and not MARK.fullmatch(compact(title["text"]))):
+        return None
+    opposite = [c for c in sorted(by_row[row], key=lambda c: c["col"]) if c["col"] < lo]
+    if len(opposite) < 3:
+        return None
+    peer_item, peer_title, peer_body = opposite[-3:]
+    if not (peer_item["row"] == peer_title["row"] == row
+            and compact(peer_item["text"]) == compact(item["text"])
+            and compact(peer_title["text"]) == compact(title["text"])
+            and peer_item["rowSpan"] == peer_title["rowSpan"] == title["rowSpan"]
+            and peer_body["col"] + peer_body["colSpan"] == item["col"]):
+        return None
+    last = row + title["rowSpan"] - 1
+    for adjacent in (row + 1, last):
+        if not any(c["col"] == body["col"] and c["colSpan"] == body["colSpan"]
+                   for c in by_row.get(adjacent, ())):
+            return None
+    return {"item": item["col"], "title": title["col"], "body": body["col"]}
+
+
+def side_rows(table, bounds, whole_rows, sections=(), *, extend_body=False, shadow=False):
     lo, hi = bounds
     by_row = {}
     for cell in table["cells"]:
@@ -151,6 +223,8 @@ def side_rows(table, bounds, whole_rows, sections=(), *, extend_body=False):
     for row in range(table["rows"]):
         if row in section_bounds:
             lo, hi = section_bounds[row]
+            if shadow:
+                active = None
         covered = sorted((c for c in by_row.get(row, []) if lo <= c["col"] < hi),
                          key=lambda c: c["col"])
         anchors = [c for c in covered if c["row"] == row]
@@ -170,6 +244,8 @@ def side_rows(table, bounds, whole_rows, sections=(), *, extend_body=False):
             active = None
             continue
         if not values:
+            if shadow and active and row >= active["end"]:
+                active = None
             continue
         if len(values) == 1 and values[0]["col"] == lo and values[0]["colSpan"] >= hi - lo:
             heading = heading_path(path, values[0]["text"])
@@ -204,12 +280,23 @@ def side_rows(table, bounds, whole_rows, sections=(), *, extend_body=False):
 
             row_fields = ({"item": lo, "title": lo + 1, "body": lo + 2} if hi - lo == 3
                       else {"title": lo, "body": lo + 1} if hi - lo == 2 else None)
+        if shadow:
+            if active and active.get("shifted_title") in covered and row < active["end"]:
+                row_fields = active["row_fields"]
+            else:
+                shifted = shifted_fields(row, covered, by_row, (lo, hi), fields, path)
+                if shifted:
+                    row_fields = shifted
         title = next((c for c in covered if row_fields and c["col"] == row_fields["title"]), None)
         continuation = (
-            extend_body and row_fields and fields and active and active["end"] >= row
+            extend_body and not shadow and row_fields and fields and active and active["end"] >= row
             and all(c["col"] >= row_fields["body"] and c["col"] + c["colSpan"] <= hi for c in values)
             and (title is None or not title["text"].strip())
         )
+        if shadow and (not title or not title["text"].strip()):
+            continuation = shadow_continuation(active, row, values, covered, by_row, (lo, hi), fields)
+            if continuation:
+                row_fields = active["row_fields"]
         if continuation:
             active["end"] = max(active["end"], row + 1)
         elif not title or not title["text"].strip() or MARK.fullmatch(compact(title["text"])):
@@ -221,6 +308,11 @@ def side_rows(table, bounds, whole_rows, sections=(), *, extend_body=False):
             active = {"row": row, "end": row + title["rowSpan"], "title": title["text"].strip(),
                       "item": item["text"].strip() if item else "", "path": [text for _, text in path],
                       "cells": [c for c in [item, title] if c], "body": []}
+            if shadow:
+                active.update(bounds=(lo, hi), item_cell=item, row_fields=row_fields,
+                              body_column=row_fields["body"], shifted_title=title,
+                              body_layout=tuple((c["col"], c["colSpan"]) for c in covered
+                                                if row_fields["body"] <= c["col"] < hi))
             records.append(active)
         if not active or row >= active["end"]:
             unresolved.append((row, values, "병합된 기준 본문을 제목에 연결할 수 없음"))
@@ -235,7 +327,9 @@ def side_rows(table, bounds, whole_rows, sections=(), *, extend_body=False):
     return records, unresolved, payload_rows
 
 
-def parse_comparison(table):
+def parse_comparison(table, *, shadow=False):
+    if shadow:
+        return comparison_with_layout(table, extend_body=True, shadow=True)
     baseline = comparison_with_layout(table, extend_body=False)
     if baseline is None or not any(issue["reason"] == "제목 열 또는 셀을 판별할 수 없음" for issue in baseline[1]):
         return baseline
@@ -248,7 +342,7 @@ def parse_comparison(table):
     return extended if identities(baseline[0]) <= identities(extended[0]) else baseline
 
 
-def comparison_with_layout(table, *, extend_body):
+def comparison_with_layout(table, *, extend_body, shadow=False):
     by_row = {}
     for cell in table["cells"]:
         by_row.setdefault(cell["row"], []).append(cell)
@@ -271,9 +365,9 @@ def comparison_with_layout(table, *, extend_body):
                 and compact(headings[0]["text"]) == compact(headings[1]["text"])):
             dividers.append((row, headings[1]["col"]))
     old, failures_left, rows_left = side_rows(
-        table, left, shared, [(row, (left[0], col)) for row, col in dividers], extend_body=extend_body)
+        table, left, shared, [(row, (left[0], col)) for row, col in dividers], extend_body=extend_body, shadow=shadow)
     new, failures_right, rows_right = side_rows(
-        table, right, shared, [(row, (col, right[1])) for row, col in dividers], extend_body=extend_body)
+        table, right, shared, [(row, (col, right[1])) for row, col in dividers], extend_body=extend_body, shadow=shadow)
     issues = [{"reason": reason, "locator": locator(table, cells, row, row),
                "side": side}
               for side, failures in (("현행", failures_left), ("개정", failures_right))
@@ -315,7 +409,10 @@ def comparison_with_layout(table, *, extend_body):
                for record in (target, previous) if record for field in ("item", "title")):
             issues.append({"reason": "항목 또는 제목이 생략되어 식별할 수 없음", "locator": span})
             continue
-        if any(start <= r <= end for r, _, _ in failures_left + failures_right):
+        spans = ((current["row"], current["end"], failures_left),
+                 (revised["row"], revised["end"], failures_right)) if shadow else (
+                     (start, end + 1, failures_left + failures_right),)
+        if any(first <= row < last for first, last, failures in spans for row, _, _ in failures):
             issues.append({"reason": "같은 행 범위에 판별하지 못한 셀이 있음", "locator": span})
             continue
         entries.append({
@@ -437,7 +534,7 @@ def attach_operative_text(comparisons, tables, first_comparison):
                 entry["operative_locator"] = locator(table, row["cells"], row["row"], row["end"] - 1)
 
 
-def analyze_attachment(path, attachment):
+def analyze_attachment(path, attachment, *, shadow=False):
     fmt = attachment["format"]
     if fmt not in SUPPORTED:
         raise ExtractionError("지원하지 않는 첨부 형식")
@@ -452,7 +549,7 @@ def analyze_attachment(path, attachment):
     paragraphs = structure.get("preamble", [])
     raw = "\n".join(paragraphs) if paragraphs else _extract_text_payload(path)
     comparison_tables = [(i, result) for i, table in enumerate(tables)
-                         if (result := parse_comparison(table)) is not None]
+                         if (result := parse_comparison(table, shadow=shadow)) is not None]
     comparisons = [result for _, result in comparison_tables]
     if comparison_tables:
         attach_operative_text(comparisons, tables, comparison_tables[0][0])

@@ -5,6 +5,7 @@ from itertools import groupby
 from drug_criteria.infra.common import has_credential_query
 from drug_criteria.parsing.benefit import (
     PARSER_VERSION,
+    SHADOW_PARSER_VERSION,
     RANK,
     analyze_attachment,
     compact,
@@ -25,10 +26,10 @@ def source_for(version, attachment=None):
             "sequence": seq}
 
 
-def parse_notice(version, raw_dir=None, *, require_verified=False):
+def parse_notice(version, raw_dir=None, *, require_verified=False, shadow=False):
     directory = version_dir(version, raw_dir)
     meta_path = directory / "meta.json"
-    normalized = {"version": version, "parser_version": PARSER_VERSION,
+    normalized = {"version": version, "parser_version": SHADOW_PARSER_VERSION if shadow else PARSER_VERSION,
                   "manifest_sha256": manifest_sha256(meta_path),
                   "entries": [], "unplaced": [], "instructions": [],
                   "counts": {"instructions": 0, "table_rows": 0, "parsed_rows": 0, "entries": 0,
@@ -51,7 +52,10 @@ def parse_notice(version, raw_dir=None, *, require_verified=False):
                 url = attachment["source_url"]
                 if has_credential_query(url) or clean_attachment_url(url) != url:
                     raise ExtractionError("인증정보가 포함된 첨부 URL")
-                instructions, comparisons, num_tables, dates = analyze_attachment(path, attachment)
+                instructions, comparisons, num_tables, dates = (
+                    analyze_attachment(path, attachment, shadow=True) if shadow
+                    else analyze_attachment(path, attachment)
+                )
             except (OSError, ExtractionError, KeyError, TypeError, ValueError):
                 issues.append({"reason": "첨부 구조를 추출할 수 없음", "source": dict(source, locator={})})
                 continue
