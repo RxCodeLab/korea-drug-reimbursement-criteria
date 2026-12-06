@@ -268,7 +268,7 @@ ALLOWED_IMPORTS = {
     "rules.compare": {"contracts.text_normalization", "ontology.aliases", "rules.evaluate", "storage.rule_defaults"},
     "search.semantic.build": {"storage.semantic"},
     "site.semantic.build": {"search.semantic.build", "site.publish"},
-    "site.semantic.publication": {"infra.common", "search.semantic.build", "site.urls", "storage.semantic"},
+    "site.semantic.publication": {"contracts.criterion_text", "infra.common", "search.semantic.build", "site.urls", "storage.semantic"},
     "storage.rule_audit": {"contracts.paths", "storage.rule_defaults"},
     "storage.rule_defaults": set(),
     "storage.rule_review": {"contracts.paths", "storage.rule_defaults"},

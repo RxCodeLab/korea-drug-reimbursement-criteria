@@ -1,11 +1,11 @@
 import json
 import re
-from collections import defaultdict
+from datetime import timedelta
 from hashlib import sha256
-from itertools import chain, combinations
+from itertools import chain
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
-from drug_criteria.contracts.coverage_dates import parse_date, today_kst
+from drug_criteria.contracts.coverage_dates import parse_date, serialize_date, today_kst
 from drug_criteria.contracts.coverage_display import BENEFIT_SERIES, benefit_path, title_display
 from drug_criteria.contracts.paths import DATA
 from drug_criteria.contracts.site_series import SERIES_FIELDS
@@ -16,6 +16,7 @@ from drug_criteria.verify.series import (
 
 
 REGISTRY = DATA / "coverage" / "registry.json"
+HISTORY_CONFLICTS = REGISTRY.with_name("history_conflicts.json")
 REGISTRY_FIELDS = {
     "id", "label", "publisher", "official_url", "phase", "regime", "domains", "document_types",
     "collect_mode", "publish_mode", "status", "reuse_basis", "reference_history", "dependencies", "feeds",
@@ -125,22 +126,45 @@ def benefit_member(document: dict, entry: dict, page: str, horizon: str | None) 
             "valid_to": end, "unverified_from": unverified, "proof": proof}
 
 
-def mark_benefit_conflicts(members) -> None:
-    by_title = defaultdict(list)
-    for member in members:
-        if member["kind"] == "operative":
-            by_title[member["title_display"]].append(member)
-    for group in by_title.values():
-        for left, right in combinations(group, 2):
-            if left["item_id"] == right["item_id"]:
-                continue
-            start = max(left["valid_from"], right["valid_from"])
-            end = min((row["valid_to"] for row in (left, right) if row["valid_to"]), default=None)
-            if end is None or start < end:
-                for row in (left, right):
-                    span = [start, end]
-                    if span not in row.setdefault("conflicts", []):
-                        row["conflicts"].append(span)
+def mark_benefit_conflicts(members, revision_sources, horizon, reviewed) -> None:
+    by_revision = {row["revision_id"]: row for row in members.values()}
+    seen = set()
+    message = "검토한 보험급여 이력 상충 근거가 게시 개정과 일치하지 않습니다."
+    for conflict in reviewed:
+        left, right = conflict["revision_ids"]
+        pair = frozenset((left, right))
+        start, end = conflict["start"], conflict["end"]
+        reviewed_on = conflict["reviewed_on"]
+        if (len(pair) != 2 or pair in seen or not pair <= by_revision.keys()
+                or parse_date(start) > parse_date(end) or parse_date(end) > parse_date(reviewed_on)
+                or end == "99991231"):
+            raise ValueError(message)
+        seen.add(pair)
+        rows = [by_revision[revision] for revision in (left, right)]
+        evidence = conflict["source"]
+        version, entry = revision_sources[right]
+        locator = entry.get("source_locator", {})
+        comparison = locator.get("comparison", locator)
+        if (len({row["item_id"] for row in rows}) != 2
+                or any(row["kind"] != "operative" or start < row["valid_from"] for row in rows)
+                or evidence["notice_number"] != version["발령번호"]
+                or evidence["version_id"] != version["행정규칙일련번호"].split(":")[0]
+                or evidence["attachment_ordinal"] != entry["attachment_ordinal"]
+                or evidence["table"] != comparison.get("table")
+                or not comparison.get("rows")
+                or not comparison["rows"][0] <= evidence["row"] <= comparison["rows"][-1]
+                or type(evidence["instruction"]) is not int or evidence["instruction"] < 1):
+            raise ValueError(message)
+        if not horizon or horizon < start:
+            continue
+        through = min(end, horizon)
+        exclusive = serialize_date(parse_date(through) + timedelta(days=1))
+        bounds = [exclusive, *(value for row in rows
+                               for value in (row["valid_to"], row["unverified_from"]) if value)]
+        exclusive = min(bounds)
+        if start < exclusive:
+            for row in rows:
+                row.setdefault("conflicts", []).append([start, exclusive])
 
 
 def approved_book_record(document: dict, entry: dict, page: str) -> dict:
@@ -183,14 +207,15 @@ def note_source(source: dict, published: int, ledger_count: int | None, history:
                   published_unit=unit, ledger_unit=unit)
 
 
-def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_count=0, as_of=None):
+def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_count=0, as_of=None,
+                      reviewed_conflicts=None):
     sources = load_registry()
     as_of = as_of or today_kst()
     parse_date(as_of)
     identifiers = {entry["block_identity"] for doc in chain(publication.documents, publication.hira_documents,
                                                            series_documents) for entry in doc["entries"] if entry["class_no"]}
     paths = {identifier: f"criteria/{quote(slug)}.html" for identifier, slug in page_slugs(list(identifiers)).items()}
-    members, books = {}, {}
+    members, books, revision_sources = {}, {}, {}
     benefit_note = notes.get(BENEFIT_SERIES, {})
     horizon = None
     if benefit_note:
@@ -206,9 +231,10 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
             if series == BENEFIT_SERIES:
                 member = benefit_member(document, entry, paths[item], horizon)
                 key = (item, member["revision_id"])
-                if key in members:
+                if key in members or member["revision_id"] in revision_sources:
                     raise ValueError("보험급여 게시 개정 ID가 중복됩니다.")
                 members[key] = member
+                revision_sources[member["revision_id"]] = (document["version"], entry)
             else:
                 record = approved_book_record(document, entry, paths[item])
                 key = (series, item, record["sequence"])
@@ -216,7 +242,10 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
                     raise ValueError("심평원 책자 게시 항목이 중복됩니다.")
                 books[key] = (record, str(document["version"].get("발령일자") or ""))
                 by_series[series].append(record)
-    mark_benefit_conflicts(members.values())
+    if benefit_note or members:
+        if reviewed_conflicts is None:
+            reviewed_conflicts = json.loads(HISTORY_CONFLICTS.read_bytes())
+        mark_benefit_conflicts(members, revision_sources, horizon, reviewed_conflicts)
     by_id = {source["id"]: source for source in sources}
     for source in sources:
         note_source(source, 0, 0 if source["collect_mode"] == "uncollected" else None,
@@ -262,21 +291,30 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
     return canonical_json(view), books
 
 
-def validate_semantic(staged, drug_rows: list[dict]) -> None:
+def validate_semantic(staged, approved_manifest) -> None:
     folder = staged / "semantic"
-    if not folder.exists():
+    if approved_manifest is None and not folder.exists():
         return
-    manifest = json.loads((folder / "index.json").read_bytes())
-    fields = {"item_id", "title", "page", "url", "valid_from", "hira", "chunk_start", "chunk_count"}
-    allowed = {(row["key"], row["title"], row["effective_date"]) for row in drug_rows}
-    if (file_sha256(folder / "index.bin") != manifest["binary_sha256"]
-            or any(row.keys() != fields
-                   or (row["item_id"], row["title"], row["valid_from"]) not in allowed
-                   for row in manifest["items"])):
-        raise ValueError("의미 검색 색인이 허용된 약제 급여기준 범위와 다릅니다.")
+    message = "의미 검색 색인이 허용된 약제 급여기준 범위와 다릅니다."
+    content = (folder / "index.json").read_bytes()
+    if content != approved_manifest:
+        raise ValueError(message)
+    manifest = json.loads(content)
+    binary = folder / "index.bin"
+    if (file_sha256(binary) != manifest["binary_sha256"]
+            or binary.stat().st_size != manifest["chunks"] * manifest["dimensions"]):
+        raise ValueError(message)
+    offset = 0
+    for row in manifest["items"]:
+        if row["chunk_start"] != offset or row["chunk_count"] < 0:
+            raise ValueError(message)
+        offset += row["chunk_count"]
+    if offset != manifest["chunks"]:
+        raise ValueError(message)
 
 
-def validate_staged(staged, coverage: bytes, books: dict, inventory: set[str], book_pages: dict[str, str]) -> None:
+def validate_staged(staged, coverage: bytes, books: dict, inventory: set[str], book_pages: dict[str, str],
+                    search_surfaces: tuple[bytes, bytes], *, semantic_manifest=None) -> None:
     actual = set()
     for path in staged.rglob("*"):
         if path.is_symlink() or not (path.is_file() or path.is_dir()):
@@ -317,10 +355,17 @@ def validate_staged(staged, coverage: bytes, books: dict, inventory: set[str], b
     for path, expected in book_pages.items():
         if (staged / unquote(path)).read_text(encoding="utf-8") != expected:
             raise ValueError("심평원 책자 이력 페이지가 허용된 링크 게시 방식과 다릅니다.")
-    documents = json.loads((staged / "documents-index.json").read_bytes())
-    if any(any(str(row.get(field, "")).split("#")[0] in {book[1] for book in BOOKS.values()}
-               for field in ("source_url", "hira_url")) for row in documents):
-        raise ValueError("심평원 책자 항목이 관련 문서 검색 색인에 들어 있습니다.")
+    home, approved_documents = search_surfaces
+    mfds_build = json.loads((staged / "mfds/search-index.json").read_bytes())["build"]
+    if not re.fullmatch(r"[0-9a-f]{12}", mfds_build):
+        raise ValueError("식약처 검색 자료의 지문이 올바르지 않습니다.")
+    home = home.replace(b'const mfdsBuild="";', f'const mfdsBuild="{mfds_build}";'.encode(), 1)
+    if (staged / "index.html").read_bytes() != home:
+        raise ValueError("홈이 허용된 게시 목록과 다릅니다.")
+    documents_bytes = (staged / "documents-index.json").read_bytes()
+    if documents_bytes != approved_documents:
+        raise ValueError("관련 문서 검색 색인이 허용된 게시 원문과 다릅니다.")
+    documents = json.loads(documents_bytes)
     drug_rows = [row for row in rows if not row.get("series")]
     counts = {"37382": sum(not row.get("hira_url") for row in drug_rows),
               "hira-criteria": sum(bool(row.get("hira_url")) for row in drug_rows),
@@ -329,4 +374,4 @@ def validate_staged(staged, coverage: bytes, books: dict, inventory: set[str], b
                    for series, (family, _, _, _, _) in BOOKS.items()})
     if any(source["published_count"] != counts[source["id"]] for source in view["sources"] if source["id"] in counts):
         raise ValueError("수록 범위 등록부의 게시 집계와 검색 색인의 수가 다릅니다.")
-    validate_semantic(staged, drug_rows)
+    validate_semantic(staged, semantic_manifest)

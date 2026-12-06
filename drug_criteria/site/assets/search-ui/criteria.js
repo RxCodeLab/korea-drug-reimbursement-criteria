@@ -1,4 +1,7 @@
 let revisionId=0;
+const revisionKey=record=>JSON.stringify([record.key,record.sequence,record.effective_date]);
+const criterionParts=new WeakMap();
+const baseCriteria=new WeakMap();
 function officialHiraUrl(url){
   if(typeof url!=='string'||/[\\\x00-\x20\x7f]/.test(url)||!/^https:\/\/[a-z.]+(?::[0-9]*)?(?:[/?#]|$)/i.test(url))return '';
   try{
@@ -90,6 +93,10 @@ function criterionNode(items){
   let title=heading;
   if(newest.page_path){
     title=el('a');title.href=newest.page_path;heading.append(title);
+    if(coveragePin){
+      title.dataset.coverageLink='';
+      coverageDates?.carry?.(title);
+    }
   }
   const parts=newest.title.split(/(?<=[+/,])(?=\S)/u);
   for(const [index,part] of parts.entries()){
@@ -97,7 +104,13 @@ function criterionNode(items){
     title.append(part);
   }
   article.append(heading);
-  article.append(revisionNode(newest,latest===newest,true,latest!==newest?latest:null));
+  const partsByRevision=new Map();
+  const drawRevision=(record,primary=false)=>{
+    const revision=revisionNode(record,primary&&latest===record,primary,primary&&latest!==record?latest:null);
+    partsByRevision.set(revisionKey(record),revision);
+    return revision;
+  };
+  article.append(drawRevision(newest,true));
   const meta=[];
   if(newest.series_label)meta.push(newest.series_label);
   if(newest.classDisplay)meta.push(newest.classDisplay);
@@ -109,30 +122,123 @@ function criterionNode(items){
     const[ingredient,brands]=newest.aliases.split('\n');
     article.append(el('p',`식약처 허가 성분명: ${ingredient}`+(brands?` · 허가 품목: ${brands} 등`:''),'meta names'));
   }
+  let earlier=null;
   if(items.length>1){
     const older=items.slice(1);
-    article.append(lazyDetails(el('summary',`이전 개정 ${older.length.toLocaleString()}건`),details=>{for(const record of older)details.append(revisionNode(record,false))},'older'));
+    earlier=lazyDetails(el('summary',`이전 개정 ${older.length.toLocaleString()}건`),details=>{
+      for(const record of older)details.append(drawRevision(record));
+    },'older');
+    article.append(earlier);
   }
+  criterionParts.set(article,{items,latest,heading,earlier,partsByRevision});
   return article;
 }
+function criteriaCount(count){
+  if(!count)return coveragePin&&data.coverage.state!=='ready'?'현재 검색 자료에서 일치하는 급여기준 없음':'일치하는 급여기준 없음';
+  return `급여기준 ${count.toLocaleString()}개${coveragePin&&data.coverage.state!=='ready'?' (현재 검색 자료)':''}`;
+}
 function criteriaNode(groups){
-  const section=el('section',undefined,groups.length===1?'block criteria single-criterion':'block criteria');section.id='sec-criteria';
-  section.append(el('h2',groups.length?`급여기준 ${groups.length.toLocaleString()}개`:'일치하는 급여기준 없음'));
+  const section=el('section',undefined,'block criteria');section.id='sec-criteria';
+  const heading=el('h2',criteriaCount(groups.length));heading.tabIndex=-1;
+  section.append(heading);
   if(!groups.length){
     const note=el('p','급여 적용 여부는 ','meta');
     note.append(officialDrugNoticeLink(),'에서 확인하세요.');
     section.append(note);
     return section;
   }
-  paged(section,groups.length,CRITERIA_LIMIT,(i,frag)=>frag.append(criterionNode(groups[i])),left=>`남은 급여기준 ${left}개 더 보기`);
+  const more=el('button',undefined,'more');more.type='button';
+  section.append(more);
+  const list={section,heading,more,cards:new Map(),visible:CRITERIA_LIMIT};
+  view.criteriaList=list;
+  more.addEventListener('click',()=>{
+    const first=view.criteria[list.visible]?.[0].key;
+    list.visible+=CRITERIA_LIMIT;
+    reconcileCriteria(list,view.criteria);
+    const card=list.cards.get(first);
+    if(card){card.tabIndex=-1;card.focus()}
+  });
+  reconcileCriteria(list,groups);
   return section;
+}
+function relativeFocus(node,ancestor){
+  const path=[];
+  while(node&&node!==ancestor){
+    const parent=node.parentElement;
+    if(!parent)return null;
+    path.unshift(Array.from(parent.children).indexOf(node));
+    node=parent;
+  }
+  return node===ancestor?path:null;
+}
+function restoreCriterion(previous,next,focused){
+  const old=criterionParts.get(previous),current=criterionParts.get(next);
+  const detailsOf=revision=>Array.from(revision.children).find(node=>node.tagName==='DETAILS');
+  if(old.earlier?.open&&current.earlier)revealDetails(current.earlier);
+  let target=null;
+  for(const [key,revision] of old.partsByRevision){
+    const details=detailsOf(revision),path=relativeFocus(focused,revision);
+    if(!details?.open&&!path)continue;
+    if(!current.partsByRevision.has(key)&&current.earlier&&current.items.some(record=>revisionKey(record)===key)){
+      revealDetails(current.earlier);
+    }
+    const replacement=current.partsByRevision.get(key);
+    if(!replacement)continue;
+    const nextDetails=detailsOf(replacement);
+    if(details?.open&&nextDetails)revealDetails(nextDetails);
+    if(path)target=path.reduce((node,index)=>node?.children[index],replacement)??replacement.firstElementChild;
+  }
+  if(target||!relativeFocus(focused,previous))return target;
+  if(focused===old.earlier?.firstElementChild&&current.earlier)return current.earlier.firstElementChild;
+  next.tabIndex=-1;
+  return focused===old.heading.firstElementChild&&current.heading.firstElementChild
+    ?current.heading.firstElementChild:next;
+}
+function reconcileCriteria(list,groups){
+  const {section,heading,more,cards}=list;
+  const focused=document.activeElement;
+  const focusedEntry=[...cards].find(([,article])=>relativeFocus(focused,article));
+  const focusedIndex=focusedEntry?groups.findIndex(([row])=>row.key===focusedEntry[0]):-1;
+  list.visible=Math.max(list.visible,focusedIndex+1);
+  const shown=groups.slice(0,list.visible),keys=new Set(shown.map(([row])=>row.key));
+  section.className=groups.length===1?'block criteria single-criterion':'block criteria';
+  const label=criteriaCount(groups.length);
+  if(heading.textContent!==label)heading.textContent=label;
+  let focusTarget=focusedIndex>=0?focused:focusedEntry?heading:null;
+  for(const [key,article] of cards){
+    if(!keys.has(key)){article.remove();cards.delete(key)}
+  }
+  for(const [index,items] of shown.entries()){
+    const key=items[0].key,old=cards.get(key),parts=old&&criterionParts.get(old);
+    let article=old;
+    if(!parts||parts.latest!==data.criteria.latest.get(key)||parts.items.length!==items.length||
+      items.some((record,i)=>record!==parts.items[i])){
+      article=criterionNode(items);
+      if(old){
+        focusTarget=restoreCriterion(old,article,focused)||focusTarget;
+        old.remove();
+      }
+      cards.set(key,article);
+    }
+    const position=section.children[index+1];
+    if(position!==article)section.insertBefore(article,position||more);
+  }
+  const left=groups.length-shown.length;
+  more.hidden=!left;
+  if(left)more.textContent=`남은 급여기준 ${left.toLocaleString()}개 더 보기`;
+  if(focused===more&&!left)focusTarget=heading;
+  if(focusTarget&&focusTarget!==document.activeElement)focusTarget.focus({preventScroll:true});
 }
 function updateCriteria(){
   const terms=queryTerms();
   if(!view||view.query!==terms.join(' ')){render();return}
   view.criteria=groupCriteria(matching(data.criteria.rows,terms),terms);
-  document.getElementById('sec-criteria')?.remove();
-  if(view.criteria.length)root.prepend(criteriaNode(view.criteria));
+  if(view.criteria.length&&view.criteriaList)reconcileCriteria(view.criteriaList,view.criteria);
+  else{
+    document.getElementById('sec-criteria')?.remove();
+    view.criteriaList=null;
+    if(view.criteria.length)root.prepend(criteriaNode(view.criteria));
+  }
   updateMfdsNotice();
   renderStatus();
 }
@@ -153,8 +259,10 @@ function applyCriteria(){
   const {members}=data.coverage;
   const rows=raw.map(record=>{
     const member=members&&CoverageDate.forRecord(record,members);
-    return searchableCriterion(member?{...record,title:member.title_display,
-      classDisplay:member.path_display.join(' › '),coverageMember:member}:record);
+    if(member)return searchableCriterion({...record,title:member.title_display,
+      classDisplay:member.path_display.join(' › '),coverageMember:member});
+    if(!baseCriteria.has(record))baseCriteria.set(record,searchableCriterion(record));
+    return baseCriteria.get(record);
   }),latest=new Map(),revisionsOf=new Map();
   for(const record of rows){
     const current=latest.get(record.key);if(!current||byNewest(record,current)<0)latest.set(record.key,record);

@@ -175,7 +175,14 @@ def test_publication_reuses_unmodified_chunks_with_a_changed_criterion(tmp_path,
 
 
 def test_semantic_publication_rejects_unapproved_text_and_path_before_encoder(tmp_path, monkeypatch):
+    from urllib.parse import quote
+
+    from drug_criteria.site.data import criteria_groups
+    from drug_criteria.site.inputs import SiteInputs
     from drug_criteria.site.semantic import publication
+    from drug_criteria.site.urls import page_slugs
+    from drug_criteria.verify.coverage import validate_semantic
+    from tests.site_test_support import normalized_document
 
     def fake_assets(cache, target, base_url, hashes):
         target.mkdir(parents=True)
@@ -191,14 +198,44 @@ def test_semantic_publication_rejects_unapproved_text_and_path_before_encoder(tm
     monkeypatch.setattr(publication, "pinned_assets", fake_assets)
     monkeypatch.setattr(publication, "Encoder", lambda files, threads: encoder)
     monkeypatch.setattr(publication, "quantize_vector", lambda vector: vector)
-    group = [[{"identity": "a", "title": "시행 기준", "effective_date": "20260101", "action": "변경",
-               "body": "요약", "source_body": "검토한 약제 원문", "sequence": "123"}]]
-    catalog = [{"identity": "a", "class_header": "약제", "path": "criteria/a.html"}]
+    drug = normalized_document()
+    row = drug["entries"][0]
+    row["source_body"] = "검토한 약제 원문"
+    identity = row["block_identity"]
+    title = row["title"]
+    inputs = SiteInputs([drug], [], {"219": "약제"}, {}, "", None)
+    approved = publication.approved_criterion_spans(inputs, "20261205")
+    catalog = [{"identity": identity, "class_header": "약제",
+                "path": f"criteria/{quote(page_slugs([identity])[identity])}.html"}]
+    group = criteria_groups(inputs.documents)
     cache = tmp_path / "cache"
     cache.mkdir()
-    publication.build_semantic(tmp_path / "allowed", group, catalog, cache, 1, verify_scope=True)
+
+    def build(name):
+        target = tmp_path / name
+        paths, manifest = publication.build_semantic(
+            target, group, catalog, cache, 1, approved_spans=approved, as_of="20261205")
+        assert "semantic/index.json" in paths
+        return target, manifest
+
+    allowed, receipt = build("allowed")
+    manifest = json.loads(receipt)
     assert encoded == ["검토한 약제 원문"]
+    validate_semantic(allowed, receipt)
     encoded.clear()
+    index = allowed / "semantic/index.json"
+    for field, value in (("title", title + " private-derived-token"), ("page", "criteria/other.html"),
+                         ("chunk_start", 1), ("chunk_count", 2)):
+        changed = {**manifest, "items": [{**manifest["items"][0], field: value}]}
+        index.write_text(json.dumps(changed))
+        with pytest.raises(ValueError, match="의미 검색 색인"):
+            validate_semantic(allowed, receipt)
+
+    group[0][0]["source_body"] = "PRIVATE_BOOK_SENTINEL"
+    with pytest.raises(ValueError, match="허용된 약제 급여기준 원문"):
+        build("contaminated-group")
+    assert not encoded
+    group[0][0]["source_body"] = "검토한 약제 원문"
 
     select = publication.current_criteria
     for field, value in (("text", "PRIVATE_BOOK_SENTINEL"), ("path", ["PRIVATE_BOOK_SENTINEL"])):
@@ -208,6 +245,6 @@ def test_semantic_publication_rejects_unapproved_text_and_path_before_encoder(tm
 
         monkeypatch.setattr(publication, "current_criteria", polluted)
         with pytest.raises(ValueError, match="허용된 약제 급여기준 원문"):
-            publication.build_semantic(tmp_path / field, group, catalog, cache, 1, verify_scope=True)
+            build(field)
         assert not encoded
         assert not (tmp_path / field / "semantic/index.json").exists()

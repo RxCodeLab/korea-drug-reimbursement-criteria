@@ -1,9 +1,9 @@
 import json
 from collections import defaultdict
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
-from drug_criteria.search.indexes import build_index, write_search_indexes
+from drug_criteria.search.indexes import build_index, document_index_bytes, write_search_indexes
 from drug_criteria.search.mfds_indexes import build_mfds_public, mfds_layout, product_summary
 from drug_criteria.search.names import criteria_names
 from drug_criteria.site.annex import write_annex_pages
@@ -15,7 +15,7 @@ from drug_criteria.site.home import render_index_page
 from drug_criteria.site.inputs import SiteInputs
 from drug_criteria.site.metadata import FOOTER_LABEL_PLACEHOLDER, last_success_label, latest_notice_date, latest_notice_label
 from drug_criteria.site.presentation.tables import browser_entry_fields
-from drug_criteria.site.urls import SITE_URL, write_crawler_files, write_page_redirects
+from drug_criteria.site.urls import SITE_URL, page_slugs, write_crawler_files, write_page_redirects
 
 
 def build_output(public: Path, inputs: SiteInputs, *, semantic_builder=None, inventory=None) -> tuple[int, int, int, int]:
@@ -89,3 +89,42 @@ def approved_book_pages(books: dict, inputs: SiteInputs) -> dict[str, str]:
                              class_label=newest["class_header"], coverage_members={})
         pages[path] = page.replace(FOOTER_LABEL_PLACEHOLDER, footer) + "\n"
     return pages
+
+
+def approved_search_surfaces(inputs: SiteInputs, books: dict, *, semantic: bool) -> tuple[bytes, bytes]:
+    drug_documents = [*inputs.documents, *inputs.hira_documents]
+    related_documents = []
+    newest = {}
+    for document in drug_documents:
+        version = document["version"]
+        order = version["시행일자"], version["행정규칙일련번호"]
+        related_documents.append({**document, "entries": [row for row in document["entries"] if not row["class_no"]]})
+        for row in document["entries"]:
+            if not row["class_no"]:
+                continue
+            item = row["block_identity"]
+            if item not in newest or order > newest[item][0]:
+                newest[item] = order, row
+    series_ids = {row["block_identity"] for document in inputs.series_documents for row in document["entries"]
+                  if row["class_no"]}
+    slugs = page_slugs([*newest, *series_ids])
+    headings = {**inputs.class_headings, "일반원칙": "일반원칙"}
+    catalog = [{
+        "title": row["title"], "path": f"criteria/{quote(slugs[item])}.html",
+        "class_no": row["class_no"], "class_header": headings.get(row["class_no"], f'[{row["class_no"]}]'),
+    } for item, (_, row) in newest.items()]
+    book_revisions = {}
+    for (series, item, sequence), (row, _) in books.items():
+        order = row["effective_date"], sequence
+        key = series, item
+        if key not in book_revisions or order > book_revisions[key][0]:
+            book_revisions[key] = order, row
+    catalog.extend({"series": series, "title": row["title"], "class_header": row["class_header"],
+                    "path": row["page_path"]} for (series, _), (_, row) in book_revisions.items())
+    catalog.sort(key=lambda row: row["title"].casefold())
+    footer = latest_notice_label(inputs.documents) + last_success_label(inputs.last_success_date)
+    home = render_index_page(catalog, footer, inputs.documents, latest_notice_date(inputs.documents),
+                             series_notes=inputs.series_notes, semantic=semantic,
+                             coverage=json.loads(inputs.coverage), coverage_bytes=inputs.coverage)
+    index = build_index(related_documents, presentation=browser_entry_fields)
+    return (home + "\n").encode(), document_index_bytes(index)

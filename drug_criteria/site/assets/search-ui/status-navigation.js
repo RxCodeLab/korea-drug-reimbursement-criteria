@@ -119,7 +119,7 @@ function stateNotes(empty,localFailures){
       }]);
     }else message(`failed:${failure.id}`,failure.message);
   }
-  if(empty)notes.push([`empty:${view.query}`,()=>{
+  if(empty)notes.push([`empty:${view.query}:${data.coverage.state}`,()=>{
     const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
     edit.type='button';edit.addEventListener('click',()=>{q.focus();q.select()});
     const note=el('p','기준명, 성분명, 제품명 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요.');
@@ -129,7 +129,8 @@ function stateNotes(empty,localFailures){
       const scope=el('a','수록 범위');scope.href='coverage/index.html';scope.dataset.coverageLink='';
       source.prepend(scope,' · ');
     }
-    empty.append(el('h2',coveragePin?'수록 자료에서 결과 없음':'일치 결과 0건'),note,source,edit);
+    empty.append(el('h2',data.coverage.state==='failed'?'현재 불러온 검색 자료에서 일치 결과 없음':
+      coveragePin?'수록 자료에서 결과 없음':'일치 결과 0건'),note,source,edit);
     return empty;
   }]);
   return notes;
@@ -173,7 +174,14 @@ function render(){
 function renderStatus(){
   const productCount=view.products.state==='ready'?view.products.matches.length:0;
   const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&['ready','short','none'].includes(view.products.state);
-  const documentsOnly=complete&&view.documents.length>0&&!view.criteria.length&&!productCount;
+  const coveragePending=coveragePin&&['idle','loading'].includes(data.coverage.state);
+  const provisional=coveragePin&&data.coverage.state!=='ready';
+  const heading=document.getElementById('sec-criteria')?.firstElementChild;
+  if(heading){
+    const label=criteriaCount(view.criteria.length);
+    if(heading.textContent!==label)heading.textContent=label;
+  }
+  const documentsOnly=complete&&!provisional&&view.documents.length>0&&!view.criteria.length&&!productCount;
   const count=(n,label,unit,id,destinationLabel)=>{
     if(!n)return null;
     const shortcut=documentsOnly&&id==='sec-docs';
@@ -186,11 +194,12 @@ function renderStatus(){
   const {productName,productSummaryCount}=view.products;
   const productLabel=productName&&(productSummaryCount===1?`${productName} 허가 정보`:`일치 품목 ${productSummaryCount.toLocaleString()}개 허가 정보`);
   const links=[
-    count(view.criteria.length,'급여기준','개','sec-criteria'),
+    count(view.criteria.length,'급여기준','개','sec-criteria',
+      provisional?criteriaCount(view.criteria.length):null),
     count(productCount,'식약처 허가 품목','개',productName?'mfds-product':'sec-mfds',productLabel),
     data.criteria.state!=='failed'&&count(view.documents.length,'관련 고시·첨부','건','sec-docs'),
   ].filter(Boolean);
-  const empty=complete&&!links.length;
+  const empty=complete&&!coveragePending&&!links.length;
   setStatus(links,empty);
   updateDocumentScope(documentsOnly);
 }

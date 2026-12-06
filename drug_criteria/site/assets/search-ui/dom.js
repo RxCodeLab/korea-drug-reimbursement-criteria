@@ -26,11 +26,18 @@ const officialDrugNoticeLink=()=>{
   return link;
 };
 const badge=(text,kind)=>{const n=el('span',text,'badge');if(kind)n.dataset.kind=kind;return n};
+const detailBuilders=new WeakMap();
 function lazyDetails(summary,build,cls){
   const details=el('details',undefined,cls);details.append(summary);
-  let built=false;
-  details.addEventListener('toggle',()=>{if(!details.open||built)return;built=true;build(details)});
+  detailBuilders.set(details,()=>build(details));
+  details.addEventListener('toggle',()=>{if(details.open)revealDetails(details)});
   return details;
+}
+function revealDetails(details){
+  details.open=true;
+  const build=detailBuilders.get(details);
+  detailBuilders.delete(details);
+  build?.();
 }
 const bodyText=record=>record.body+(record.truncated?TRUNCATED:'');
 function paged(section,count,limit,drawOne,moreLabel,list=section,onProgress){

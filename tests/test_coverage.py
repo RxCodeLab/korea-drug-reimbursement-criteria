@@ -8,7 +8,7 @@ import pytest
 from drug_criteria.contracts.coverage_dates import member_state, parse_date, serialize_date, today_kst
 from drug_criteria.contracts.coverage_display import benefit_path, title_display
 from drug_criteria.contracts.publication import PublicationRecords
-from drug_criteria.site.build import approved_book_pages, build_output
+from drug_criteria.site.build import approved_book_pages, approved_search_surfaces, build_output
 from drug_criteria.site.coverage import write_coverage
 from drug_criteria.site.home import render_index_page
 from drug_criteria.site.inputs import SiteInputs
@@ -128,8 +128,14 @@ def series_inputs():
                        "locator": {"page": offset + 5}, "baseline_date": "20260701", "end_unknown": True},
         }, series))
     publication = PublicationRecords([], [])
-    content, books = assemble_coverage(publication, documents, notes, page_slugs, as_of="20261206")
+    content, books = assemble_coverage(publication, documents, notes, page_slugs, as_of="20261206",
+                                       reviewed_conflicts=[])
     return content, books, SiteInputs([], [], {}, {}, "", None, documents, notes), (marker, derived)
+
+
+def validate_fixture(staged, content, books, inventory, inputs):
+    surfaces = approved_search_surfaces(replace(inputs, coverage=content), books, semantic=False)
+    validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs), surfaces)
 
 
 def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series_inputs):
@@ -138,7 +144,7 @@ def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series
     build_output(baseline, inputs)
     inventory = set()
     build_output(staged, replace(inputs, coverage=content), inventory=inventory)
-    validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs))
+    validate_fixture(staged, content, books, inventory, inputs)
     for name in ("search-index.json", "documents-index.json", "sitemap.xml"):
         assert (baseline / name).read_bytes() == (staged / name).read_bytes()
     assert sorted(p.name for p in (baseline / "criteria").iterdir()) == sorted(
@@ -168,10 +174,10 @@ def test_stage_rejects_added_search_derivative_and_changed_coverage(tmp_path, se
     target["derived_tokens"] = ["synthetic-restricted"]
     search_index.write_text(json.dumps(rows))
     with pytest.raises(ValueError, match="검색 색인"):
-        validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs))
+        validate_fixture(staged, content, books, inventory, inputs)
     (staged / "coverage" / "phase1.json").write_bytes(content + b" ")
     with pytest.raises(ValueError, match="지문"):
-        validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs))
+        validate_fixture(staged, content, books, inventory, inputs)
 
 
 def test_coil_conflict_preserves_published_histories(tmp_path, series_inputs):
@@ -192,6 +198,13 @@ def test_coil_conflict_preserves_published_histories(tmp_path, series_inputs):
                      "class_header": domain, "title": "Detachable coil의 급여기준",
                      "valid_to": end}],
     } for item, revision, domain, start, end in revisions]
+    revised = documents[1]
+    revised["version"].update(발령번호="2019-221", 행정규칙일련번호="2100000183598:15004de20c70c07f")
+    revised["entries"][0].update(
+        source_url="https://www.law.go.kr/admRulInfoP.do?admRulSeq=2100000183598",
+        attachment_ordinal=2, source_locator={"comparison": {"table": 8, "rows": [9, 9]}},
+    )
+    revised["attachments"] = [{**revised["attachments"][0], "ordinal": 2}]
     content, _ = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
                                    as_of="20261206")
     members = {member["revision_id"]: member for member in json.loads(content)["benefit_members"]}
@@ -204,6 +217,12 @@ def test_coil_conflict_preserves_published_histories(tmp_path, series_inputs):
     assert member_state(old, "20191031") == "시행 중"
     assert member_state(new, "20191031") == "시행 전"
     assert member_state(old, "20191101") == member_state(new, "20191101") == "이력 상충"
+    for member in (old, new):
+        assert member_state(member, "20261130") == "이력 상충"
+        assert member_state(member, "20261201") == "해당일 확인 불가"
+    with pytest.raises(ValueError, match="이력 상충 근거"):
+        assemble_coverage(PublicationRecords([], []), documents[:1], inputs.series_notes, page_slugs,
+                          as_of="20261206")
     assert all(member_state(observation, day) != "시행 중" for day in ("20191031", "20191101", "20200101"))
     assert 'data-conflicts=' in (tmp_path / "public" / old["page_path"]).read_text()
 
@@ -217,10 +236,10 @@ def staged_coverage(tmp_path, series_inputs):
     hira["attachments"][0]["hira_url"] = "https://www.hira.or.kr/rc/"
     inputs = replace(inputs, documents=[drug], hira_documents=[hira])
     content, books = assemble_coverage(PublicationRecords([drug], [hira]), inputs.series_documents,
-                                       inputs.series_notes, page_slugs, as_of="20261206")
+                                       inputs.series_notes, page_slugs, as_of="20261206", reviewed_conflicts=[])
     inventory = set()
     build_output(tmp_path / "public", replace(inputs, coverage=content), inventory=inventory)
-    validate_staged(tmp_path / "public", content, books, inventory, approved_book_pages(books, inputs))
+    validate_fixture(tmp_path / "public", content, books, inventory, inputs)
     folder = tmp_path / "public" / "coverage"
     sources = {row["id"]: row for row in json.loads((folder / "phase1.json").read_bytes())["sources"]}
     return sources, (folder / "index.html").read_text()
@@ -258,8 +277,63 @@ def test_stage_rejects_book_text_in_plain_paragraph_and_extra_download(tmp_path,
     original = page.read_text()
     page.write_text(original.replace("</main>", f"<p>{marker}</p></main>"))
     with pytest.raises(ValueError, match="책자 이력 페이지"):
-        validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs))
+        validate_fixture(staged, content, books, inventory, inputs)
     page.write_text(original)
     (staged / "download.txt").write_text(marker)
     with pytest.raises(ValueError, match="파일 목록"):
-        validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs))
+        validate_fixture(staged, content, books, inventory, inputs)
+
+
+def test_same_title_reporting_and_mri_revisions_keep_independent_states(series_inputs):
+    _, _, inputs, _ = series_inputs
+    reporting = "임종실에 대한 현황 신고"
+    mri = "뇌, 뇌혈관, 경부혈관 자기공명영상진단(MRI) 급여기준"
+    cases = [
+        ("6b4b17e6acbdbc42", "b8184efb0d83415f2c9ec76d", reporting, "Ⅰ. 행위",
+         "2100000245276", "20240801", "", "20240801", "시행 중"),
+        ("618b8f2850aff897", "e7fc6772ffc7d9aa98ebc1c2", reporting, "Ⅵ. 요양병원",
+         "2100000245276", "20240801", "", "20240801", "시행 중"),
+        ("0692ca17b4a8f7e3", "90cf5bbf8e705bad75b1f754", mri, "Ⅰ. 행위",
+         "2100000234074", "20240101", "", "20240101", "시행 중"),
+        ("6ed85d8f72e89c57", "b4e173a36539fcdf7bc08c83", mri, "Ⅰ. 행위",
+         "2100000187059", "20200401", "20231001", "20240101", "해당일 확인 불가"),
+    ]
+    template = inputs.series_documents[0]
+    documents = [{
+        **template,
+        "version": {**template["version"], "행정규칙일련번호": f"{sequence}:{revision}", "시행일자": start},
+        "entries": [{**template["entries"][0], "block_identity": f"mohw_benefit:{item}",
+                     "title": title, "class_header": domain, "unverified_from": unverified,
+                     "source_url": f"https://www.law.go.kr/admRulInfoP.do?admRulSeq={sequence}"}],
+    } for revision, item, title, domain, sequence, start, unverified, _, _ in cases]
+    content, _ = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
+                                   as_of="20261206", reviewed_conflicts=[])
+    members = {row["revision_id"]: row for row in json.loads(content)["benefit_members"]}
+    for revision, *_, day, state in cases:
+        assert "conflicts" not in members[revision]
+        assert member_state(members[revision], day) == state
+    assert member_state(members["6ed85d8f72e89c57"], "20230930") == "시행 중"
+    assert member_state(members["6ed85d8f72e89c57"], "20231001") == "해당일 확인 불가"
+
+
+@pytest.mark.parametrize("surface", ["index.html", "documents-index.json"])
+def test_stage_rejects_book_content_in_existing_search_surfaces(tmp_path, series_inputs, surface):
+    _, _, inputs, sentinels = series_inputs
+    drug = normalized_document()
+    inputs = replace(inputs, documents=[drug])
+    content, books = assemble_coverage(PublicationRecords([drug], []), inputs.series_documents,
+                                       inputs.series_notes, page_slugs, as_of="20261206", reviewed_conflicts=[])
+    staged = tmp_path / "staged"
+    inventory = set()
+    build_output(staged, replace(inputs, coverage=content), inventory=inventory)
+    path = staged / surface
+    original = path.read_bytes()
+    for token in sentinels:
+        if surface == "index.html":
+            path.write_bytes(original.replace(b"</main>", f"<p>{token}</p></main>".encode()))
+        else:
+            rows = json.loads(original)
+            rows[0]["body"] += token
+            path.write_text(json.dumps(rows))
+        with pytest.raises(ValueError, match="홈이 허용된|관련 문서 검색 색인"):
+            validate_fixture(staged, content, books, inventory, inputs)

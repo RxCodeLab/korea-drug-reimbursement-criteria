@@ -13,6 +13,9 @@ function page(search = '', respond = () => [], coverage = {}) {
   const descendants = node => node.children.flatMap(child => typeof child === 'object' ? [child, ...descendants(child)] : []);
   const document = {
     title: '검색', body: { style: new Map() }, querySelector: key => nodes.get(key),
+    addEventListener() {},
+    querySelectorAll: selector => descendants(nodes.get('#results')).filter(node =>
+      selector === '[data-coverage-link]' ? 'coverageLink' in node.dataset : 'coverageState' in node.dataset),
     getElementById: key => nodes.get('#' + key) || ['#results', '#section-recovery']
       .flatMap(selector => descendants(nodes.get(selector))).find(node => node.id === key) || null,
   };
@@ -70,7 +73,8 @@ function page(search = '', respond = () => [], coverage = {}) {
       scrollIntoView() { this.scrolled = true; },
       getBoundingClientRect() { return { height: this.height || 0 }; },
       setAttribute(key,value) { (this.attributes ??= {})[key]=value; },
-      getAttribute(key) { return this.attributes?.[key]; },
+      getAttribute(key) { return key === 'href' ? this.href : this.attributes?.[key]; },
+      hasAttribute(key) { return this.getAttribute(key) !== undefined; },
     };
     return node;
   }
@@ -90,6 +94,7 @@ function page(search = '', respond = () => [], coverage = {}) {
   if (coverage.pin) nodes.set('meta[name="coverage-phase1"]', coverage.pin);
   let resize;
   const observed = [];
+  const location = new URL(search, "https://test.invalid/");
   const context = vm.createContext({
     SearchCore: core, document, URL, URLSearchParams, AbortController, TextDecoder,
     CoverageDate: require('../drug_criteria/site/assets/coverage-date.js'),
@@ -99,8 +104,8 @@ function page(search = '', respond = () => [], coverage = {}) {
       constructor(callback) { resize = callback; }
       observe(node) { observed.push(node); }
     },
-    location: { pathname: '/', search },
-    history: { replaceState: (_, __, url) => urls.push(url) },
+    location,
+    history: { replaceState: (_, __, url) => { urls.push(url); location.href = new URL(url, location); } },
     fetch: async (url, options) => {
       calls.push({ url, options });
       if (url === coverage.pin?.content) return coverage.fetch();
@@ -109,6 +114,9 @@ function page(search = '', respond = () => [], coverage = {}) {
     setTimeout, clearTimeout, matchMedia: query => ({ matches: query.includes('coarse') }), console,
   });
   const run = code => vm.runInContext(code, context);
+  if (coverage.useDateController) {
+    run(fs.readFileSync(require.resolve('../drug_criteria/site/assets/coverage-date.js'), 'utf8'));
+  }
   run(script);
   return { run, calls, urls, nodes, document, element, resize, observed };
 }

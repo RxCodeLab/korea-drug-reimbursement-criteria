@@ -148,7 +148,7 @@ const CoverageDate=(()=>{
     document.addEventListener('click',onLink,true);
     document.addEventListener('auxclick',onLink,true);
     paint();
-    return {paintState,refreshLinks};
+    return {paintState,refreshLinks,carry};
   }
   return {valid,today,iso,state,memberKey,forRecord,init};
 })();

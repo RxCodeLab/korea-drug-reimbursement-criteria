@@ -1,4 +1,5 @@
 import hashlib
+import json
 import shutil
 import sqlite3
 import struct
@@ -8,11 +9,12 @@ from pathlib import Path
 from urllib.parse import quote
 from urllib.request import urlopen
 
+from drug_criteria.contracts.criterion_text import criterion_text
 from drug_criteria.infra.common import file_sha256, today_kst
 from drug_criteria.search.semantic.build import (
     CACHE_FORMAT, COMMIT, DIM, FILE_HASHES, MODEL, WEIGHTS, Encoder, digest, quantize_vector,
 )
-from drug_criteria.site.urls import official_hira_url
+from drug_criteria.site.urls import official_hira_url, page_slugs
 from drug_criteria.storage.semantic import safe_url, write_index
 
 
@@ -56,6 +58,54 @@ def pinned_assets(cache, target, base_url, hashes):
     return paths
 
 
+def span_receipt(item):
+    return ({key: value for key, value in item.items() if key not in {"text", "path"}},
+            tuple(item["path"]), digest(item["text"].encode()))
+
+
+def source_item(identity, record, page):
+    source = record.get("hira_url")
+    notice = (official_hira_url(source) if source else
+              "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=" + quote(str(record["sequence"])))
+    if not safe_url(notice):
+        raise ValueError(f"의미 검색에 필요한 공식 출처 주소가 없습니다 ({identity})")
+    return {
+        "item_id": identity, "title": record["title"], "text": record.get("source_body", record["body"]),
+        "path": [page["class_header"]], "page": page["path"], "url": notice,
+        "valid_from": record["effective_date"], "hira": bool(source),
+    }
+
+
+def approved_criterion_spans(inputs, as_of):
+    newest, active = {}, {}
+    for document in (*inputs.documents, *inputs.hira_documents):
+        version = document["version"]
+        order = version["시행일자"], version["행정규칙일련번호"]
+        attachments = {row["ordinal"]: row for row in document["attachments"]}
+        for row in document["entries"]:
+            if not row["class_no"] or row.get("series") or row.get("link_only"):
+                continue
+            identity = row["block_identity"]
+            if identity not in newest or order > newest[identity][0]:
+                newest[identity] = order, row["class_no"]
+            if order[0] and order[0] <= as_of and (identity not in active or order > active[identity][0]):
+                active[identity] = order, row, attachments[row["attachment_ordinal"]]
+    series_ids = {row["block_identity"] for document in inputs.series_documents for row in document["entries"]
+                  if row["class_no"]}
+    slugs = page_slugs([*newest, *series_ids])
+    headings = {**inputs.class_headings, "일반원칙": "일반원칙"}
+    approved = {}
+    for identity, (order, row, attachment) in active.items():
+        if row["action"] == "삭제":
+            continue
+        record = {**criterion_text(row, attachment), "effective_date": order[0], "sequence": order[1]}
+        class_no = newest[identity][1]
+        page = {"path": f"criteria/{quote(slugs[identity])}.html",
+                "class_header": headings.get(class_no, f"[{class_no}]")}
+        approved[identity] = span_receipt(source_item(identity, record, page))
+    return approved
+
+
 def current_criteria(groups, catalog, as_of):
     pages = {entry["identity"]: entry for entry in catalog}
     for records in groups:
@@ -63,21 +113,15 @@ def current_criteria(groups, catalog, as_of):
         if record is None or record["action"] == "삭제":
             continue
         identity = record["identity"]
-        page = pages[identity]
-        source = record.get("hira_url")
-        notice = (official_hira_url(source) if source else
-                  "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=" + quote(str(record["sequence"])))
-        if not safe_url(notice):
-            raise ValueError(f"의미 검색에 필요한 공식 출처 주소가 없습니다 ({identity})")
-        text = record.get("source_body", record["body"])
-        yield {
-            "item_id": identity, "title": record["title"], "text": text,
-            "path": [page["class_header"]], "page": page["path"], "url": notice,
-            "valid_from": record["effective_date"], "hira": bool(source),
-        }
+        yield source_item(identity, record, pages[identity])
 
 
 def write_criterion_index(output, cache_db, items, encoder, as_of, *, approved_spans=None):
+    if approved_spans is not None:
+        items = list(items)
+        actual = {item["item_id"]: span_receipt(item) for item in items}
+        if len(actual) != len(items) or actual != approved_spans:
+            raise ValueError("의미 검색 입력이 허용된 약제 급여기준 원문과 다릅니다.")
     vectors = bytearray()
     rows = []
     hits = added = 0
@@ -86,11 +130,8 @@ def write_criterion_index(output, cache_db, items, encoder, as_of, *, approved_s
         cache.execute("""CREATE TABLE IF NOT EXISTS chunks (
             model TEXT, tokens TEXT, vector BLOB NOT NULL, PRIMARY KEY (model, tokens))""")
         for item in items:
-            if approved_spans is not None:
-                span = (item["item_id"], item["valid_from"], item["title"],
-                        digest(item["text"].encode()), tuple(item["path"]))
-                if span not in approved_spans:
-                    raise ValueError("의미 검색 입력이 허용된 약제 급여기준 원문과 다릅니다.")
+            metadata = (approved_spans[item["item_id"]][0] if approved_spans is not None else
+                        {key: value for key, value in item.items() if key not in {"text", "path"}})
             start = len(vectors) // DIM
             for tokens in encoder.passage(item):
                 key = (model_key, hashlib.sha256(struct.pack(f"<{len(tokens)}I", *tokens)).hexdigest())
@@ -107,8 +148,7 @@ def write_criterion_index(output, cache_db, items, encoder, as_of, *, approved_s
                         raise ValueError("저장된 의미 검색 벡터가 올바르지 않습니다.")
                     hits += 1
                 vectors.extend(vector)
-            rows.append({key: value for key, value in item.items() if key not in {"text", "path"}} |
-                        {"chunk_start": start, "chunk_count": len(vectors) // DIM - start})
+            rows.append({**metadata, "chunk_start": start, "chunk_count": len(vectors) // DIM - start})
             cache.commit()
     if not rows:
         raise ValueError("의미 검색에 색인할 시행 중인 약제 기준이 없습니다.")
@@ -117,30 +157,23 @@ def write_criterion_index(output, cache_db, items, encoder, as_of, *, approved_s
         "onnx_sha256": FILE_HASHES[WEIGHTS], "dtype": "int8", "dimensions": DIM,
         "chunks": len(vectors) // DIM, "binary_sha256": digest(vectors), "items": rows,
     }
+    receipt = (json.dumps(manifest, ensure_ascii=False, indent=1) + "\n").encode()
     write_index(output, manifest, vectors)
     (output / "index.lock").unlink()
     print(f"의미 검색 기준 {len(rows)}개 · 청크 {manifest['chunks']}개 · 캐시 적중 {hits}개 · 신규 추론 {added}개",
           flush=True)
+    return receipt
 
 
-def build_semantic(public, groups, catalog, cache, threads, *, verify_scope=False):
-    approved = None
-    if verify_scope:
-        headings = {entry["identity"]: entry["class_header"] for entry in catalog if not entry.get("series")}
-        approved = {
-            (row["identity"], row["effective_date"], row["title"],
-             digest(row.get("source_body", row["body"]).encode()), (headings[row["identity"]],))
-            for group in groups for row in group
-            if not row.get("series") and row["identity"] in headings
-        }
+def build_semantic(public, groups, catalog, cache, threads, *, approved_spans=None, as_of=None):
     output = public / "semantic"
     files = pinned_assets(cache / "models" / COMMIT, output / "models" / COMMIT / MODEL,
                           f"https://huggingface.co/{MODEL}/resolve/{COMMIT}", MODEL_HASHES)
     pinned_assets(cache / "runtime" / RUNTIME_VERSION, output / "runtime" / RUNTIME_VERSION,
                   f"https://cdn.jsdelivr.net/npm/@huggingface/transformers@{RUNTIME_VERSION}/dist", RUNTIME_HASHES)
-    as_of = today_kst()
-    write_criterion_index(output, cache / "vectors.sqlite", current_criteria(groups, catalog, as_of),
-                          Encoder(files, threads), as_of, approved_spans=approved)
+    as_of = as_of or today_kst()
+    receipt = write_criterion_index(output, cache / "vectors.sqlite", current_criteria(groups, catalog, as_of),
+                                    Encoder(files, threads), as_of, approved_spans=approved_spans)
     assets = ("search.mjs", "model-worker.mjs", "published.css")
     for name in assets:
         shutil.copyfile(ASSETS / name, output / name)
@@ -149,4 +182,4 @@ def build_semantic(public, groups, catalog, cache, threads, *, verify_scope=Fals
         *(f"semantic/{name}" for name in assets),
         *(f"semantic/models/{COMMIT}/{MODEL}/{name}" for name in MODEL_HASHES),
         *(f"semantic/runtime/{RUNTIME_VERSION}/{name}" for name in RUNTIME_HASHES),
-    }
+    }, receipt

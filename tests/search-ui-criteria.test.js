@@ -155,14 +155,29 @@ test('a mismatched coverage digest preserves criterion results and retries the o
   await awaitCoverage('failed');
   assert.equal(run('view.criteria.length'), 2);
   assert.match(document.getElementById('sec-criteria').textContent, /Alpha 기준/);
+  const section = document.getElementById('sec-criteria');
+  const drugCard = section.children.find(node => node.firstElementChild?.textContent === 'Alpha');
+  const benefitCard = section.children.find(node => node.firstElementChild?.textContent === 'Alpha 기준');
+  const body = card => card.children[1].children.find(node => node.tagName === 'DETAILS');
+  for (const card of [drugCard, benefitCard]) {
+    body(card).open = true;
+    body(card).fire('toggle');
+  }
   const retry = document.getElementById('recovery-coverage').children[1].children.at(-1);
   retry.fire('click');
+  body(benefitCard).firstElementChild.focus();
   finishFetch({ok: true, arrayBuffer: async () => bytes.buffer});
   await awaitCoverage('ready');
   assert.equal(attempts, 2);
   assert.equal(calls.filter(call => call.url === 'search-index.json').length, 1);
-  const results = document.getElementById('sec-criteria').textContent;
-  assert.match(results, /Alpha 정규화.*시행 중.*치료재료 › 제4장 처치 및 수술료 등/);
+  assert.equal(document.getElementById('sec-criteria'), section);
+  assert.ok(section.children.includes(drugCard));
+  assert.equal(body(drugCard).open, true);
+  const updatedCard = section.children.find(node => node.firstElementChild?.textContent === 'Alpha 정규화');
+  assert.equal(body(updatedCard).open, true);
+  assert.equal(document.activeElement, body(updatedCard).firstElementChild);
+  const results = section.textContent;
+  assert.match(results, /Alpha 정규화.*시행 중.*치료재료 › 제4장 처치 및 수술료 등/s);
   assert.equal(document.getElementById('recovery-coverage'), null);
   assert.equal(run("matching(data.criteria.rows,['제4장 처치 및 수술료 등']).length"), 1);
   assert.equal(run("matching(data.criteria.rows,['4. 처치 및 수술료 등']).length"), 1);
@@ -183,4 +198,103 @@ test('canonical chapter phrases match and rank as classifications alongside orig
     matching(chapterRows,[${JSON.stringify(term)}]),[${JSON.stringify(term)}]).map(group=>group[0].key))`));
   assert.deepEqual(keys(chapter), ['title', 'class', 'body']);
   assert.deepEqual(keys(original), ['class']);
+});
+
+
+test('a classification search keeps the empty result provisional through failure and retry', async () => {
+  const { createHash } = require('node:crypto');
+  const chapter = '제4장 처치 및 수술료 등';
+  const benefit = {...criterion, key: 'b', series: 'mohw_benefit', sequence: '210:def',
+    class_header: 'Ⅲ. 치료재료 › 4. 처치 및 수술료 등'};
+  const member = {item_id: 'b', revision_id: 'def', title_display: benefit.title,
+    path_display: ['치료재료', chapter], kind: 'operative', proof: []};
+  const bytes = new TextEncoder().encode(JSON.stringify({schema_version: 1, benefit_members: [member]}));
+  const pin = {content: 'coverage/phase1.json', dataset: {sha256: createHash('sha256').update(bytes).digest('hex')}};
+  let finish;
+  const { nodes, document, run } = page('?q='+encodeURIComponent(chapter),
+    url=>url==='search-index.json'?[benefit]:url.startsWith('mfds/grams/')?{build:'current',grams:{}}:[], {
+      pin, useDateController: true, fetch: () => new Promise(resolve => { finish = resolve; }),
+    });
+  const status = nodes.get('#status');
+  await settled();
+  assert.equal(run('data.documents.state'), 'ready');
+  assert.match(status.textContent, /수록 범위 자료를 불러오는 중/);
+  assert.doesNotMatch(status.textContent, /결과 없음/);
+  finish({ok: false});
+  await settled();
+  assert.match(status.textContent, /현재 불러온 검색 자료에서 일치 결과 없음/);
+  const retry = document.getElementById('recovery-coverage').children[1].children.at(-1);
+  retry.fire('click');
+  assert.doesNotMatch(status.textContent, /결과 없음/);
+  finish({ok: true, arrayBuffer: async () => bytes.buffer});
+  for(let i=0;i<50&&run('data.coverage.state')!=='ready';i++){
+    await new Promise(resolve=>setTimeout(resolve,5));
+  }
+  assert.equal(run('view.criteria[0][0].key'), 'b');
+  assert.doesNotMatch(status.textContent, /결과 없음/);
+});
+
+test('a delayed overlay keeps open legacy cards, pagination, and focused results', async () => {
+  const { createHash } = require('node:crypto');
+  const rows = Array.from({length: 110}, (_, index) => ({
+    ...criterion, key: String(index), title: `Alpha ${String(index).padStart(3,'0')}`,
+  }));
+  const benefit = {...criterion, key:'benefit', title:' 다른 기준 ', series:'mohw_benefit',sequence:'210:def'};
+  const member = {item_id:'benefit',revision_id:'def',title_display:'Alpha',path_display:['치료재료'],
+    kind:'operative',proof:[]};
+  const bytes = new TextEncoder().encode(JSON.stringify({schema_version:1,benefit_members:[member]}));
+  const pin = {content:'coverage/phase1.json',dataset:{sha256:createHash('sha256').update(bytes).digest('hex')}};
+  let finish;
+  const { document, nodes, run } = page('?q=Alpha',
+    url=>url==='search-index.json'?[...rows,benefit]:[],{
+      pin,useDateController:true,fetch:()=>new Promise(resolve=>{finish=resolve}),
+    });
+  await settled();
+  const section = document.getElementById('sec-criteria');
+  assert.match(nodes.get('#result-counts').textContent, /110개.*현재 검색 자료/);
+  const more = section.children.at(-1);
+  more.fire('click');
+  const card = section.children[51];
+  const details = card.children[1].children.find(node=>node.tagName==='DETAILS');
+  details.open = true;
+  details.fire('toggle');
+  details.firstElementChild.focus();
+  finish({ok:true,arrayBuffer:async()=>bytes.buffer});
+  for (let i=0;i<50&&run('data.coverage.state')!=='ready';i++) {
+    await new Promise(resolve=>setTimeout(resolve,5));
+  }
+  assert.equal(document.getElementById('sec-criteria'),section);
+  assert.equal(section.children[52],card);
+  assert.equal(details.open,true);
+  assert.equal(document.activeElement,details.firstElementChild);
+  assert.equal(more.textContent,'남은 급여기준 11개 더 보기');
+  assert.equal(nodes.get('#result-counts').textContent,'급여기준 111개');
+});
+
+test('criterion history hrefs carry date and query before navigation, including after pagination', async () => {
+  const rows = Array.from({length: 55}, (_, index) => ({
+    ...criterion,key:String(index),page_path:`criteria/${index}.html`,
+  }));
+  const pin = {content:'coverage/phase1.json',dataset:{}};
+  const { document, nodes, run } = page('?q=Alpha&date=20260101',
+    url=>url==='search-index.json'?rows:[],{
+      pin,useDateController:true,fetch:()=>new Promise(()=>{}),
+    });
+  await settled();
+  const section = document.getElementById('sec-criteria');
+  const link = card=>card.firstElementChild.firstElementChild;
+  const first = link(section.children[1]);
+  assert.equal(first.dataset.coverageLink,'');
+  assert.equal(new URL(first.href).search,'?date=20260101&q=Alpha');
+  section.children.at(-1).fire('click');
+  const later = link(section.children[51]);
+  assert.equal(new URL(later.href).search,'?date=20260101&q=Alpha');
+  run("location.search='?date=20260102&q=Alpha'; coverageDates.refreshLinks()");
+  assert.equal(new URL(later.href).search,'?date=20260102&q=Alpha');
+  const input = nodes.get('#q');
+  input.value = 'alpha';
+  input.fire('input');
+  assert.equal(new URL(first.href).search,'?date=20260102&q=alpha');
+  run("location.search='?q=alpha'; coverageDates.refreshLinks()");
+  assert.equal(new URL(later.href).search,'?q=alpha');
 });
