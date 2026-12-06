@@ -35,7 +35,7 @@ def checked_date(value):
 
 def load_benefit(data):
     versions = json.loads((data / "versions_benefit.json").read_text(encoding="utf-8"))
-    normalized, attachments = [], {}
+    normalized, attachments, instructions = [], {}, {}
     sequences = set()
     raw = data / "raw_benefit"
     for version in versions:
@@ -50,6 +50,15 @@ def load_benefit(data):
             raise ValueError(f"보험급여 고시 파싱 중 첨부 목록이 바뀌었습니다 ({seq})")
         entries = validate_credential_fields(json.loads(meta))["attachments"]
         attachments.update({(seq, a["ordinal"]): a for a in entries})
+        for instruction in notice["instructions"]:
+            ordinal = instruction["attachment_ordinal"]
+            for index in instruction["target_entries"]:
+                target = notice["entries"][index]["source"]
+                key = seq, target["attachment_ordinal"], json.dumps(target["locator"], sort_keys=True)
+                instructions.setdefault(key, []).append({
+                    "attachment_ordinal": ordinal, "attachment_sha256": attachments[seq, ordinal]["sha256"],
+                    "locator": {"instruction": instruction["ordinal"]},
+                })
     rows, issues = consolidate(normalized)
     if not rows:
         raise ValueError("보험급여 고시에서 확인된 기준이 없습니다")
@@ -57,7 +66,11 @@ def load_benefit(data):
     for row in rows:
         source = row["source"]
         attachment = attachments[(source["sequence"], source["attachment_ordinal"])]
-        documents.append(series_document(row, "mohw_benefit", attachment_name=attachment["original_name"]))
+        document = series_document(row, "mohw_benefit", attachment_name=attachment["original_name"])
+        key = source["sequence"], source["attachment_ordinal"], json.dumps(source["locator"], sort_keys=True)
+        if key in instructions:
+            document["checked_instructions"] = instructions[key]
+        documents.append(document)
     counts = dict(series_counts(rows))
     counts.update(revisions=len(rows), ledger_rows=len(rows), unplaced=len(issues),
                   first_issued=min(version["발령일자"] for version in versions),

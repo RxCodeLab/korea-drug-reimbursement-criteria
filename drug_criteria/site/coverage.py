@@ -2,7 +2,6 @@ import json
 import re
 from collections import defaultdict
 from html import escape
-from pathlib import Path
 
 from drug_criteria.contracts.coverage_display import BENEFIT_DOMAINS
 from drug_criteria.site.assets import ASSETS, compact_css
@@ -77,7 +76,7 @@ def benefit_catalog(members: list[dict]) -> str:
                 start = member["valid_from"]
                 date = f'{start[:4]}-{start[4:6]}-{start[6:]} 시행' if start else "시행일 미상"
                 items.append(
-                    f'<li><a href="{original}#revision-{number}">{escape(member["title_display"])}</a> '
+                    f'<li><a href="{original}#revision-{number}" data-coverage-link>{escape(member["title_display"])}</a> '
                     f'<span class="meta">{date}</span> {state_markup(member)}</li>'
                 )
             chapters.append(title + "<ul>" + "".join(items) + "</ul>")
@@ -86,10 +85,7 @@ def benefit_catalog(members: list[dict]) -> str:
             f'<summary><h2>보험급여 기준 이력 {len(members):,}건</h2></summary>{"".join(sections)}</details>')
 
 
-def write_coverage(public: Path, content: bytes, view: dict) -> None:
-    folder = public / "coverage"
-    folder.mkdir()
-    (folder / "phase1.json").write_bytes(content)
+def coverage_page(view: dict) -> str:
     rows, cards = [], []
     for source in view["sources"]:
         label = escape(source["label"])
@@ -127,7 +123,7 @@ def write_coverage(public: Path, content: bytes, view: dict) -> None:
                          for field, value in zip(REGISTRY_FIELDS, values, strict=True))
         cards.append(f"<li><h2>{label}</h2>{source_links}<dl>{fields}</dl></li>")
     headings = "".join(f'<th scope="col">{field}</th>' for field in ("자료", *REGISTRY_FIELDS))
-    page = (
+    return (
         '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<title>수록 범위</title><style>{compact_css("site.css")}</style>{coverage_style()}'
@@ -140,4 +136,3 @@ def write_coverage(public: Path, content: bytes, view: dict) -> None:
         f'<table class="coverage-table"><thead><tr>{headings}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
         f'<ul class="coverage-list" role="list">{"".join(cards)}</ul></main>{date_script()}</body></html>\n'
     )
-    (folder / "index.html").write_text(page, encoding="utf-8")

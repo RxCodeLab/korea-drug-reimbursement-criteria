@@ -298,3 +298,37 @@ test('criterion history hrefs carry date and query before navigation, including 
   run("location.search='?q=alpha'; coverageDates.refreshLinks()");
   assert.equal(new URL(later.href).search,'?q=alpha');
 });
+
+test('pagination restores an open card displaced by the overlay while focus is elsewhere', async () => {
+  const { createHash } = require('node:crypto');
+  const rows = Array.from({length:55}, (_, index) => ({
+    ...criterion,key:String(index),title:`Alpha ${String(index).padStart(3,'0')}`,
+  }));
+  const benefit = {...criterion,key:'benefit',title:'다른 기준',series:'mohw_benefit',sequence:'210:def'};
+  const member = {item_id:'benefit',revision_id:'def',title_display:'Alpha',path_display:['치료재료'],
+    kind:'operative',proof:[]};
+  const bytes = new TextEncoder().encode(JSON.stringify({schema_version:1,benefit_members:[member]}));
+  const pin = {content:'coverage/phase1.json',dataset:{sha256:createHash('sha256').update(bytes).digest('hex')}};
+  let finish;
+  const {document,run} = page('?q=Alpha',url=>url==='search-index.json'?[...rows,benefit]:[],{
+    pin,useDateController:true,fetch:()=>new Promise(resolve=>{finish=resolve}),
+  });
+  await settled();
+  const section = document.getElementById('sec-criteria');
+  const details = card=>card.children[1].children.find(node=>node.tagName==='DETAILS');
+  const displaced = section.children[50];
+  details(displaced).open = true;
+  details(displaced).fire('toggle');
+  const focused = section.children[1].firstElementChild;
+  focused.focus();
+  finish({ok:true,arrayBuffer:async()=>bytes.buffer});
+  for(let i=0;i<50&&run('data.coverage.state')!=='ready';i++){
+    await new Promise(resolve=>setTimeout(resolve,5));
+  }
+  assert.equal(document.activeElement,focused);
+  assert.ok(!section.children.includes(displaced));
+  section.children.at(-1).fire('click');
+  const restored = section.children[51];
+  assert.equal(restored.firstElementChild.textContent,'Alpha 049');
+  assert.equal(details(restored).open,true);
+});

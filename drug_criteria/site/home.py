@@ -48,16 +48,18 @@ def class_sort_key(class_no: str) -> tuple:
     return (0, 0) if not class_no.isdigit() else (1, int(class_no))
 
 
-def static_drug_list(catalog: list[dict], *, label: str = "전체 수록 기준 목록") -> str:
+def static_drug_list(catalog: list[dict], *, label: str = "전체 수록 기준 목록", coverage: bool = False) -> str:
     """Static list of criteria pages grouped by class, so crawlers can reach them without JS."""
     if not catalog:
         return ""
     by_class: dict[str, list[dict]] = collections.defaultdict(list)
+    link_attribute = " data-coverage-link" if coverage else ""
     for entry in catalog:
         by_class[entry["class_no"]].append(entry)
     sections = "".join(
         f'<h3>{html_escape(by_class[class_no][0]["class_header"])}</h3><ul>'
-        + "".join(f'<li><a href="{entry["path"]}">{html_escape(entry["title"])}</a></li>' for entry in by_class[class_no])
+        + "".join(f'<li><a href="{entry["path"]}"{link_attribute}>{html_escape(entry["title"])}</a></li>'
+                  for entry in by_class[class_no])
         + "</ul>"
         for class_no in sorted(by_class, key=class_sort_key)
     )
@@ -67,6 +69,7 @@ def static_drug_list(catalog: list[dict], *, label: str = "전체 수록 기준 
 
 def series_catalog(catalog: list[dict], notes: dict[str, dict], benefit_members: list[dict] | None = None) -> str:
     sections = []
+    link_attribute = " data-coverage-link" if benefit_members is not None else ""
     for series, label in SERIES_LABELS.items():
         if series not in notes:
             continue
@@ -76,7 +79,7 @@ def series_catalog(catalog: list[dict], notes: dict[str, dict], benefit_members:
         entries = [entry for entry in catalog if entry.get("series") == series]
         count = notes[series]
         links = "".join(
-            f'<li><a href="{entry["path"]}">{html_escape(entry["title"])}</a>'
+            f'<li><a href="{entry["path"]}"{link_attribute}>{html_escape(entry["title"])}</a>'
             + (f' <span class="meta">{html_escape(entry["class_header"])}</span>' if entry["class_header"] else "")
             + '</li>'
             for entry in entries
@@ -175,6 +178,7 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
         .replace("__PRODUCT_SUFFIXES__", json.dumps(product_suffixes, ensure_ascii=False, separators=(",", ":")))
         .replace(FOOTER_LABEL_PLACEHOLDER, footer_label)
         .replace("__DRUG_CATALOG__", static_drug_list([entry for entry in catalog if not entry.get("series")],
-                                                         label="약제 기준 목록" if notes else "전체 수록 기준 목록"))
+                                                     label="약제 기준 목록" if notes else "전체 수록 기준 목록",
+                                                     coverage=coverage is not None))
         .replace("__SERIES_CATALOG__", series_catalog(catalog, notes, coverage["benefit_members"] if coverage is not None else None))
     )

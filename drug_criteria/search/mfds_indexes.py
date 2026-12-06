@@ -86,36 +86,46 @@ def write_mfds_shards(output, rows: list[list[object]], encoded: dict, build: st
     are a complete candidate set. Only fragments of letters and digits are listed; punctuation and spaces
     are not searched for. Each file carries the build id so the browser never mixes builds.
     """
+    (output / "blocks").mkdir()
+    (output / "grams").mkdir()
+    for path, content in mfds_shards(rows, encoded, build, layout):
+        (output / path).write_bytes(content)
+
+
+def mfds_shards(rows, encoded, build, layout):
     order = sorted(range(len(rows)), key=lambda r: (rows[r][3], r))
     grams: list[dict[str, set[int]]] = [collections.defaultdict(set) for _ in range(layout.gram_buckets)]
-    (output / "blocks").mkdir()
     for block, start in enumerate(range(0, len(order), layout.block_rows)):
         ids = order[start:start + layout.block_rows]
         payload = {"build": build, "row": ids,
                    **{field: [encoded[field][r] for r in ids]
                       for field in ("item_seq", "item_name", "revision_count", "content_group", "detail_version")},
                    **{field: [rows[r][MFDS_INDEX_FIELDS.index(field)] for r in ids] for field in MFDS_INDEX_DICT_FIELDS}}
-        (output / "blocks" / f"{block}.json").write_text(_compact_json(payload), encoding="utf-8")
+        yield f"blocks/{block}.json", _compact_json(payload).encode()
         for r in ids:
             for text in row_texts(rows[r]):
                 for i in range(len(text) - 1):
                     gram = text[i:i + 2]
                     if layout.gram.fullmatch(gram):
                         grams[gram_bucket(gram, layout.gram_buckets)][gram].add(block)
-    (output / "grams").mkdir()
     for bucket, table in enumerate(grams):
         payload = {"build": build, "grams": {gram: sorted(blocks) for gram, blocks in table.items()}}
-        (output / "grams" / f"{bucket}.json").write_text(_compact_json(payload), encoding="utf-8")
+        yield f"grams/{bucket}.json", _compact_json(payload).encode()
 
 
 def write_mfds_indexes(output, rows: list[list[object]], layout: MfdsLayout | None = None) -> str:
     """Full index plus search shards; returns the build id."""
     layout = layout or mfds_layout()
-    encoded = encode_mfds_index(rows)
-    build = mfds_build_id(encoded, layout)
-    (output / "search-index.json").write_text(_compact_json({**encoded, "build": build}), encoding="utf-8")
+    encoded, build, content = mfds_index(rows, layout)
+    (output / "search-index.json").write_bytes(content)
     write_mfds_shards(output, rows, encoded, build, layout)
     return build
+
+
+def mfds_index(rows, layout):
+    encoded = encode_mfds_index(rows)
+    build = mfds_build_id(encoded, layout)
+    return encoded, build, _compact_json({**encoded, "build": build}).encode()
 
 
 def product_summary(record: dict) -> dict:
@@ -128,16 +138,20 @@ def build_mfds_public(public: Path, items: tuple[tuple[str, dict], ...] | None) 
     Returns the index rows and the build id.
     """
     layout = mfds_layout()
-    rows: list[list[object]] = []
     output = public / "mfds"
     items_dir = output / "items"
     if output.exists():
         shutil.rmtree(output)
     output.mkdir(parents=True)
-    if items is None:
-        return rows, write_mfds_indexes(output, rows, layout)
-    items_dir.mkdir()
-    for filename, record in items:
+    if items is not None:
+        items_dir.mkdir()
+    rows = mfds_item_rows(items, lambda path, content: (output / path).write_bytes(content))
+    return rows, write_mfds_indexes(output, rows, layout)
+
+
+def mfds_item_rows(items, emit):
+    rows = []
+    for filename, record in items or ():
         revisions = record.get("revisions") or []
         detail_version = hashlib.sha256(_compact_json(record).encode("utf-8")).hexdigest()[:16]
         rows.append([
@@ -152,6 +166,6 @@ def build_mfds_public(public: Path, items: tuple[tuple[str, dict], ...] | None) 
             withdrawal_label(record),
             detail_version,
         ])
-        (items_dir / filename).write_text(_compact_json({**record, "detail_version": detail_version}), encoding="utf-8")
+        emit(f"items/{filename}", _compact_json({**record, "detail_version": detail_version}).encode())
     rows.sort(key=lambda r: (r[1], r[0]))
-    return rows, write_mfds_indexes(output, rows, layout)
+    return rows

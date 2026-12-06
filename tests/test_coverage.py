@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,12 +9,12 @@ import pytest
 from drug_criteria.contracts.coverage_dates import member_state, parse_date, serialize_date, today_kst
 from drug_criteria.contracts.coverage_display import benefit_path, title_display
 from drug_criteria.contracts.publication import PublicationRecords
-from drug_criteria.site.build import approved_book_pages, approved_search_surfaces, build_output
-from drug_criteria.site.coverage import write_coverage
+from drug_criteria.site.build import approved_output, build_output
+from drug_criteria.site.coverage import coverage_page
 from drug_criteria.site.home import render_index_page
 from drug_criteria.site.inputs import SiteInputs
 from drug_criteria.site.urls import page_slugs
-from drug_criteria.verify.coverage import BOOKS, assemble_coverage, load_registry, validate_staged
+from drug_criteria.verify.coverage import BOOKS, HISTORY_CONFLICTS, assemble_coverage, load_registry, validate_staged
 from drug_criteria.verify.series import series_document
 from tests.site_test_support import normalized_document
 
@@ -70,12 +71,11 @@ def test_registry_covers_inventory_and_rejects_unapproved_endpoint(tmp_path):
         load_registry(registry)
 
 
-def test_coverage_shows_matching_registry_values_in_the_table_and_static_list(tmp_path):
+def test_coverage_shows_matching_registry_values_in_the_table_and_static_list():
     publication = PublicationRecords([], [])
     content, _ = assemble_coverage(publication, [], {}, page_slugs, as_of="20261206")
     view = json.loads(content)
-    write_coverage(tmp_path, content, view)
-    page = (tmp_path / "coverage/index.html").read_text()
+    page = coverage_page(view)
     table, cards = page.split('<ul class="coverage-list" role="list">')
     assert table.count('<th scope="row">') == cards.count("<li><h2>") == 77
     assert "<h2>국민건강보험법</h2>" in cards
@@ -88,7 +88,6 @@ def test_coverage_shows_matching_registry_values_in_the_table_and_static_list(tm
     assert "A 기본 건강보험 자료 · B 건강보험 추가 자료 · C 의료급여 자료" in table
     assert "출처가 연혁으로 분류한 판 수" in table
     assert "6/2/3" not in page
-    assert (tmp_path / "coverage/phase1.json").read_bytes() == content
 
 
 def test_search_date_hint_precedes_the_separate_labelled_care_date_editor():
@@ -133,18 +132,19 @@ def series_inputs():
     return content, books, SiteInputs([], [], {}, {}, "", None, documents, notes), (marker, derived)
 
 
-def validate_fixture(staged, content, books, inventory, inputs):
-    surfaces = approved_search_surfaces(replace(inputs, coverage=content), books, semantic=False)
-    validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs), surfaces)
+def stage_fixture(staged, content, books, inputs):
+    inputs = replace(inputs, coverage=content)
+    approved = approved_output(inputs, books, semantic=False)
+    build_output(staged, inputs)
+    return approved
 
 
 def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series_inputs):
     content, books, inputs, sentinels = series_inputs
     baseline, staged = tmp_path / "baseline", tmp_path / "staged"
     build_output(baseline, inputs)
-    inventory = set()
-    build_output(staged, replace(inputs, coverage=content), inventory=inventory)
-    validate_fixture(staged, content, books, inventory, inputs)
+    approved = stage_fixture(staged, content, books, inputs)
+    validate_staged(staged, content, books, approved)
     for name in ("search-index.json", "documents-index.json", "sitemap.xml"):
         assert (baseline / name).read_bytes() == (staged / name).read_bytes()
     assert sorted(p.name for p in (baseline / "criteria").iterdir()) == sorted(
@@ -159,28 +159,33 @@ def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series
     assert member["valid_from"] == "20260101"
     assert member["proof"][0]["checked_through"] == "20261130"
     assert (staged / "coverage" / "phase1.json").read_bytes() == content
-    assert "코일 색전술" in (staged / "index.html").read_text()
+    home = (staged / "index.html").read_text()
+    assert f'<a href="{member["page_path"]}#revision-1" data-coverage-link>코일 색전술</a>' in home
+    for row, _ in books.values():
+        assert f'<a href="{row["page_path"]}" data-coverage-link>{row["title"]}</a>' in home
     assert "보험급여 기준 이력에 적용" in (staged / Path(member["page_path"])).read_text()
 
 
 def test_stage_rejects_added_search_derivative_and_changed_coverage(tmp_path, series_inputs):
     content, books, inputs, _ = series_inputs
     staged = tmp_path / "staged"
-    inventory = set()
-    build_output(staged, replace(inputs, coverage=content), inventory=inventory)
+    approved = stage_fixture(staged, content, books, inputs)
     search_index = staged / "search-index.json"
-    rows = json.loads(search_index.read_text())
+    original = search_index.read_bytes()
+    rows = json.loads(original)
     target = next(row for row in rows if row.get("link_only"))
     target["derived_tokens"] = ["synthetic-restricted"]
     search_index.write_text(json.dumps(rows))
-    with pytest.raises(ValueError, match="검색 색인"):
-        validate_fixture(staged, content, books, inventory, inputs)
+    with pytest.raises(ValueError, match="search-index.json"):
+        validate_staged(staged, content, books, approved)
+    search_index.write_bytes(original)
     (staged / "coverage" / "phase1.json").write_bytes(content + b" ")
-    with pytest.raises(ValueError, match="지문"):
-        validate_fixture(staged, content, books, inventory, inputs)
+    with pytest.raises(ValueError, match="coverage/phase1.json"):
+        validate_staged(staged, content, books, approved)
 
 
-def test_coil_conflict_preserves_published_histories(tmp_path, series_inputs):
+@pytest.fixture
+def coil_inputs(series_inputs):
     _, _, inputs, _ = series_inputs
     template = inputs.series_documents[0]
     procedure = "581fa3f5d53ade2d68e7b0a5"
@@ -198,13 +203,25 @@ def test_coil_conflict_preserves_published_histories(tmp_path, series_inputs):
                      "class_header": domain, "title": "Detachable coil의 급여기준",
                      "valid_to": end}],
     } for item, revision, domain, start, end in revisions]
-    revised = documents[1]
-    revised["version"].update(발령번호="2019-221", 행정규칙일련번호="2100000183598:15004de20c70c07f")
-    revised["entries"][0].update(
-        source_url="https://www.law.go.kr/admRulInfoP.do?admRulSeq=2100000183598",
-        attachment_ordinal=2, source_locator={"comparison": {"table": 8, "rows": [9, 9]}},
-    )
-    revised["attachments"] = [{**revised["attachments"][0], "ordinal": 2}]
+    reviewed = json.loads(HISTORY_CONFLICTS.read_bytes())
+    evidence = reviewed[0]["source"]
+    for document, source in zip(documents, evidence["revisions"]):
+        _, _, revision = document["version"]["행정규칙일련번호"].partition(":")
+        document["version"].update(발령번호=source["notice_number"],
+                                   행정규칙일련번호=f'{source["version_id"]}:{revision}')
+        document["entries"][0].update(
+            source_url=f'https://www.law.go.kr/admRulInfoP.do?admRulSeq={source["version_id"]}',
+            attachment_ordinal=source["attachment_ordinal"], source_locator=deepcopy(source["locator"]),
+            unverified_from=None,
+        )
+        document["attachments"] = [{**document["attachments"][0], "ordinal": source["attachment_ordinal"],
+                                    "sha256": source["attachment_sha256"]}]
+    documents[1]["checked_instructions"] = [deepcopy(evidence["instruction"])]
+    return inputs, documents, reviewed, revisions
+
+
+def test_coil_conflict_preserves_published_histories(tmp_path, coil_inputs):
+    inputs, documents, _, revisions = coil_inputs
     content, _ = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
                                    as_of="20261206")
     members = {member["revision_id"]: member for member in json.loads(content)["benefit_members"]}
@@ -227,6 +244,36 @@ def test_coil_conflict_preserves_published_histories(tmp_path, series_inputs):
     assert 'data-conflicts=' in (tmp_path / "public" / old["page_path"]).read_text()
 
 
+def test_coil_conflict_stays_unverified_after_review_when_notice_horizon_advances(coil_inputs):
+    inputs, documents, reviewed, revisions = coil_inputs
+    notes = deepcopy(inputs.series_notes)
+    notes["mohw_benefit"]["checked_through"] = "20261202"
+    content, _ = assemble_coverage(PublicationRecords([], []), documents, notes, page_slugs,
+                                   as_of="20261206", reviewed_conflicts=reviewed)
+    members = {member["revision_id"]: member for member in json.loads(content)["benefit_members"]}
+    for item, revision, _, _, _ in revisions[:2]:
+        member = members[revision]
+        assert member["page_path"] == f"criteria/mohw-benefit-{item}.html"
+        assert member["proof"][0]["checked_through"] == "20261130"
+        assert member_state(member, "20261130") == "이력 상충"
+        assert all(member_state(member, day) == "해당일 확인 불가" for day in ("20261201", "20261202"))
+
+
+@pytest.mark.parametrize("change", ["instruction", "left_attachment", "right_attachment", "old_locator"])
+def test_coil_conflict_requires_exact_checked_evidence(coil_inputs, change):
+    inputs, documents, reviewed, _ = coil_inputs
+    if change == "instruction":
+        reviewed[0]["source"]["instruction"]["locator"]["instruction"] = 999999
+    elif change == "old_locator":
+        documents[1]["entries"][0]["source_locator"]["old"]["cells"][0][1] = 7
+    else:
+        document = documents[0 if change == "left_attachment" else 1]
+        document["attachments"][0]["sha256"] = "4" * 64
+    with pytest.raises(ValueError, match="이력 상충 근거"):
+        assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
+                          as_of="20261206", reviewed_conflicts=reviewed)
+
+
 @pytest.fixture
 def staged_coverage(tmp_path, series_inputs):
     _, _, inputs, _ = series_inputs
@@ -237,9 +284,8 @@ def staged_coverage(tmp_path, series_inputs):
     inputs = replace(inputs, documents=[drug], hira_documents=[hira])
     content, books = assemble_coverage(PublicationRecords([drug], [hira]), inputs.series_documents,
                                        inputs.series_notes, page_slugs, as_of="20261206", reviewed_conflicts=[])
-    inventory = set()
-    build_output(tmp_path / "public", replace(inputs, coverage=content), inventory=inventory)
-    validate_fixture(tmp_path / "public", content, books, inventory, inputs)
+    approved = stage_fixture(tmp_path / "public", content, books, inputs)
+    validate_staged(tmp_path / "public", content, books, approved)
     folder = tmp_path / "public" / "coverage"
     sources = {row["id"]: row for row in json.loads((folder / "phase1.json").read_bytes())["sources"]}
     return sources, (folder / "index.html").read_text()
@@ -270,18 +316,17 @@ def test_staged_book_editions_are_bound_to_approved_pdfs(staged_coverage):
 def test_stage_rejects_book_text_in_plain_paragraph_and_extra_download(tmp_path, series_inputs):
     content, books, inputs, (marker, _) = series_inputs
     staged = tmp_path / "staged"
-    inventory = set()
-    build_output(staged, replace(inputs, coverage=content), inventory=inventory)
+    approved = stage_fixture(staged, content, books, inputs)
     row, _ = next(iter(books.values()))
     page = staged / row["page_path"]
     original = page.read_text()
     page.write_text(original.replace("</main>", f"<p>{marker}</p></main>"))
-    with pytest.raises(ValueError, match="책자 이력 페이지"):
-        validate_fixture(staged, content, books, inventory, inputs)
+    with pytest.raises(ValueError, match="criteria/"):
+        validate_staged(staged, content, books, approved)
     page.write_text(original)
     (staged / "download.txt").write_text(marker)
     with pytest.raises(ValueError, match="파일 목록"):
-        validate_fixture(staged, content, books, inventory, inputs)
+        validate_staged(staged, content, books, approved)
 
 
 def test_same_title_reporting_and_mri_revisions_keep_independent_states(series_inputs):
@@ -316,24 +361,40 @@ def test_same_title_reporting_and_mri_revisions_keep_independent_states(series_i
     assert member_state(members["6ed85d8f72e89c57"], "20231001") == "해당일 확인 불가"
 
 
-@pytest.mark.parametrize("surface", ["index.html", "documents-index.json"])
-def test_stage_rejects_book_content_in_existing_search_surfaces(tmp_path, series_inputs, surface):
+@pytest.mark.parametrize("surface", [
+    "index.html", "coverage/index.html", "benefit history", "annex history", "search-index.json",
+    "drug search row", "documents-index.json", "coverage/phase1.json", "mfds/grams/0.json", "sitemap.xml",
+])
+def test_stage_rejects_book_content_in_existing_publication_surfaces(tmp_path, series_inputs, surface):
     _, _, inputs, sentinels = series_inputs
     drug = normalized_document()
+    drug["entries"][1]["tables"] = [{
+        "index": 0, "rows": 1, "cols": 1,
+        "cells": [{"row": 0, "col": 0, "rowSpan": 1, "colSpan": 1, "text": "별지"}],
+    }]
     inputs = replace(inputs, documents=[drug])
     content, books = assemble_coverage(PublicationRecords([drug], []), inputs.series_documents,
                                        inputs.series_notes, page_slugs, as_of="20261206", reviewed_conflicts=[])
     staged = tmp_path / "staged"
-    inventory = set()
-    build_output(staged, replace(inputs, coverage=content), inventory=inventory)
-    path = staged / surface
+    approved = stage_fixture(staged, content, books, inputs)
+    validate_staged(staged, content, books, approved)
+    if surface == "benefit history":
+        path = staged / json.loads(content)["benefit_members"][0]["page_path"]
+    elif surface == "annex history":
+        path, = (staged / "criteria").glob("annex-*.html")
+    else:
+        path = staged / ("search-index.json" if surface == "drug search row" else surface)
     original = path.read_bytes()
     for token in sentinels:
-        if surface == "index.html":
+        if path.suffix == ".html":
             path.write_bytes(original.replace(b"</main>", f"<p>{token}</p></main>".encode()))
-        else:
+        elif surface in ("search-index.json", "drug search row", "documents-index.json"):
             rows = json.loads(original)
-            rows[0]["body"] += token
-            path.write_text(json.dumps(rows))
-        with pytest.raises(ValueError, match="홈이 허용된|관련 문서 검색 색인"):
-            validate_fixture(staged, content, books, inventory, inputs)
+            series = {"search-index.json": "mohw_benefit"}.get(surface)
+            target = next(row for row in rows if row.get("series") == series)
+            target["body"] += token
+            path.write_bytes((json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode())
+        else:
+            path.write_bytes(original + token.encode())
+        with pytest.raises(ValueError, match="게시 파일 내용"):
+            validate_staged(staged, content, books, approved)

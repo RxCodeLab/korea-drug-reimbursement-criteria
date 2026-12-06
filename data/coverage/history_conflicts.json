@@ -4,12 +4,61 @@
     "start": "20191101",
     "end": "20261130",
     "source": {
-      "notice_number": "2019-221",
-      "version_id": "2100000183598",
-      "attachment_ordinal": 2,
-      "instruction": 6,
-      "table": 8,
-      "row": 9
+      "revisions": [
+        {
+          "notice_number": "2019-131",
+          "version_id": "2100000180620",
+          "attachment_ordinal": 2,
+          "attachment_sha256": "3b2533e90462ac5faa0c1bc8a61da579b372d973921d35804b540c3ec9e1a884",
+          "locator": {
+            "comparison": {
+              "table": 4,
+              "rows": [23, 23],
+              "cells": [[23, 0], [23, 2], [23, 3], [23, 5]]
+            },
+            "old": {
+              "table": 4,
+              "rows": [23, 23],
+              "cells": [[23, 0], [23, 2]]
+            },
+            "new": {
+              "table": 4,
+              "rows": [23, 23],
+              "cells": [[23, 3], [23, 5]]
+            }
+          }
+        },
+        {
+          "notice_number": "2019-221",
+          "version_id": "2100000183598",
+          "attachment_ordinal": 2,
+          "attachment_sha256": "fb1de27e0d18db7f0e1297a468162badbac50fac4661a5d653dc0b6092f51443",
+          "locator": {
+            "comparison": {
+              "table": 8,
+              "rows": [9, 9],
+              "cells": [[9, 0], [9, 1], [9, 2], [9, 4]]
+            },
+            "old": {
+              "table": 8,
+              "rows": [9, 9],
+              "cells": [[9, 0], [9, 1]]
+            },
+            "new": {
+              "table": 8,
+              "rows": [9, 9],
+              "cells": [[9, 2], [9, 4]]
+            }
+          }
+        }
+      ],
+      "instruction": {
+        "attachment_ordinal": 2,
+        "attachment_sha256": "fb1de27e0d18db7f0e1297a468162badbac50fac4661a5d653dc0b6092f51443",
+        "locator": {
+          "instruction": 6
+        }
+      }
     },
     "reviewed_on": "20261206"
   }

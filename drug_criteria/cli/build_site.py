@@ -10,7 +10,7 @@ from drug_criteria.contracts.publication import (
 )
 from drug_criteria.infra.common import atomic_json, file_sha256, today_kst
 from drug_criteria.parsing.documents import PARSER_VERSION
-from drug_criteria.site.build import approved_book_pages, approved_search_surfaces, build_output
+from drug_criteria.site.build import approved_output, build_output
 from drug_criteria.site.inputs import load_site_inputs
 from drug_criteria.site.publish import publish_output
 from drug_criteria.site.urls import page_slugs
@@ -87,28 +87,26 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
             coverage, books = assemble_coverage(publication, series_documents, series_notes, page_slugs,
                                                 mfds_count=len(inputs.mfds_items or ()))
             inputs = replace(inputs, coverage=coverage)
-            surfaces = approved_search_surfaces(inputs, books, semantic=semantic_cache is not None)
-        inventory = set()
+            approved = approved_output(inputs, books, semantic=semantic_cache is not None)
         semantic_manifest = None
-        options = {"inventory": inventory} if phase1 else {}
         if semantic_cache is None:
-            counts = build_output(staged, inputs, **options)
+            counts = build_output(staged, inputs)
         else:
-            from drug_criteria.site.semantic.publication import approved_criterion_spans, build_semantic
+            from drug_criteria.site.semantic.publication import approved_criterion_spans, approved_semantic_assets, build_semantic
 
             as_of = today_kst()
             approved_spans = approved_criterion_spans(inputs, as_of) if phase1 else None
+            if phase1:
+                approved.update(approved_semantic_assets())
 
             def semantic_builder(public, groups, catalog):
                 nonlocal semantic_manifest
-                paths, semantic_manifest = build_semantic(
+                _, semantic_manifest = build_semantic(
                     public, groups, catalog, semantic_cache, semantic_threads, approved_spans=approved_spans, as_of=as_of)
-                return paths
 
-            counts = build_output(staged, inputs, semantic_builder=semantic_builder, **options)
+            counts = build_output(staged, inputs, semantic_builder=semantic_builder)
         if phase1:
-            validate_staged(staged, coverage, books, inventory, approved_book_pages(books, inputs), surfaces,
-                            semantic_manifest=semantic_manifest)
+            validate_staged(staged, coverage, books, approved, semantic_manifest=semantic_manifest)
         stamp = None
         if (replace_output and paired and snapshot == database_snapshot(database)
                 and matches_ingest_run(database, normalized, snapshot)):

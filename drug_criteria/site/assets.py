@@ -12,15 +12,18 @@ def compact_css(name: str) -> str:
 
 
 def copy_static_files(site_files: Path, *, public: Path) -> None:
+    for path, source in static_files(site_files):
+        target = public / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+
+
+def static_files(site_files: Path):
     if (ASSETS / OG_IMAGE).is_file():
-        shutil.copyfile(ASSETS / OG_IMAGE, public / OG_IMAGE)
-    if not site_files.is_dir():
-        return
+        yield OG_IMAGE, ASSETS / OG_IMAGE
     for source in site_files.rglob("*"):
         if source.is_file() and source.name != "README.txt":
-            target = public / source.relative_to(site_files)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
+            yield source.relative_to(site_files).as_posix(), source
 
 
 def search_script(*, semantic: bool = False) -> str:

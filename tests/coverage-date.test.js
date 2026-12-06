@@ -32,7 +32,7 @@ test('the search overlay binds each revision by series and exact identity',()=>{
   assert.equal(coverage.forRecord({...record,key:'other'},members),undefined);
 });
 
-function datePage(search='', time='2026-12-05T14:59:59Z'){
+function datePage(search='', time='2026-12-05T14:59:59Z', links=[]){
   const {runInNewContext}=require('node:vm');
   const {readFileSync}=require('node:fs');
   const source=readFileSync(require.resolve('../drug_criteria/site/assets/coverage-date.js'),'utf8');
@@ -56,7 +56,7 @@ function datePage(search='', time='2026-12-05T14:59:59Z'){
   const location=new URL('https://example.test/'+search);
   const document={hidden:false,addEventListener(type,callback){events[type]=callback},
     getElementById(id){return id==='care-date'?input:controls[id.slice('care-date-'.length)]},
-    querySelectorAll(selector){return selector==='[data-coverage-state]'?badges:[]}};
+    querySelectorAll(selector){return selector==='[data-coverage-state]'?badges:links}};
   const controller=runInNewContext(source+'\ncoverageDate;',{
     document,location,URL,URLSearchParams,history:{replaceState(_,unused,url){writes.push(url.search);location.href=url}},
     Date:class extends Date{constructor(...args){super(...(args.length?args:[now.getTime()]))}},
@@ -68,6 +68,17 @@ function datePage(search='', time='2026-12-05T14:59:59Z'){
     tick(time){now=new Date(time);timer.callback()},
     now(time){now=new Date(time)}, delay:()=>timer.delay};
 }
+
+test('catalog history hrefs carry address state before navigation and preserve the revision fragment',()=>{
+  const href='criteria/benefit.html#revision-3';
+  const anchor={href,getAttribute(){return this.href},hasAttribute(){return false}};
+  const page=datePage('?q=coil&date=20261204','2026-12-05T14:59:59Z',[anchor]);
+  assert.equal(anchor.href,'https://example.test/criteria/benefit.html?date=20261204&q=coil#revision-3');
+  page.controls.toggle.listeners.click();
+  page.input.value='2026-12-03';
+  page.change.input();
+  assert.equal(anchor.href,'https://example.test/criteria/benefit.html?date=20261203&q=coil#revision-3');
+});
 
 test('invalid edits hide existing and lazy badges without overwriting the last valid URL date',()=>{
   const page=datePage('?date=20261205');

@@ -30,6 +30,15 @@ RUNTIME_HASHES = {
     "ort-wasm-simd-threaded.jsep.mjs": "08fb86ec433c78bfb032c5d84a68b8e8e5a8d81268fa39e24314179a5767a5b9",
     "ort-wasm-simd-threaded.jsep.wasm": "c46655e8a94afc45338d4cb2b840475f88e5012d524509916e505079c00bfa39",
 }
+PUBLIC_ASSETS = ("search.mjs", "model-worker.mjs", "published.css")
+
+
+def approved_semantic_assets():
+    return {
+        **{f"semantic/{name}": file_sha256(ASSETS / name) for name in PUBLIC_ASSETS},
+        **{f"semantic/models/{COMMIT}/{MODEL}/{name}": digest for name, digest in MODEL_HASHES.items()},
+        **{f"semantic/runtime/{RUNTIME_VERSION}/{name}": digest for name, digest in RUNTIME_HASHES.items()},
+    }
 
 
 def pinned_assets(cache, target, base_url, hashes):
@@ -174,12 +183,6 @@ def build_semantic(public, groups, catalog, cache, threads, *, approved_spans=No
     as_of = as_of or today_kst()
     receipt = write_criterion_index(output, cache / "vectors.sqlite", current_criteria(groups, catalog, as_of),
                                     Encoder(files, threads), as_of, approved_spans=approved_spans)
-    assets = ("search.mjs", "model-worker.mjs", "published.css")
-    for name in assets:
+    for name in PUBLIC_ASSETS:
         shutil.copyfile(ASSETS / name, output / name)
-    return {
-        "semantic/index.json", "semantic/index.bin",
-        *(f"semantic/{name}" for name in assets),
-        *(f"semantic/models/{COMMIT}/{MODEL}/{name}" for name in MODEL_HASHES),
-        *(f"semantic/runtime/{RUNTIME_VERSION}/{name}" for name in RUNTIME_HASHES),
-    }, receipt
+    return {"semantic/index.json", "semantic/index.bin", *approved_semantic_assets()}, receipt

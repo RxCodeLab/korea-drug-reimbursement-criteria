@@ -90,8 +90,11 @@ def document_index_bytes(index: list[dict]) -> bytes:
                           for row in index if not row["class_no"]]).encode()
 
 
-def write_search_indexes(public: Path, index: list[dict]) -> None:
-    # Criteria load first; notices and attachments are fetched after them (drug_criteria/site/assets/search-ui/documents.js).
+def criteria_index_bytes(index: list[dict]) -> bytes:
     criteria_rows = [browser_record(row, CRITERIA_INDEX_FIELDS) for row in index if row["class_no"]]
-    (public / "search-index.json").write_text(_compact_json(criteria_rows), encoding="utf-8")
+    return _compact_json(criteria_rows).encode()
+
+
+def write_search_indexes(public: Path, index: list[dict]) -> None:
+    (public / "search-index.json").write_bytes(criteria_index_bytes(index))
     (public / "documents-index.json").write_bytes(document_index_bytes(index))

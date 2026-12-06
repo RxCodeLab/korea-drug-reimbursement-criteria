@@ -2,7 +2,6 @@ import hashlib
 import re
 import unicodedata
 from html import escape as html_escape
-from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 
@@ -52,7 +51,7 @@ def official_hira_url(url: str) -> str:
     return ""
 
 
-def write_page_redirects(catalog: list[dict], redirects: dict[str, str], *, public: Path) -> None:
+def page_redirects(catalog: list[dict], redirects: dict[str, str]):
     criteria_paths = {unquote(entry["path"]) for entry in catalog}
     for old_slug, new_slug in redirects.items():
         if not re.fullmatch(r"[0-9a-z가-힣]+(?:-[0-9a-z가-힣]+)*", old_slug):
@@ -78,10 +77,10 @@ def write_page_redirects(catalog: list[dict], redirects: dict[str, str], *, publ
 </body>
 </html>
 """
-        (public / "criteria" / f"{old_slug}.html").write_text(page, encoding="utf-8")
+        yield f"criteria/{old_slug}.html", page
 
 
-def write_crawler_files(pages: list[tuple[str, str]], *, public: Path) -> None:
+def crawler_files(pages: list[tuple[str, str]]):
     """Takes (url, lastmod) pairs. robots.txt has no effect on a project page; it only documents the sitemap."""
     urls = "".join(
         f"<url><loc>{html_escape(url)}</loc>" + (f"<lastmod>{html_escape(lastmod)}</lastmod>" if lastmod else "") + "</url>"
@@ -92,6 +91,6 @@ def write_crawler_files(pages: list[tuple[str, str]], *, public: Path) -> None:
         f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
         "",
     ]
-    (public / "sitemap.xml").write_text(chr(10).join(sitemap_lines), encoding="utf-8")
+    yield "sitemap.xml", chr(10).join(sitemap_lines)
     robots_lines = ["User-agent: *", "Allow: /", "", f"Sitemap: {SITE_URL}sitemap.xml", ""]
-    (public / "robots.txt").write_text(chr(10).join(robots_lines), encoding="utf-8")
+    yield "robots.txt", chr(10).join(robots_lines)

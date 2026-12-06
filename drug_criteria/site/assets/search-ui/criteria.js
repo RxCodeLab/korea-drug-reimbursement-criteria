@@ -201,17 +201,19 @@ function reconcileCriteria(list,groups){
   const focusedIndex=focusedEntry?groups.findIndex(([row])=>row.key===focusedEntry[0]):-1;
   list.visible=Math.max(list.visible,focusedIndex+1);
   const shown=groups.slice(0,list.visible),keys=new Set(shown.map(([row])=>row.key));
+  const matchingKeys=new Set(groups.map(([row])=>row.key));
   section.className=groups.length===1?'block criteria single-criterion':'block criteria';
   const label=criteriaCount(groups.length);
   if(heading.textContent!==label)heading.textContent=label;
   let focusTarget=focusedIndex>=0?focused:focusedEntry?heading:null;
   for(const [key,article] of cards){
-    if(!keys.has(key)){article.remove();cards.delete(key)}
+    if(!keys.has(key))article.remove();
+    if(!matchingKeys.has(key))cards.delete(key);
   }
   for(const [index,items] of shown.entries()){
     const key=items[0].key,old=cards.get(key),parts=old&&criterionParts.get(old);
     let article=old;
-    if(!parts||parts.latest!==data.criteria.latest.get(key)||parts.items.length!==items.length||
+    if(!parts||old.parentElement!==section||parts.latest!==data.criteria.latest.get(key)||parts.items.length!==items.length||
       items.some((record,i)=>record!==parts.items[i])){
       article=criterionNode(items);
       if(old){

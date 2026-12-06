@@ -5,7 +5,7 @@ import re
 import shutil
 from html import escape as html_escape
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from drug_criteria.contracts.site_series import (
     attachment_label, book_page_label, notice_heading, series_evidence, series_revision_date,
@@ -234,14 +234,20 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
                          names: dict[str, dict] | None = None, *,
                          class_headings: dict[str, str], public: Path, coverage_members: dict | None = None) -> list[dict]:
     """Writes one page per criterion and returns catalog entries (title, path, class_header, class_no, lastmod)."""
-    names = names or {}
     output = public / "criteria"
     if output.exists():
         shutil.rmtree(output)
+    catalog = criterion_catalog(groups, class_headings)
+    for path, page in criterion_pages(groups, catalog, footer_label, names or {}, coverage_members):
+        output.mkdir(parents=True, exist_ok=True)
+        (public / path).write_text(page, encoding="utf-8")
+    return catalog
+
+
+def criterion_catalog(groups: list[list[dict]], class_headings: dict[str, str]) -> list[dict]:
     slugs = page_slugs([items[0]["identity"] for items in groups])
-    titles = unique_titles([items for items in groups if not items[0].get("series")], names)
     headings = {**class_headings, "일반원칙": "일반원칙"}
-    entries = [{
+    return [{
         "identity": items[0]["identity"],
         "title": items[0]["title"],
         "path": f"criteria/{quote(slugs[items[0]['identity']])}.html",
@@ -251,6 +257,10 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
         **({"series": items[0]["series"], "class_header": items[0]["class_header"]}
            if items[0].get("series") else {}),
     } for items in groups]
+
+
+def criterion_pages(groups, entries, footer_label, names, coverage_members):
+    titles = unique_titles([items for items in groups if not items[0].get("series")], names)
     by_class: dict[str, list[dict]] = collections.defaultdict(list)
     for entry in entries:
         by_class[entry["class_no"]].append(entry)
@@ -267,7 +277,4 @@ def build_criteria_pages(groups: list[list[dict]], footer_label: str,
         page = criteria_page(newest, items, entry["path"], names.get(entry["identity"]), related, siblings,
                              (f'{entry["title"]} · {newest["series_label"]}' if entry.get("series")
                               else titles[entry["identity"]]), entry["class_header"], coverage_members=coverage_members)
-        output.mkdir(parents=True, exist_ok=True)
-        (output / f"{slugs[entry['identity']]}.html").write_text(
-            page.replace(FOOTER_LABEL_PLACEHOLDER, footer_label) + chr(10), encoding="utf-8")
-    return entries
+        yield unquote(entry["path"]), page.replace(FOOTER_LABEL_PLACEHOLDER, footer_label) + "\n"

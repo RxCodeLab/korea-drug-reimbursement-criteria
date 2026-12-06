@@ -126,6 +126,18 @@ def benefit_member(document: dict, entry: dict, page: str, horizon: str | None) 
             "valid_to": end, "unverified_from": unverified, "proof": proof}
 
 
+def benefit_conflict_source(document, entry) -> dict:
+    version = document["version"]
+    attachment, = document["attachments"]
+    return {
+        "notice_number": version["발령번호"],
+        "version_id": version["행정규칙일련번호"].split(":")[0],
+        "attachment_ordinal": attachment["ordinal"],
+        "attachment_sha256": attachment["sha256"],
+        "locator": entry.get("source_locator"),
+    }
+
+
 def mark_benefit_conflicts(members, revision_sources, horizon, reviewed) -> None:
     by_revision = {row["revision_id"]: row for row in members.values()}
     seen = set()
@@ -142,18 +154,14 @@ def mark_benefit_conflicts(members, revision_sources, horizon, reviewed) -> None
         seen.add(pair)
         rows = [by_revision[revision] for revision in (left, right)]
         evidence = conflict["source"]
-        version, entry = revision_sources[right]
-        locator = entry.get("source_locator", {})
-        comparison = locator.get("comparison", locator)
+        sources = [benefit_conflict_source(*revision_sources[revision]) for revision in (left, right)]
+        right_document, _ = revision_sources[right]
+        instruction_locator = canonical_json(evidence.get("instruction"))
         if (len({row["item_id"] for row in rows}) != 2
                 or any(row["kind"] != "operative" or start < row["valid_from"] for row in rows)
-                or evidence["notice_number"] != version["발령번호"]
-                or evidence["version_id"] != version["행정규칙일련번호"].split(":")[0]
-                or evidence["attachment_ordinal"] != entry["attachment_ordinal"]
-                or evidence["table"] != comparison.get("table")
-                or not comparison.get("rows")
-                or not comparison["rows"][0] <= evidence["row"] <= comparison["rows"][-1]
-                or type(evidence["instruction"]) is not int or evidence["instruction"] < 1):
+                or canonical_json(evidence.get("revisions")) != canonical_json(sources)
+                or not any(instruction_locator == canonical_json(instruction)
+                           for instruction in right_document.get("checked_instructions", ()))):
             raise ValueError(message)
         if not horizon or horizon < start:
             continue
@@ -165,6 +173,11 @@ def mark_benefit_conflicts(members, revision_sources, horizon, reviewed) -> None
         if start < exclusive:
             for row in rows:
                 row.setdefault("conflicts", []).append([start, exclusive])
+        unresolved_from = serialize_date(parse_date(end) + timedelta(days=1))
+        for row in rows:
+            row["unverified_from"] = min(row["unverified_from"] or unresolved_from, unresolved_from)
+            for proof in row["proof"]:
+                proof["checked_through"] = min(proof["checked_through"], end)
 
 
 def approved_book_record(document: dict, entry: dict, page: str) -> dict:
@@ -234,7 +247,7 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
                 if key in members or member["revision_id"] in revision_sources:
                     raise ValueError("보험급여 게시 개정 ID가 중복됩니다.")
                 members[key] = member
-                revision_sources[member["revision_id"]] = (document["version"], entry)
+                revision_sources[member["revision_id"]] = (document, entry)
             else:
                 record = approved_book_record(document, entry, paths[item])
                 key = (series, item, record["sequence"])
@@ -313,24 +326,23 @@ def validate_semantic(staged, approved_manifest) -> None:
         raise ValueError(message)
 
 
-def validate_staged(staged, coverage: bytes, books: dict, inventory: set[str], book_pages: dict[str, str],
-                    search_surfaces: tuple[bytes, bytes], *, semantic_manifest=None) -> None:
+def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, str], *, semantic_manifest=None) -> None:
+    semantic_paths = {"semantic/index.json", "semantic/index.bin"} if semantic_manifest is not None else set()
     actual = set()
     for path in staged.rglob("*"):
         if path.is_symlink() or not (path.is_file() or path.is_dir()):
             raise ValueError("게시 파일 목록에 허용되지 않은 경로가 있습니다.")
         if path.is_file():
             actual.add(path.relative_to(staged).as_posix())
-    if actual != inventory:
+    if actual != approved.keys() | semantic_paths:
         raise ValueError("게시 파일 목록이 허용된 경로와 일치하지 않습니다.")
-    folder = staged / "coverage"
-    data = folder / "phase1.json"
+    for path, digest in approved.items():
+        if file_sha256(staged / path) != digest:
+            raise ValueError(f"게시 파일 내용이 검증한 입력과 일치하지 않습니다 ({path}).")
     digest = sha256(coverage).hexdigest()
     pin = f'<meta name="coverage-phase1" content="coverage/phase1.json" data-sha256="{digest}">'
-    if ({path.name for path in folder.iterdir()} != {"index.html", "phase1.json"}
-            or any(path.is_symlink() or not path.is_file() for path in folder.iterdir())
-            or data.read_bytes() != coverage or pin not in (staged / "index.html").read_text(encoding="utf-8")):
-        raise ValueError("게시할 수록 범위 파일 또는 홈의 지문이 일치하지 않습니다.")
+    if pin not in (staged / "index.html").read_text(encoding="utf-8"):
+        raise ValueError("홈의 수록 범위 지문이 일치하지 않습니다.")
     view = json.loads(coverage)
     rows = json.loads((staged / "search-index.json").read_bytes())
     projected_books = [row for row in rows if row.get("series") in BOOKS]
@@ -346,26 +358,9 @@ def validate_staged(staged, coverage: bytes, books: dict, inventory: set[str], b
         if (not row or row["page_path"] != member["page_path"] or row["source_url"] != member["official_url"]
                 or title_display(row["title"]) != member["title_display"]):
             raise ValueError("보험급여 개정의 검색 색인 연결이 일치하지 않습니다.")
-    for row in chain(benefit_rows, projected_books):
-        page = staged / unquote(row["page_path"])
-        if not page.is_file() or page.is_symlink():
-            raise ValueError("게시할 급여기준 이력 페이지가 없습니다.")
-    if book_pages.keys() != {row["page_path"] for row in projected_books}:
-        raise ValueError("심평원 책자 이력 페이지의 허용 목록이 일치하지 않습니다.")
-    for path, expected in book_pages.items():
-        if (staged / unquote(path)).read_text(encoding="utf-8") != expected:
-            raise ValueError("심평원 책자 이력 페이지가 허용된 링크 게시 방식과 다릅니다.")
-    home, approved_documents = search_surfaces
-    mfds_build = json.loads((staged / "mfds/search-index.json").read_bytes())["build"]
-    if not re.fullmatch(r"[0-9a-f]{12}", mfds_build):
-        raise ValueError("식약처 검색 자료의 지문이 올바르지 않습니다.")
-    home = home.replace(b'const mfdsBuild="";', f'const mfdsBuild="{mfds_build}";'.encode(), 1)
-    if (staged / "index.html").read_bytes() != home:
-        raise ValueError("홈이 허용된 게시 목록과 다릅니다.")
-    documents_bytes = (staged / "documents-index.json").read_bytes()
-    if documents_bytes != approved_documents:
-        raise ValueError("관련 문서 검색 색인이 허용된 게시 원문과 다릅니다.")
-    documents = json.loads(documents_bytes)
+    if any(unquote(row["page_path"]) not in approved for row in chain(benefit_rows, projected_books)):
+        raise ValueError("게시할 급여기준 이력 페이지가 없습니다.")
+    documents = json.loads((staged / "documents-index.json").read_bytes())
     drug_rows = [row for row in rows if not row.get("series")]
     counts = {"37382": sum(not row.get("hira_url") for row in drug_rows),
               "hira-criteria": sum(bool(row.get("hira_url")) for row in drug_rows),
