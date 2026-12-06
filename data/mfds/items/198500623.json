@@ -12,16 +12,23 @@
  "edi_code": "",
  "atc_code": "N03AG01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198500623",
- "history_fetched_at": "2026-08-27T13:42:26Z",
+ "history_fetched_at": "2026-12-06T22:28:23Z",
  "revisions": [
   {
    "revision_id": "198500623-b6925da3",
    "content_sha256": "b6925da3fe2c2fb9735465d1da5a07e2cc050fdf6134730eb8b77f93c9362eae",
    "ee_text": "발프로산나트륨(경구 : 정제, 서방정, 시럽제, 액제), 발프로산 (경구 : 정제) 발프로산 및 발프로산나트륨(경구 : 서방정 정제) 간질[결신발작(소발작), 부분발작(초점발작), 정신운동성발작 및 혼합발작)]과 간질에 뒤따르는 성격, 행동장애의 예방과 치료 발프로산나트륨(주사제) 1. 간질[결신발작(소발작), 부분발작(초점발작), 정신운동성발작 및 혼합발작)]과 간질에 뒤따르는 성격, 행동장애의 예방과 치료 2. 수술후 및 외상후의 발작",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198500623/EE",
+   "ee_doc_id": "12",
    "first_observed_at": "2026-08-27T13:42:26Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198500623/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "b6925da3fe2c2fb9735465d1da5a07e2cc050fdf6134730eb8b77f93c9362eae",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198500623/EE"
  ]
 }

@@ -12,7 +12,7 @@
  "edi_code": "",
  "atc_code": "A01AC01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198500023",
- "history_fetched_at": "2026-08-27T12:07:22Z",
+ "history_fetched_at": "2026-12-06T22:25:08Z",
  "revisions": [
   {
    "revision_id": "198500023-073b5b96",
@@ -22,6 +22,21 @@
    "first_observed_at": "2026-08-27T12:07:22Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
    "normalizer_version": 3
+  },
+  {
+   "revision_id": "198500023-1bebb71c",
+   "content_sha256": "1bebb71ceee3f06b28090eb3ca50e23e77ed1b3fbfe12bb2fa2730f5bee07d10",
+   "ee_text": "1. 주효능 효과 다음 질환에 의한 염증의 완화 : 만성 박리성 치은염, 미란 또는 궤양을 수반하는 난치성 구내염 및 설염",
+   "ee_doc_id": "7",
+   "normalizer_version": 3,
+   "official_revision_date": "2017-09-23",
+   "first_observed_at": "2026-12-06T22:25:08Z",
+   "last_observed_at": "2026-12-06T22:25:08Z"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "073b5b9644027c0b01be3ad5f785c64ecf45e91087c44cadc94e1fa536c77b00",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198500023/EE"
  ]
 }

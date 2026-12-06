@@ -12,7 +12,7 @@
  "edi_code": "",
  "atc_code": "A10X",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198500781",
- "history_fetched_at": "2026-08-28T13:23:40Z",
+ "history_fetched_at": "2026-12-06T22:29:39Z",
  "revisions": [
   {
    "revision_id": "198500781-a636a82c",
@@ -24,5 +24,10 @@
    "official_revision_date": "2017-09-23",
    "normalizer_version": 3
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "a636a82ceff30a99a1bddac83c3a5aa3cb0c2c4a87e8752b0645b573eafcf9db",
+  "11"
  ]
 }
