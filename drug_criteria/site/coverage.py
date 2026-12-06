@@ -1,3 +1,4 @@
+import json
 from collections import defaultdict
 from html import escape
 from pathlib import Path
@@ -34,7 +35,8 @@ def scope_markup(view: dict) -> str:
 def state_markup(member: dict) -> str:
     proof = max((item["checked_through"] for item in member["proof"]), default="")
     fields = {"kind": member["kind"], "start": member["valid_from"], "end": member["valid_to"],
-              "unverified": member["unverified_from"], "checked": proof}
+              "unverified": member["unverified_from"], "checked": proof,
+              "conflicts": json.dumps(member.get("conflicts", []), separators=(",", ":"))}
     attributes = " ".join(f'data-{name}="{escape(value or "")}"' for name, value in fields.items())
     return f'<span class="coverage-state" data-coverage-state {attributes} hidden></span>'
 
@@ -94,7 +96,9 @@ def write_coverage(public: Path, content: bytes, view: dict) -> None:
         reference = escape(source["reference_history"])
         edition = source["edition"]
         if edition:
-            history = f"{edition} 기준 · {history}"
+            history = f"{escape(edition)} · {history}"
+        if source.get("baseline_date"):
+            history += f' · 기준일 {escape(source["baseline_date"])}'
         if reference:
             history += f'<br><span class="meta">출처 이력 {reference}</span>'
         counts = []

@@ -30,6 +30,8 @@ def member_state(member: dict, value: str) -> str:
         return "해당일 확인 불가"
     if value < start:
         return "시행 전"
+    if any(first <= value and (last is None or value < last) for first, last in member.get("conflicts", ())):
+        return "이력 상충"
     if member["unverified_from"] and member["unverified_from"] <= value:
         return "해당일 확인 불가"
     if any(start <= value <= evidence["checked_through"] for evidence in member["proof"]):

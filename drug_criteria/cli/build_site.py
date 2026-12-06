@@ -10,7 +10,7 @@ from drug_criteria.contracts.publication import (
 )
 from drug_criteria.infra.common import atomic_json, file_sha256
 from drug_criteria.parsing.documents import PARSER_VERSION
-from drug_criteria.site.build import build_output
+from drug_criteria.site.build import approved_book_pages, build_output
 from drug_criteria.site.inputs import load_site_inputs
 from drug_criteria.site.publish import publish_output
 from drug_criteria.site.urls import page_slugs
@@ -87,17 +87,19 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
             coverage, books = assemble_coverage(publication, series_documents, series_notes, page_slugs,
                                                 mfds_count=len(inputs.mfds_items or ()))
             inputs = replace(inputs, coverage=coverage)
+        inventory = set()
+        options = {"inventory": inventory} if phase1 else {}
         if semantic_cache is None:
-            counts = build_output(staged, inputs)
+            counts = build_output(staged, inputs, **options)
         else:
             from drug_criteria.site.semantic.publication import build_semantic
 
             def semantic_builder(public, groups, catalog):
-                build_semantic(public, groups, catalog, semantic_cache, semantic_threads)
+                return build_semantic(public, groups, catalog, semantic_cache, semantic_threads, verify_scope=phase1)
 
-            counts = build_output(staged, inputs, semantic_builder=semantic_builder)
+            counts = build_output(staged, inputs, semantic_builder=semantic_builder, **options)
         if phase1:
-            validate_staged(staged, coverage, books)
+            validate_staged(staged, coverage, books, inventory, approved_book_pages(books, inputs))
         stamp = None
         if (replace_output and paired and snapshot == database_snapshot(database)
                 and matches_ingest_run(database, normalized, snapshot)):

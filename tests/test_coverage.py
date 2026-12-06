@@ -8,11 +8,12 @@ import pytest
 from drug_criteria.contracts.coverage_dates import member_state, parse_date, serialize_date, today_kst
 from drug_criteria.contracts.coverage_display import benefit_path, title_display
 from drug_criteria.contracts.publication import PublicationRecords
-from drug_criteria.site.build import build_output
+from drug_criteria.site.build import approved_book_pages, build_output
 from drug_criteria.site.inputs import SiteInputs
 from drug_criteria.site.urls import page_slugs
 from drug_criteria.verify.coverage import BOOKS, assemble_coverage, load_registry, validate_staged
 from drug_criteria.verify.series import series_document
+from tests.site_test_support import normalized_document
 
 
 def test_care_dates_use_korean_midnight_and_strict_calendar():
@@ -84,7 +85,7 @@ def series_inputs():
                   published_end_unknown=0, ledger_rows=1)
     notes = {"mohw_benefit": dict(common, first_issued="20180101", checked_through="20261130")}
     documents = [benefit]
-    for series, (_, url, digest, offset) in BOOKS.items():
+    for series, (_, url, digest, offset, _) in BOOKS.items():
         notes[series] = common
         documents.append(series_document({
             "item_id": "a" * 24, "revision_id": digest[:16], "title": "공개 책자 항목", "path": ["공개 분류"],
@@ -102,13 +103,9 @@ def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series
     content, books, inputs, sentinels = series_inputs
     baseline, staged = tmp_path / "baseline", tmp_path / "staged"
     build_output(baseline, inputs)
-    def semantic_builder(public, groups, catalog):
-        assert not groups
-        assert all(entry.get("series") for entry in catalog)
-        (public / "semantic-test.json").write_text(json.dumps(groups))
-
-    build_output(staged, replace(inputs, coverage=content), semantic_builder=semantic_builder)
-    validate_staged(staged, content, books)
+    inventory = set()
+    build_output(staged, replace(inputs, coverage=content), inventory=inventory)
+    validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs))
     for name in ("search-index.json", "documents-index.json", "sitemap.xml"):
         assert (baseline / name).read_bytes() == (staged / name).read_bytes()
     assert sorted(p.name for p in (baseline / "criteria").iterdir()) == sorted(
@@ -130,14 +127,106 @@ def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series
 def test_stage_rejects_added_search_derivative_and_changed_coverage(tmp_path, series_inputs):
     content, books, inputs, _ = series_inputs
     staged = tmp_path / "staged"
-    build_output(staged, replace(inputs, coverage=content))
+    inventory = set()
+    build_output(staged, replace(inputs, coverage=content), inventory=inventory)
     search_index = staged / "search-index.json"
     rows = json.loads(search_index.read_text())
     target = next(row for row in rows if row.get("link_only"))
     target["derived_tokens"] = ["synthetic-restricted"]
     search_index.write_text(json.dumps(rows))
     with pytest.raises(ValueError, match="검색 색인"):
-        validate_staged(staged, content, books)
+        validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs))
     (staged / "coverage" / "phase1.json").write_bytes(content + b" ")
     with pytest.raises(ValueError, match="지문"):
-        validate_staged(staged, content, books)
+        validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs))
+
+
+def test_coil_conflict_preserves_published_histories(tmp_path, series_inputs):
+    _, _, inputs, _ = series_inputs
+    template = inputs.series_documents[0]
+    procedure = "581fa3f5d53ade2d68e7b0a5"
+    material = "aebc706a0beb11d804f2c1dc"
+    revisions = [
+        (procedure, "cc6b80bb09bea8ed", "Ⅰ. 행위", "20190801", ""),
+        (material, "15004de20c70c07f", "Ⅲ. 치료재료", "20191101", ""),
+        (material, "97093d97f8627b0f", "Ⅲ. 치료재료", "", "20191101"),
+    ]
+    documents = [{
+        **template,
+        "version": {**template["version"], "행정규칙일련번호": f"2100000280000:{revision}",
+                    "시행일자": start},
+        "entries": [{**template["entries"][0], "block_identity": f"mohw_benefit:{item}",
+                     "class_header": domain, "title": "Detachable coil의 급여기준",
+                     "valid_to": end}],
+    } for item, revision, domain, start, end in revisions]
+    content, _ = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
+                                   as_of="20261206")
+    members = {member["revision_id"]: member for member in json.loads(content)["benefit_members"]}
+    build_output(tmp_path / "public", replace(inputs, series_documents=documents, coverage=content))
+    for item, revision, _, _, _ in revisions:
+        member = members[revision]
+        assert member["page_path"] == f"criteria/mohw-benefit-{item}.html"
+        assert (tmp_path / "public" / member["page_path"]).is_file()
+    old, new, observation = (members[revision] for _, revision, _, _, _ in revisions)
+    assert member_state(old, "20191031") == "시행 중"
+    assert member_state(new, "20191031") == "시행 전"
+    assert member_state(old, "20191101") == member_state(new, "20191101") == "이력 상충"
+    assert all(member_state(observation, day) != "시행 중" for day in ("20191031", "20191101", "20200101"))
+    assert 'data-conflicts=' in (tmp_path / "public" / old["page_path"]).read_text()
+
+
+@pytest.fixture
+def staged_coverage(tmp_path, series_inputs):
+    _, _, inputs, _ = series_inputs
+    drug = normalized_document()
+    hira = normalized_document()
+    hira["entries"] = [dict(hira["entries"][0], block_identity="reviewed-criterion")]
+    hira["attachments"][0]["hira_url"] = "https://www.hira.or.kr/rc/"
+    inputs = replace(inputs, documents=[drug], hira_documents=[hira])
+    content, books = assemble_coverage(PublicationRecords([drug], [hira]), inputs.series_documents,
+                                       inputs.series_notes, page_slugs, as_of="20261206")
+    inventory = set()
+    build_output(tmp_path / "public", replace(inputs, coverage=content), inventory=inventory)
+    validate_staged(tmp_path / "public", content, books, inventory, approved_book_pages(books, inputs))
+    folder = tmp_path / "public" / "coverage"
+    sources = {row["id"]: row for row in json.loads((folder / "phase1.json").read_bytes())["sources"]}
+    return sources, (folder / "index.html").read_text()
+
+
+def test_staged_coverage_preserves_populated_modes(staged_coverage):
+    sources, _ = staged_coverage
+    assert {key: (sources[key]["published_count"], sources[key]["status"], sources[key]["publish_mode"])
+            for key in ("37382", "2105208", "hira-criteria", "hira-oncology", "hira-guideline", "hira-material-file")} == {
+        "37382": (1, "published", "full"), "2105208": (1, "published", "full"),
+        "hira-criteria": (1, "published", "full"), "hira-oncology": (1, "link", "link"),
+        "hira-guideline": (1, "link", "link"), "hira-material-file": (0, "link", "link"),
+    }
+    empty = json.loads(assemble_coverage(PublicationRecords([], []), [], {}, page_slugs)[0])
+    assert next(row["publish_mode"] for row in empty["sources"] if row["id"] == "37382") == "uncollected"
+
+
+def test_staged_book_editions_are_bound_to_approved_pdfs(staged_coverage):
+    sources, page = staged_coverage
+    for series, edition in (("hira_onc", "2025년 12월판"), ("hira_guideline", "2026년 7월판")):
+        family, url, digest, _, _ = BOOKS[series]
+        row = sources[family]
+        assert (row["edition"], row["edition_url"], row["edition_sha256"], row["baseline_date"]) == (
+            edition, url, digest, "20260701")
+        assert edition in page
+
+
+def test_stage_rejects_book_text_in_plain_paragraph_and_extra_download(tmp_path, series_inputs):
+    content, books, inputs, (marker, _) = series_inputs
+    staged = tmp_path / "staged"
+    inventory = set()
+    build_output(staged, replace(inputs, coverage=content), inventory=inventory)
+    row, _ = next(iter(books.values()))
+    page = staged / row["page_path"]
+    original = page.read_text()
+    page.write_text(original.replace("</main>", f"<p>{marker}</p></main>"))
+    with pytest.raises(ValueError, match="책자 이력 페이지"):
+        validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs))
+    page.write_text(original)
+    (staged / "download.txt").write_text(marker)
+    with pytest.raises(ValueError, match="파일 목록"):
+        validate_staged(staged, content, books, inventory, approved_book_pages(books, inputs))

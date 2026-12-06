@@ -8,6 +8,7 @@ on:
       - .github/workflows/update.yml
       - "*.py"
       - drug_criteria/**
+      - data/coverage/registry.json
       - data/qa_publication.json
       - requirements.txt
       - requirements-semantic.txt

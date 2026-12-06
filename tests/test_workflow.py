@@ -45,6 +45,7 @@ def test_workflow_parses_as_yaml():
 def test_code_and_workflow_changes_trigger_publication():
     """*.py 변경이 다음 cron까지 배포되지 않던 문제: push 트리거가 소스도 포함해야 한다."""
     paths = _workflow()["on"]["push"]["paths"]
+    assert "data/coverage/registry.json" in paths
     assert {".github/workflows/update.yml", "*.py", "drug_criteria/**", "requirements.txt", "tests/**"} <= set(paths)
 
     law = _step("build", "Fetch law notices")

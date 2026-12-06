@@ -122,6 +122,8 @@ def hira_origins(data, series):
     return origins
 
 
+ONC_EDITION = "2025년 12월판"
+GUIDELINE_EDITION = "2026년 7월판"
 ONC_DIGEST = "d4a163ccfc10bcbd339aca5fe07863011d4ecab3dabd8e78e807cb91a1e8cc53"
 ONC_TITLE = "암환자에게 처방·투여하는 약제에 대한 요양급여의 적용기준 및 방법에 관한 세부사항"
 
@@ -137,7 +139,7 @@ def onc_book(root, *, links=False):
     path = verified_book(root, COMPILATION, ONC_DIGEST)
     drafts, unplaced, source, coverage_date = pdf_baseline(path, verbatim=True)
     tumor_contents = onc_tumor_contents(path)
-    credit = hira_attribution("2025", ONC_TITLE + " (2025년 12월판)", COMPILATION_URL)
+    credit = hira_attribution("2025", f"{ONC_TITLE} ({ONC_EDITION})", COMPILATION_URL)
     rows = []
     for draft in drafts:
         body = [row_text(draft["headers"], row["fields"]) for row in (draft, *draft.get("continuations", []))]
@@ -182,7 +184,7 @@ def onc_book(root, *, links=False):
 def guideline_book(root):
     path = verified_book(root, GUIDELINE_BOOK, GUIDELINE_DIGEST)
     entries, unplaced = guideline_book_items(path)
-    credit = hira_attribution("2026", GUIDELINE_TITLE + " (2026년 7월판)", GUIDELINE_URL)
+    credit = hira_attribution("2026", f"{GUIDELINE_TITLE} ({GUIDELINE_EDITION})", GUIDELINE_URL)
     rows = []
     identities = set()
     for entry in entries:

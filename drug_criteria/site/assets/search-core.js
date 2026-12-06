@@ -10,7 +10,7 @@ const normalizeSearchText=text=>text.toLowerCase().replace(/\s+/g,' ').trim();
 const searchableCriterion=record=>({...record,searchFields:[
   record.title,record.body,record.class_header||'',dateLabel(record.effective_date),
   record.effective_date,criterionNoticeHeading(record),record.aliases||'',record.series_label||'',
-  record.baseline_date||'',dateLabel(record.baseline_date),
+  record.baseline_date||'',dateLabel(record.baseline_date),record.classDisplay||'',
 ].map(normalizeSearchText)});
 const distinctClassHeader=record=>{const header=record.class_header.replace(/^\[[^\]]+\]\s*/,'').replace(/\s+/g,''),title=record.title.replace(/\s+/g,'');return header&&!header.startsWith(title)&&!title.startsWith(header)};
 const TRUNCATED='\n\n[검색 색인에는 본문 일부만 표시됩니다. 전체 내용은 DB에서 확인하세요.]';
@@ -67,7 +67,8 @@ const criterionRank=(record,terms)=>{
   const title=normalizeSearchText(record.title),aliases=normalizeSearchText(record.aliases||'');
   if(terms.some(term=>title.includes(term)||aliases.includes(term)))return 3;
   const className=normalizeSearchText(record.class_header||'').replace(/^\[\d+\] */,'');
-  if(terms.some(term=>className.includes(term)))return 2;
+  const classDisplay=normalizeSearchText(record.classDisplay||'');
+  if(terms.some(term=>className.includes(term)||classDisplay.includes(term)))return 2;
   if(className.startsWith('[일반원칙]')){
     const text=normalizeSearchText(record.body||'');
     const heading=text.match(SCOPE_HEADING);

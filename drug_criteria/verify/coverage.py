@@ -1,8 +1,8 @@
 import json
 import re
+from collections import defaultdict
 from hashlib import sha256
-from html import escape
-from itertools import chain
+from itertools import chain, combinations
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 from drug_criteria.contracts.coverage_dates import parse_date, today_kst
@@ -11,7 +11,7 @@ from drug_criteria.contracts.paths import DATA
 from drug_criteria.contracts.site_series import SERIES_FIELDS
 from drug_criteria.infra.common import file_sha256, validate_credential_fields
 from drug_criteria.verify.series import (
-    COMPILATION_URL, GUIDELINE_DIGEST, GUIDELINE_URL, ONC_DIGEST, ONC_SECTION_ALIASES,
+    COMPILATION_URL, GUIDELINE_DIGEST, GUIDELINE_URL, ONC_DIGEST, ONC_SECTION_ALIASES, GUIDELINE_EDITION, ONC_EDITION,
 )
 
 
@@ -22,8 +22,8 @@ REGISTRY_FIELDS = {
 }
 MODES = {"published": "full", "link": "link", "audit": "audit", "not_collected": "uncollected"}
 BOOKS = {
-    "hira_onc": ("hira-oncology", COMPILATION_URL, ONC_DIGEST, 33),
-    "hira_guideline": ("hira-guideline", GUIDELINE_URL, GUIDELINE_DIGEST, 8),
+    "hira_onc": ("hira-oncology", COMPILATION_URL, ONC_DIGEST, 33, ONC_EDITION),
+    "hira_guideline": ("hira-guideline", GUIDELINE_URL, GUIDELINE_DIGEST, 8, GUIDELINE_EDITION),
 }
 PUBLIC_SOURCES = {
     "37382": "published", "2105208": "published", "hira-criteria": "published",
@@ -125,9 +125,27 @@ def benefit_member(document: dict, entry: dict, page: str, horizon: str | None) 
             "valid_to": end, "unverified_from": unverified, "proof": proof}
 
 
+def mark_benefit_conflicts(members) -> None:
+    by_title = defaultdict(list)
+    for member in members:
+        if member["kind"] == "operative":
+            by_title[member["title_display"]].append(member)
+    for group in by_title.values():
+        for left, right in combinations(group, 2):
+            if left["item_id"] == right["item_id"]:
+                continue
+            start = max(left["valid_from"], right["valid_from"])
+            end = min((row["valid_to"] for row in (left, right) if row["valid_to"]), default=None)
+            if end is None or start < end:
+                for row in (left, right):
+                    span = [start, end]
+                    if span not in row.setdefault("conflicts", []):
+                        row["conflicts"].append(span)
+
+
 def approved_book_record(document: dict, entry: dict, page: str) -> dict:
     series = entry["series"]
-    _, book_url, digest, offset = BOOKS[series]
+    _, book_url, digest, offset, _ = BOOKS[series]
     version = document["version"]
     attachment, = document["attachments"]
     start, last = entry["book_pages"]
@@ -163,8 +181,6 @@ def note_source(source: dict, published: int, ledger_count: int | None, history:
                 unit: str, edition: str | None = None) -> None:
     source.update(published_count=published, ledger_count=ledger_count, history=history, edition=edition,
                   published_unit=unit, ledger_unit=unit)
-    if not published and source["id"] in PUBLIC_SOURCES and source["id"] != "hira-material-file":
-        source.update(status="not_collected", publish_mode="uncollected")
 
 
 def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_count=0, as_of=None):
@@ -198,8 +214,9 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
                 key = (series, item, record["sequence"])
                 if key in books:
                     raise ValueError("심평원 책자 게시 항목이 중복됩니다.")
-                books[key] = record
+                books[key] = (record, str(document["version"].get("발령일자") or ""))
                 by_series[series].append(record)
+    mark_benefit_conflicts(members.values())
     by_id = {source["id"]: source for source in sources}
     for source in sources:
         note_source(source, 0, 0 if source["collect_mode"] == "uncollected" else None,
@@ -211,18 +228,21 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
     if benefit_note:
         history = (f'확인한 고시 발령 {benefit_note["first_issued"]}–{horizon} · '
                    f'미배치 {benefit_note["unplaced"]:,}건 · 연속 이력 일부 미확인')
-        note_source(by_id["2105208"], len(members), benefit_note["ledger_rows"], history, "개정", horizon)
-    for series, (family, url, digest, _) in BOOKS.items():
+        note_source(by_id["2105208"], len(members), benefit_note["ledger_rows"], history, "개정")
+    for series, (family, url, digest, _, edition) in BOOKS.items():
         if not by_series[series]:
             continue
         source = by_id[family]
         date = max(row["baseline_date"] for row in by_series[series])
         note_source(source, len(by_series[series]), notes[series]["ledger_rows"],
-                    "확인한 책자 1판 · 이전 및 이후 이력 미수록", "책자 링크", date)
-        source.update(ledger_unit="감사 원장 개정", edition_url=url, edition_sha256=digest)
+                    "확인한 책자 1판 · 이전 및 이후 이력 미수록", "책자 링크", edition)
+        source.update(ledger_unit="감사 원장 개정", edition_url=url, edition_sha256=digest, baseline_date=date)
     material = by_id["hira-material-file"]
     material.update(official_url=next(feed["official_url"] for feed in material["feeds"] if feed["role"] == "link"),
                     history="질병군 별도보상 공식 링크 · 재료대 파일은 미수록")
+    for source in sources:
+        if not source["published_count"] and source["id"] in PUBLIC_SOURCES and source is not material:
+            source.update(status="not_collected", publish_mode="uncollected")
     qa_count = sum(not entry["class_no"] and "qa_source" in
                    next(attachment for attachment in doc["attachments"] if attachment["ordinal"] == entry["attachment_ordinal"])
                    for doc in publication.documents for entry in doc["entries"])
@@ -256,7 +276,15 @@ def validate_semantic(staged, drug_rows: list[dict]) -> None:
         raise ValueError("의미 검색 색인이 허용된 약제 급여기준 범위와 다릅니다.")
 
 
-def validate_staged(staged, coverage: bytes, books: dict) -> None:
+def validate_staged(staged, coverage: bytes, books: dict, inventory: set[str], book_pages: dict[str, str]) -> None:
+    actual = set()
+    for path in staged.rglob("*"):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise ValueError("게시 파일 목록에 허용되지 않은 경로가 있습니다.")
+        if path.is_file():
+            actual.add(path.relative_to(staged).as_posix())
+    if actual != inventory:
+        raise ValueError("게시 파일 목록이 허용된 경로와 일치하지 않습니다.")
     folder = staged / "coverage"
     data = folder / "phase1.json"
     digest = sha256(coverage).hexdigest()
@@ -269,7 +297,7 @@ def validate_staged(staged, coverage: bytes, books: dict) -> None:
     rows = json.loads((staged / "search-index.json").read_bytes())
     projected_books = [row for row in rows if row.get("series") in BOOKS]
     actual_books = {(row["series"], row["key"], row["sequence"]): row for row in projected_books}
-    if len(actual_books) != len(projected_books) or actual_books != books:
+    if len(actual_books) != len(projected_books) or actual_books != {key: row for key, (row, _) in books.items()}:
         raise ValueError("심평원 책자 검색 색인이 허용된 링크 투영과 다릅니다.")
     benefit_rows = [row for row in rows if row.get("series") == BENEFIT_SERIES]
     index = {(row["key"], row["sequence"].rsplit(":", 1)[-1]): row for row in benefit_rows}
@@ -284,10 +312,10 @@ def validate_staged(staged, coverage: bytes, books: dict) -> None:
         page = staged / unquote(row["page_path"])
         if not page.is_file() or page.is_symlink():
             raise ValueError("게시할 급여기준 이력 페이지가 없습니다.")
-    for row in projected_books:
-        page = (staged / unquote(row["page_path"])).read_text(encoding="utf-8")
-        if (f'href="{escape(row["source_url"])}"' not in page
-                or 'class="notice-body"' in page or 'class="notice-table"' in page):
+    if book_pages.keys() != {row["page_path"] for row in projected_books}:
+        raise ValueError("심평원 책자 이력 페이지의 허용 목록이 일치하지 않습니다.")
+    for path, expected in book_pages.items():
+        if (staged / unquote(path)).read_text(encoding="utf-8") != expected:
             raise ValueError("심평원 책자 이력 페이지가 허용된 링크 게시 방식과 다릅니다.")
     documents = json.loads((staged / "documents-index.json").read_bytes())
     if any(any(str(row.get(field, "")).split("#")[0] in {book[1] for book in BOOKS.values()}
@@ -298,7 +326,7 @@ def validate_staged(staged, coverage: bytes, books: dict) -> None:
               "hira-criteria": sum(bool(row.get("hira_url")) for row in drug_rows),
               "2105208": len(benefit_rows), "reviewed-qa": sum(bool(row.get("publisher")) for row in documents)}
     counts.update({family: sum(row["series"] == series for row in projected_books)
-                   for series, (family, _, _, _) in BOOKS.items()})
+                   for series, (family, _, _, _, _) in BOOKS.items()})
     if any(source["published_count"] != counts[source["id"]] for source in view["sources"] if source["id"] in counts):
         raise ValueError("수록 범위 등록부의 게시 집계와 검색 색인의 수가 다릅니다.")
     validate_semantic(staged, drug_rows)

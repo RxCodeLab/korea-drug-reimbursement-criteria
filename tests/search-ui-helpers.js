@@ -8,7 +8,7 @@ const script = fs.readFileSync(require.resolve('../drug_criteria/site/assets/sea
   .replace('__ACTION_LABELS__', '{}').replace('__ROLE_RANKS__', '{}')
   .replace('__PRODUCT_SUFFIXES__', '[]').replace('__MFDS_BUILD__', '"current"');
 
-function page(search = '', respond = () => []) {
+function page(search = '', respond = () => [], coverage = {}) {
   const nodes = new Map(), calls = [], urls = [];
   const descendants = node => node.children.flatMap(child => typeof child === 'object' ? [child, ...descendants(child)] : []);
   const document = {
@@ -87,10 +87,14 @@ function page(search = '', respond = () => []) {
   const resources = nodes.get('#search-resources');
   resources.append(nodes.get('#catalog-stats'));
   element('body').append(guidance, nodes.get('#intro'), main, resources);
+  if (coverage.pin) nodes.set('meta[name="coverage-phase1"]', coverage.pin);
   let resize;
   const observed = [];
   const context = vm.createContext({
-    SearchCore: core, document, URL, URLSearchParams, AbortController,
+    SearchCore: core, document, URL, URLSearchParams, AbortController, TextDecoder,
+    CoverageDate: require('../drug_criteria/site/assets/coverage-date.js'),
+    coverageDate: coverage.controller,
+    crypto: require('node:crypto').webcrypto,
     ResizeObserver: class {
       constructor(callback) { resize = callback; }
       observe(node) { observed.push(node); }
@@ -99,6 +103,7 @@ function page(search = '', respond = () => []) {
     history: { replaceState: (_, __, url) => urls.push(url) },
     fetch: async (url, options) => {
       calls.push({ url, options });
+      if (url === coverage.pin?.content) return coverage.fetch();
       return { ok: true, json: async () => respond(url, options) };
     },
     setTimeout, clearTimeout, matchMedia: query => ({ matches: query.includes('coarse') }), console,

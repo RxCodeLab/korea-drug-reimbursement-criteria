@@ -77,7 +77,7 @@ def current_criteria(groups, catalog, as_of):
         }
 
 
-def write_criterion_index(output, cache_db, items, encoder, as_of):
+def write_criterion_index(output, cache_db, items, encoder, as_of, *, approved_spans=None):
     vectors = bytearray()
     rows = []
     hits = added = 0
@@ -86,6 +86,11 @@ def write_criterion_index(output, cache_db, items, encoder, as_of):
         cache.execute("""CREATE TABLE IF NOT EXISTS chunks (
             model TEXT, tokens TEXT, vector BLOB NOT NULL, PRIMARY KEY (model, tokens))""")
         for item in items:
+            if approved_spans is not None:
+                span = (item["item_id"], item["valid_from"], item["title"],
+                        digest(item["text"].encode()), tuple(item["path"]))
+                if span not in approved_spans:
+                    raise ValueError("의미 검색 입력이 허용된 약제 급여기준 원문과 다릅니다.")
             start = len(vectors) // DIM
             for tokens in encoder.passage(item):
                 key = (model_key, hashlib.sha256(struct.pack(f"<{len(tokens)}I", *tokens)).hexdigest())
@@ -118,7 +123,16 @@ def write_criterion_index(output, cache_db, items, encoder, as_of):
           flush=True)
 
 
-def build_semantic(public, groups, catalog, cache, threads):
+def build_semantic(public, groups, catalog, cache, threads, *, verify_scope=False):
+    approved = None
+    if verify_scope:
+        headings = {entry["identity"]: entry["class_header"] for entry in catalog if not entry.get("series")}
+        approved = {
+            (row["identity"], row["effective_date"], row["title"],
+             digest(row.get("source_body", row["body"]).encode()), (headings[row["identity"]],))
+            for group in groups for row in group
+            if not row.get("series") and row["identity"] in headings
+        }
     output = public / "semantic"
     files = pinned_assets(cache / "models" / COMMIT, output / "models" / COMMIT / MODEL,
                           f"https://huggingface.co/{MODEL}/resolve/{COMMIT}", MODEL_HASHES)
@@ -126,6 +140,13 @@ def build_semantic(public, groups, catalog, cache, threads):
                   f"https://cdn.jsdelivr.net/npm/@huggingface/transformers@{RUNTIME_VERSION}/dist", RUNTIME_HASHES)
     as_of = today_kst()
     write_criterion_index(output, cache / "vectors.sqlite", current_criteria(groups, catalog, as_of),
-                          Encoder(files, threads), as_of)
-    for name in ("search.mjs", "model-worker.mjs", "published.css"):
+                          Encoder(files, threads), as_of, approved_spans=approved)
+    assets = ("search.mjs", "model-worker.mjs", "published.css")
+    for name in assets:
         shutil.copyfile(ASSETS / name, output / name)
+    return {
+        "semantic/index.json", "semantic/index.bin",
+        *(f"semantic/{name}" for name in assets),
+        *(f"semantic/models/{COMMIT}/{MODEL}/{name}" for name in MODEL_HASHES),
+        *(f"semantic/runtime/{RUNTIME_VERSION}/{name}" for name in RUNTIME_HASHES),
+    }

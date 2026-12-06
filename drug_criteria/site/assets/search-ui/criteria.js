@@ -23,7 +23,7 @@ function revisionNode(record,latest,primary=false,recent=null){
     const state=el('span',undefined,'coverage-state');
     Object.assign(state.dataset,{coverageState:'',kind:member.kind,start:member.valid_from||'',
       end:member.valid_to||'',unverified:member.unverified_from||'',
-      checked:member.proof[0]?.checked_through||''});
+      checked:member.proof[0]?.checked_through||'',conflicts:JSON.stringify(member.conflicts||[])});
     coverageDates.paintState(state);
     badges.append(state);
   }
@@ -94,7 +94,8 @@ function criterionNode(items){
   article.append(revisionNode(newest,latest===newest,true,latest!==newest?latest:null));
   const meta=[];
   if(newest.series_label)meta.push(newest.series_label);
-  if(distinctClassHeader(newest))meta.push(newest.class_header);
+  if(newest.classDisplay)meta.push(newest.classDisplay);
+  else if(distinctClassHeader(newest))meta.push(newest.class_header);
   const revisionCount=data.criteria.revisionsOf.get(newest.key)||items.length;
   if(!newest.book_pages)meta.push(newest.hira_url&&revisionCount===1?'기준 1건 수록':`개정 이력 ${revisionCount.toLocaleString()}건`);
   if(meta.length)article.append(el('p',meta.join(' · '),'meta'));
@@ -141,19 +142,42 @@ async function loadBenefitMembers(){
   if(view.schema_version!==1)throw new Error('수록 범위 자료 형식을 확인할 수 없습니다.');
   return new Map(view.benefit_members.map(member=>[CoverageDate.memberKey(member.item_id,member.revision_id),member]));
 }
+function applyCriteria(){
+  const {raw}=data.criteria;
+  const {members}=data.coverage;
+  const rows=raw.map(record=>{
+    const member=members&&CoverageDate.forRecord(record,members);
+    return searchableCriterion(member?{...record,title:member.title_display,
+      classDisplay:member.path_display.join(' › '),coverageMember:member}:record);
+  }),latest=new Map(),revisionsOf=new Map();
+  for(const record of rows){
+    const current=latest.get(record.key);if(!current||byNewest(record,current)<0)latest.set(record.key,record);
+    revisionsOf.set(record.key,(revisionsOf.get(record.key)||0)+1);
+  }
+  Object.assign(data.criteria,{rows,latest,revisionsOf,revisions:rows.length,state:'ready'});
+  catalogStats.textContent=`수록 이력 ${rows.length.toLocaleString()}건`;
+  updateCriteria();
+}
+async function loadCoverage(){
+  if(data.coverage.state==='loading')return;
+  data.coverage.state='loading';
+  if(view)renderStatus();else setStatus();
+  try{
+    data.coverage.members=await loadBenefitMembers();
+    data.coverage.state='ready';
+  }catch(error){
+    data.coverage.state='failed';
+    console.error(error);
+  }
+  if(data.coverage.state==='ready'&&data.criteria.state==='ready')applyCriteria();
+  else if(view)renderStatus();
+  else setStatus();
+}
 function loadCriteria(){
   data.criteria.state='loading';
   if(view)renderStatus();else setStatus();
-  return Promise.all([getJson('search-index.json'),loadBenefitMembers()]).then(([raw,members])=>{
-    const rows=raw.map(record=>{
-      const member=members&&CoverageDate.forRecord(record,members);
-      return searchableCriterion(member?{...record,title:member.title_display,coverageMember:member}:record);
-    }),latest=new Map(),revisionsOf=new Map();
-    for(const record of rows){
-      const current=latest.get(record.key);if(!current||byNewest(record,current)<0)latest.set(record.key,record);
-      revisionsOf.set(record.key,(revisionsOf.get(record.key)||0)+1);
-    }
-    data.criteria={rows,latest,revisionsOf,revisions:rows.length,state:'ready'};
-    catalogStats.textContent=`수록 이력 ${rows.length.toLocaleString()}건`;
-  }).catch(error=>{data.criteria.state='failed';console.error(error)}).then(updateCriteria);
+  return getJson('search-index.json').then(raw=>{
+    data.criteria.raw=raw;
+    applyCriteria();
+  }).catch(error=>{data.criteria.state='failed';console.error(error);updateCriteria()});
 }

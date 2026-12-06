@@ -172,3 +172,42 @@ def test_publication_reuses_unmodified_chunks_with_a_changed_criterion(tmp_path,
         {"item_id": "a", "chunk_start": 0, "chunk_count": 2},
         {"item_id": "b", "chunk_start": 2, "chunk_count": 1},
     ]
+
+
+def test_semantic_publication_rejects_unapproved_text_and_path_before_encoder(tmp_path, monkeypatch):
+    from drug_criteria.site.semantic import publication
+
+    def fake_assets(cache, target, base_url, hashes):
+        target.mkdir(parents=True)
+        return {}
+
+    encoded = []
+
+    def passage(record):
+        encoded.append(record["text"])
+        return [[1]]
+
+    encoder = SimpleNamespace(passage=passage, vector=lambda tokens: bytes([1]) * publication.DIM)
+    monkeypatch.setattr(publication, "pinned_assets", fake_assets)
+    monkeypatch.setattr(publication, "Encoder", lambda files, threads: encoder)
+    monkeypatch.setattr(publication, "quantize_vector", lambda vector: vector)
+    group = [[{"identity": "a", "title": "시행 기준", "effective_date": "20260101", "action": "변경",
+               "body": "요약", "source_body": "검토한 약제 원문", "sequence": "123"}]]
+    catalog = [{"identity": "a", "class_header": "약제", "path": "criteria/a.html"}]
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    publication.build_semantic(tmp_path / "allowed", group, catalog, cache, 1, verify_scope=True)
+    assert encoded == ["검토한 약제 원문"]
+    encoded.clear()
+
+    select = publication.current_criteria
+    for field, value in (("text", "PRIVATE_BOOK_SENTINEL"), ("path", ["PRIVATE_BOOK_SENTINEL"])):
+        def polluted(groups, pages, as_of):
+            for item in select(groups, pages, as_of):
+                yield {**item, field: value}
+
+        monkeypatch.setattr(publication, "current_criteria", polluted)
+        with pytest.raises(ValueError, match="허용된 약제 급여기준 원문"):
+            publication.build_semantic(tmp_path / field, group, catalog, cache, 1, verify_scope=True)
+        assert not encoded
+        assert not (tmp_path / field / "semantic/index.json").exists()

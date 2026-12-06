@@ -112,3 +112,62 @@ test('HIRA book results show dates and official PDF links, with headings in body
     .filter(child => child.className === 'notice-heading').map(child => child.textContent);
   assert.deepEqual(headings, ['가. 적용 범위', '1. 검사방법']);
 });
+
+test('a mismatched coverage digest preserves criterion results and retries the overlay independently', async () => {
+  const { createHash } = require('node:crypto');
+  const benefit = {...criterion, key: 'b', title: 'Alpha 기준', series: 'mohw_benefit',
+    class_header: 'Ⅲ. 치료재료 › 4. 처치 및 수술료 등', sequence: '210:def'};
+  const member = {item_id: 'b', revision_id: 'def', title_display: 'Alpha 정규화',
+    path_display: ['치료재료', '제4장 처치 및 수술료 등'],
+    kind: 'operative', valid_from: '20260101', proof: [{checked_through: '20261205'}]};
+  const bytes = new TextEncoder().encode(JSON.stringify({schema_version: 1, benefit_members: [member]}));
+  const pin = {content: 'coverage/phase1.json', dataset: {
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  }};
+  let attempts = 0, finishFetch;
+  const { calls, document, run } = page('?q=Alpha', url => url === 'search-index.json' ? [criterion, benefit] : [], {
+    pin, controller: {paintState: node => { node.textContent = '시행 중'; }, refreshLinks() {}},
+    fetch: () => new Promise(resolve => { finishFetch = resolve; attempts++; }),
+  });
+  const awaitCoverage = async state => {
+    for (let attempt = 0; attempt < 100 && run('data.coverage.state') !== state; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.equal(run('data.coverage.state'), state);
+  };
+  await settled();
+  assert.equal(run('data.criteria.state'), 'ready');
+  assert.equal(run('view.criteria.length'), 2);
+  finishFetch({ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer});
+  await awaitCoverage('failed');
+  assert.equal(run('view.criteria.length'), 2);
+  assert.match(document.getElementById('sec-criteria').textContent, /Alpha 기준/);
+  const retry = document.getElementById('recovery-coverage').children[1].children.at(-1);
+  retry.fire('click');
+  finishFetch({ok: true, arrayBuffer: async () => bytes.buffer});
+  await awaitCoverage('ready');
+  assert.equal(attempts, 2);
+  assert.equal(calls.filter(call => call.url === 'search-index.json').length, 1);
+  const results = document.getElementById('sec-criteria').textContent;
+  assert.match(results, /Alpha 정규화.*시행 중.*치료재료 › 제4장 처치 및 수술료 등/);
+  assert.equal(document.getElementById('recovery-coverage'), null);
+  assert.equal(run("matching(data.criteria.rows,['제4장 처치 및 수술료 등']).length"), 1);
+  assert.equal(run("matching(data.criteria.rows,['4. 처치 및 수술료 등']).length"), 1);
+});
+
+
+test('canonical chapter phrases match and rank as classifications alongside original paths', () => {
+  const { run } = page();
+  const chapter = '제4장 처치 및 수술료 등';
+  const original = '4. 처치 및 수술료 등';
+  const rows = [
+    {...criterion, key: 'class', class_header: original, classDisplay: `치료재료 › ${chapter}`},
+    {...criterion, key: 'body', effective_date: '20260201', body: chapter},
+    {...criterion, key: 'title', title: chapter, effective_date: '20251201'},
+  ];
+  run(`const chapterRows=${JSON.stringify(rows)}.map(searchableCriterion);`);
+  const keys = term => JSON.parse(run(`JSON.stringify(groupCriteria(
+    matching(chapterRows,[${JSON.stringify(term)}]),[${JSON.stringify(term)}]).map(group=>group[0].key))`));
+  assert.deepEqual(keys(chapter), ['title', 'class', 'body']);
+  assert.deepEqual(keys(original), ['class']);
+});

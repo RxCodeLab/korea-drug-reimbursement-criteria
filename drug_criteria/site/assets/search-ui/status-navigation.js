@@ -48,8 +48,8 @@ function setStatus(links=[],empty=false){
   const failures=sourceFailures();
   const criteriaFailure=failures.find(failure=>failure.id==='criteria');
   const allFailed=Boolean(view&&criteriaFailure)&&data.documents.state==='failed'&&view.products.state!=='loading'&&view.products.state!=='ready';
-  const top=allFailed?failures:criteriaFailure?[criteriaFailure]:[];
-  const local=allFailed?[]:failures.filter(failure=>failure!==criteriaFailure);
+  const top=allFailed?failures.filter(failure=>failure.id!=='coverage'):criteriaFailure?[criteriaFailure]:[];
+  const local=failures.filter(failure=>!top.includes(failure));
   updateRows(status,statusRows,stateNotes(empty,local));
   const documentCount=view?.documents.length||0;
   updateRows(recovery,recoveryRows,top.length?[[`${top.map(failure=>failure.id+failure.message).join('|')}:${documentCount}:${view?.query}`,()=>{
@@ -96,6 +96,8 @@ function sourceFailures(){
     message:'식약처 허가 품목을 불러오지 못했습니다.'+(current.products.state==='stale'
       ?' 사이트가 갱신되었습니다. 계속 실패하면 새로고침해 주세요.':''),
     retry:()=>showProducts(current,productTerms([current.query]))});
+  if(data.coverage.state==='failed')failures.push({id:'coverage',label:'수록 범위 자료',
+    message:'수록 범위 자료를 불러오지 못했습니다.',retry:loadCoverage});
   if(current&&data.documents.state==='failed')failures.push({id:'docs',label:'관련 문서 검색 자료',
     message:'관련 문서 검색 자료를 불러오지 못했습니다.',retry:retryDocuments});
   return failures;
@@ -104,6 +106,7 @@ function stateNotes(empty,localFailures){
   const notes=[];
   const message=(key,text)=>notes.push([key,()=>el('p',text)]);
   if(data.criteria.state==='loading')message('criteria-loading','급여기준 검색 자료를 불러오는 중…');
+  if(data.coverage.state==='loading')message('coverage-loading','수록 범위 자료를 불러오는 중…');
   if(view&&PRODUCT_NOTES[view.products.state])message(`products:${view.products.state}`,PRODUCT_NOTES[view.products.state]);
   if(view&&data.documents.state==='idle')message('documents-idle','관련 문서 검색 자료를 기다리는 중…');
   if(view&&data.documents.state==='loading')message('documents-loading','관련 문서 검색 자료를 불러오는 중…');

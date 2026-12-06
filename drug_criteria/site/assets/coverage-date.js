@@ -18,6 +18,7 @@ const CoverageDate=(()=>{
     if(end&&end<=value)return '종료';
     if(member.kind!=='operative'||!start)return '해당일 확인 불가';
     if(value<start)return '시행 전';
+    if(member.conflicts?.some(([first,last])=>first<=value&&(!last||value<last)))return '이력 상충';
     if(member.unverified_from&&member.unverified_from<=value)return '해당일 확인 불가';
     return member.proof.some(item=>value<=item.checked_through)?'시행 중':'해당일 확인 불가';
   }
@@ -29,7 +30,8 @@ const CoverageDate=(()=>{
   function init(){
     const input=document.getElementById('care-date'),initial=new URLSearchParams(location.search);
     let selected=initial.get('date');
-    const current=()=>selected??today();
+    let implicit=today(),invalidEdit=false,midnightTimer;
+    const current=()=>invalidEdit?'':selected??implicit;
     const dateLabel=document.getElementById('care-date-today');
     const error=document.getElementById('care-date-error');
     const originalHrefs=new WeakMap();
@@ -46,9 +48,9 @@ const CoverageDate=(()=>{
       anchor.href=url.href;
     }
     function paintState(element){
-      const {kind,start,end,unverified,checked}=element.dataset;
+      const {kind,start,end,unverified,checked,conflicts}=element.dataset;
       const text=state({kind,valid_from:start,valid_to:end,unverified_from:unverified,
-                        proof:checked?[{checked_through:checked}]:[]},current());
+                        conflicts:JSON.parse(conflicts||'[]'),proof:checked?[{checked_through:checked}]:[]},current());
       element.textContent=text;
       element.hidden=!text;
       element.dataset.active=String(text==='시행 중');
@@ -59,28 +61,43 @@ const CoverageDate=(()=>{
     function paint(){
       const value=current(),okay=valid(value);
       if(input){
-        input.value=okay?iso(value):'';
+        if(!invalidEdit)input.value=okay?iso(value):'';
         if(okay)input.removeAttribute('aria-invalid');else input.setAttribute('aria-invalid','true');
-        dateLabel.textContent=okay&&value===today()?'오늘 (한국 시간)':'';
+        dateLabel.textContent=okay&&value===implicit?'오늘 (한국 시간)':'';
         error.textContent=okay?'':'진료일을 확인해 주세요. 실제 날짜를 YYYYMMDD 형식으로 입력해야 합니다.';
         error.hidden=okay;
       }
       for(const element of document.querySelectorAll('[data-coverage-state]'))paintState(element);
       refreshLinks();
     }
-    if(input)input.addEventListener('change',()=>{
-      if(input.validity.badInput||input.value&&!valid(input.value.replaceAll('-',''))){
-        input.setAttribute('aria-invalid','true');
-        error.textContent='진료일을 확인해 주세요. 실제 날짜를 YYYYMMDD 형식으로 입력해야 합니다.';
-        error.hidden=false;
-        return;
-      }
-      selected=input.value?input.value.replaceAll('-',''):null;
-      const url=new URL(location.href);
-      if(selected===null)url.searchParams.delete('date');else url.searchParams.set('date',selected);
-      history.replaceState(null,'',url);
-      paint();
-    });
+    function refreshDay(){
+      clearTimeout(midnightTimer);
+      const now=new Date(),next=today(now),changed=next!==implicit;
+      implicit=next;
+      if(changed)paint();
+      const day=24*60*60*1000;
+      midnightTimer=setTimeout(refreshDay,day-(now.getTime()+9*60*60*1000)%day);
+    }
+    if(input){
+      const onDateEdit=()=>{
+        if(input.validity.badInput||input.value&&!valid(input.value.replaceAll('-',''))){
+          invalidEdit=true;
+          paint();
+          return;
+        }
+        invalidEdit=false;
+        selected=input.value?input.value.replaceAll('-',''):null;
+        const url=new URL(location.href);
+        if(selected===null)url.searchParams.delete('date');else url.searchParams.set('date',selected);
+        history.replaceState(null,'',url);
+        refreshDay();
+        paint();
+      };
+      input.addEventListener('input',onDateEdit);
+      input.addEventListener('change',onDateEdit);
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDay()});
+      refreshDay();
+    }
     const onLink=event=>carry(event.target.closest?.('a[href]'));
     document.addEventListener('click',onLink,true);
     document.addEventListener('auxclick',onLink,true);
