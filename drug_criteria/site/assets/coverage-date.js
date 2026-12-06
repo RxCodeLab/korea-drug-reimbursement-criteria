@@ -32,6 +32,7 @@ const CoverageDate=(()=>{
     const initialDate=initial.get('date');
     let selected=valid(initialDate)?initialDate:null;
     let implicit=today(),invalidEdit=initialDate!==null&&!selected,midnightTimer,previous=selected;
+    let addressValue=invalidEdit?initialDate.slice(0,20):null;
     const current=()=>invalidEdit?'':selected??implicit;
     const control=document.getElementById('care-date-control');
     const toggle=document.getElementById('care-date-toggle');
@@ -70,7 +71,7 @@ const CoverageDate=(()=>{
         if(okay)input.removeAttribute('aria-invalid');else input.setAttribute('aria-invalid','true');
         const shown=selected??implicit;
         toggle.textContent=`진료일 ${iso(shown)}${shown===implicit?'(오늘)':''} · 바꾸기`;
-        const message=okay?'':'입력한 진료일은 실제 날짜가 아닙니다. 달력에서 날짜를 선택하거나 입력란에 표시된 순서대로 다시 입력해 주세요.';
+        const message=okay?'':(addressValue!==null?`주소에 지정된 진료일 "${addressValue}"은(는) 실제 날짜가 아닙니다. `:'입력한 진료일은 실제 날짜가 아닙니다. ')+'달력에서 날짜를 선택하거나 입력란에 표시된 순서대로 다시 입력해 주세요.';
         if(error.textContent!==message)error.textContent=message;
         done.disabled=!okay;
       }
@@ -101,6 +102,7 @@ const CoverageDate=(()=>{
         if(revert){
           selected=previous;
           invalidEdit=false;
+          addressValue=null;
           writeDate();
           refreshDay();
           paint();
@@ -109,6 +111,7 @@ const CoverageDate=(()=>{
         toggle.focus();
       }
       const onDateEdit=()=>{
+        addressValue=null;
         const value=input.value.replaceAll('-','');
         if(input.validity.badInput||value&&!valid(value)){
           invalidEdit=true;

@@ -168,3 +168,14 @@ test('an overlapping operative revision shows conflict only within the marked da
   assert.equal(coverage.state(member,'20191101'),'이력 상충');
   assert.equal(coverage.state(member,'20200101'),'시행 중');
 });
+
+test('an invalid date from the address is quoted in the error until the user edits it',()=>{
+  const page=datePage('?date=20261399');
+  assert.match(page.error.textContent,/주소에 지정된 진료일 "20261399"은\(는\) 실제 날짜가 아닙니다/);
+  page.controls.toggle.listeners.click();
+  page.input.validity.badInput=true;
+  page.input.value='';
+  page.change.input();
+  assert.doesNotMatch(page.error.textContent,/20261399/);
+  assert.match(page.error.textContent,/입력한 진료일은 실제 날짜가 아닙니다/);
+});
