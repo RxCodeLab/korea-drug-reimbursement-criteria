@@ -12,7 +12,7 @@
  "edi_code": "",
  "atc_code": "R03CA02",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=195800018",
- "history_fetched_at": "2026-08-28T13:23:36Z",
+ "history_fetched_at": "2026-12-06T13:50:55Z",
  "revisions": [
   {
    "revision_id": "195800018-ad07044c",
@@ -23,6 +23,21 @@
    "last_observed_at": "2026-11-28T21:15:08Z",
    "official_revision_date": "2017-09-23",
    "normalizer_version": 3
+  },
+  {
+   "revision_id": "195800018-ab893948",
+   "content_sha256": "ab89394880ff4ff0895ae4109179c68f7c3673d71e92c5e5c68436fd369e06a7",
+   "ee_text": "1. 다음 질환에서의 기침 : 기관지천식, 감기, 급‧만성기관지염, 상기도염 2. 비점막의 충혈·종창",
+   "ee_doc_id": "12",
+   "normalizer_version": 3,
+   "official_revision_date": "2017-09-23",
+   "first_observed_at": "2026-12-06T13:50:55Z",
+   "last_observed_at": "2026-12-06T13:50:55Z"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "ad07044ca154cc50cc608bf8ffa46958ceea9893cd9305710a7c6bea78ef0af6",
+  "12"
  ]
 }

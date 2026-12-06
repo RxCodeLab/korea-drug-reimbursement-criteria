@@ -12,16 +12,23 @@
  "edi_code": "642901250",
  "atc_code": "M01CC01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198300142",
- "history_fetched_at": "2026-08-27T13:46:56Z",
+ "history_fetched_at": "2026-12-06T18:07:45Z",
  "revisions": [
   {
    "revision_id": "198300142-4a3f0888",
    "content_sha256": "4a3f0888d243b57d9ce2ff7e6932eccbe9f7aa42bacdf2f3b7b5dca69274e4fb",
    "ee_text": "1. 윌슨병 2. 시스틴뇨증, 시스틴결석증 3. 류마티스관절염 4. 납 또는 수은중독 5. 만성간염 6. 피부경화증",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198300142/EE",
+   "ee_doc_id": "7",
    "first_observed_at": "2026-08-27T13:46:56Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198300142/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "4a3f0888d243b57d9ce2ff7e6932eccbe9f7aa42bacdf2f3b7b5dca69274e4fb",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198300142/EE"
  ]
 }

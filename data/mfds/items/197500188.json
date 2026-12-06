@@ -12,16 +12,23 @@
  "edi_code": "642702520",
  "atc_code": "N06AA09",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=197500188",
- "history_fetched_at": "2026-08-27T12:22:54Z",
+ "history_fetched_at": "2026-12-06T13:59:23Z",
  "revisions": [
   {
    "revision_id": "197500188-449cf59b",
    "content_sha256": "449cf59bcdc802e107ab78bacc2c86cfa4b045adf8d3af0a50a74f34d1bb2764",
    "ee_text": "1. 우울증, 우울상태 2. 야뇨증",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197500188/EE",
+   "ee_doc_id": "14",
    "first_observed_at": "2026-08-27T12:22:54Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197500188/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "449cf59bcdc802e107ab78bacc2c86cfa4b045adf8d3af0a50a74f34d1bb2764",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197500188/EE"
  ]
 }

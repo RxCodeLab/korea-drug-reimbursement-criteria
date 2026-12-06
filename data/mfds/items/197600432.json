@@ -12,16 +12,23 @@
  "edi_code": "",
  "atc_code": "N02BE01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=197600432",
- "history_fetched_at": "2026-08-27T12:56:38Z",
+ "history_fetched_at": "2026-12-06T14:46:57Z",
  "revisions": [
   {
    "revision_id": "197600432-99f7cd3c",
    "content_sha256": "99f7cd3c4e9718f70324749bb6e7d578a4cac126ac22e95daa79c348937c8214",
    "ee_text": "1. 주효능 효과 감기로 인한 발열 및 동통, 두통, 신경통, 근육통, 월경통, 염좌통 2. 다음 질환에도 사용할 수 있다. 치통, 관절통, 류마티양 동통",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197600432/EE",
+   "ee_doc_id": "8",
    "first_observed_at": "2026-08-27T12:56:38Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197600432/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "99f7cd3c4e9718f70324749bb6e7d578a4cac126ac22e95daa79c348937c8214",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197600432/EE"
  ]
 }

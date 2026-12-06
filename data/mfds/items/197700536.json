@@ -12,16 +12,33 @@
  "edi_code": "647800750",
  "atc_code": "N05BA01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=197700536",
- "history_fetched_at": "2026-08-27T13:29:31Z",
+ "history_fetched_at": "2026-12-06T14:48:39Z",
  "revisions": [
   {
    "revision_id": "197700536-b5686cba",
    "content_sha256": "b5686cbafd19a4ef545deb23e43781b5eac2aa1a952cca7117f82cf075c8a071",
    "ee_text": "1. 신경증에서의 불안·긴장 2. 정신신체장애(소화기 질환, 순환기 질환, 자율신경실조증, 갱년기장애)에서의 불안· 긴장·우울 3. 마취전 투약 4. 알코올 금단증상 5. 골격근경련 또는 결신발작(소발작) 간질의 치료 보조제",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197700536/EE",
+   "ee_doc_id": "15",
    "first_observed_at": "2026-08-27T13:29:31Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197700536/EE",
+   "official_revision_date": "2018-11-12"
+  },
+  {
+   "revision_id": "197700536-6d491970",
+   "content_sha256": "6d4919709096cb9048954acdd64388e8d1bc500949e3b19ee36e29ca1e5ef605",
+   "ee_text": "(경구 : 정제) 1. 신경증에서의 불안·긴장 2. 정신신체장애(소화기 질환, 순환기 질환, 자율신경실조증, 갱년기장애)에서의 불안· 긴장·우울 3. 마취전 투약 4. 알코올 금단증상 5. 골격근경련 또는 결신발작(소발작) 간질의 치료 보조제 (주사제) 1. 신경증에서의 불안·긴장 2. 마취전 투약 3. 알코올 금단증상 4. 경련발작 또는 간질 중첩상태 5. 검사전 투약(불안·긴장 경감) : 내시경검사, 심율동전환",
+   "ee_doc_id": "9",
+   "normalizer_version": 3,
+   "official_revision_date": "2017-09-23",
+   "first_observed_at": "2026-12-06T14:48:39Z",
+   "last_observed_at": "2026-12-06T14:48:39Z"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "b5686cbafd19a4ef545deb23e43781b5eac2aa1a952cca7117f82cf075c8a071",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/197700536/EE"
  ]
 }

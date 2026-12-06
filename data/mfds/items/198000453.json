@@ -12,16 +12,23 @@
  "edi_code": "643501875",
  "atc_code": "D01A",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198000453",
- "history_fetched_at": "2026-08-27T12:07:18Z",
+ "history_fetched_at": "2026-12-06T18:00:36Z",
  "revisions": [
   {
    "revision_id": "198000453-f9e4f894",
    "content_sha256": "f9e4f894233c09966926d8b0e9ed6bff7c00871188e310bbab59aed16adacd0b",
    "ee_text": "- 염증상 피부사상균증 : 무좀, 완선, 두부백선 - 어루러기, 피부칸디다증 - 알레르기성 또는 염증성 피부질환",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198000453/EE",
+   "ee_doc_id": "12",
    "first_observed_at": "2026-08-27T12:07:18Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198000453/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "f9e4f894233c09966926d8b0e9ed6bff7c00871188e310bbab59aed16adacd0b",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198000453/EE"
  ]
 }

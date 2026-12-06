@@ -12,7 +12,7 @@
  "edi_code": "",
  "atc_code": "N05CM",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198300028",
- "history_fetched_at": "2026-09-08T08:26:50Z",
+ "history_fetched_at": "2026-12-06T18:06:29Z",
  "revisions": [
   {
    "revision_id": "198300028-411199cf",
@@ -24,5 +24,10 @@
    "last_observed_at": "2026-09-26T17:30:03Z",
    "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "411199cf5fdf40c21796b8460c41e18fdde472ee2ea4a8ecc0790fb12622bf23",
+  "7"
  ]
 }
