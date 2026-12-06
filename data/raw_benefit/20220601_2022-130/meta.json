@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000211811",
+  "시행일자": "20220601",
+  "발령일자": "20220531",
+  "발령번호": "2022-130",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=115983393",
+   "original_name": "(제2022-130호) 요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안.hwp",
+   "stored_name": "001_(제2022-130호) 요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 56320,
+   "sha256": "fbbd1a9113efcfd985deaf413b58bcb64c2ef9be5558b62be9ecbbadb07ed426",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=115983395",
+   "original_name": "(양식)조문별제개정이유서_행정규칙(2차급여기준개정).hwp",
+   "stored_name": "002_(양식)조문별제개정이유서_행정규칙(2차급여기준개정).hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 44544,
+   "sha256": "0667139f2b828caf5a7445834b574fb9829e8bad2b7ef933e201b1f59e8a21f8",
+   "status": "complete"
+  }
+ ]
+}

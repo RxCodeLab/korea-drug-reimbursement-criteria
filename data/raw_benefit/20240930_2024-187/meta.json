@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000247408",
+  "시행일자": "20240930",
+  "발령일자": "20240925",
+  "발령번호": "2024-187",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=144418459",
+   "original_name": "(제2024-187호) 제개정이유서_기준.pdf",
+   "stored_name": "001_(제2024-187호) 제개정이유서_기준.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 59591,
+   "sha256": "817febb9db67b346d841eaab9f23f9c3744eaf68aa9857e65d62fd596bc15995",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=144418455",
+   "original_name": "(제2024-187호) 제개정이유서_기준.hwp",
+   "stored_name": "002_(제2024-187호) 제개정이유서_기준.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 25088,
+   "sha256": "65262e64a465c178374d92dc7030f455cbb4bd3f7975bc40004bb196d2d70b31",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=144404569",
+   "original_name": "(제2024-187호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwpx",
+   "stored_name": "003_(제2024-187호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 105603,
+   "sha256": "dd5c6894f50d1c44ef020971de7e666e5b87a22adc7824b4bbb9351460c672dc",
+   "status": "complete"
+  }
+ ]
+}

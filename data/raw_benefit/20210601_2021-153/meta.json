@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000201411",
+  "시행일자": "20210601",
+  "발령일자": "20210527",
+  "발령번호": "2021-153",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=102492295",
+   "original_name": "(2021-153호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안(6월시행).hwp",
+   "stored_name": "001_(2021-153호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안(6월시행).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 65024,
+   "sha256": "8f3aa0b42b7071c41fa24904c486aa560ddcf984216285f0022d9bcaecccb382",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=102492297",
+   "original_name": "(2021-153호) 제개정이유서.hwp",
+   "stored_name": "002_(2021-153호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 26112,
+   "sha256": "1db1a73ccd0baea7539b6e9e782feec507ee38926284e70722b73e9a2986890b",
+   "status": "complete"
+  }
+ ]
+}

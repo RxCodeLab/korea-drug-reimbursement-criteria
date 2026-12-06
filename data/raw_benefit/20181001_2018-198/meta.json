@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000157621",
+  "시행일자": "20181001",
+  "발령일자": "20180919",
+  "발령번호": "2018-198",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=36819854",
+   "original_name": "(2018-198호) 요양급여의 적용기준 및 방법에 관한 세부사항 고시 일부개정.hwp",
+   "stored_name": "001_(2018-198호) 요양급여의 적용기준 및 방법에 관한 세부사항 고시 일부개정.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 45056,
+   "sha256": "f137d67c370740f2fc4f24d85107e0d5f27b51c628b7be57bde53150c6ca1bd2",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=36819855",
+   "original_name": "(양식)조문별제개정이유서_고시.hwp",
+   "stored_name": "002_(양식)조문별제개정이유서_고시.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 12288,
+   "sha256": "b86becbb98170e880af83f50bedf6c3d51f22c5a0fdd54e6e27d0e4a05f966f9",
+   "status": "complete"
+  }
+ ]
+}

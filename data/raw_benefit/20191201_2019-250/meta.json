@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000184415",
+  "시행일자": "20191201",
+  "발령일자": "20191120",
+  "발령번호": "2019-250",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=52685755",
+   "original_name": "(2019-250호_2019.11.20)_ 「요양급여의 적용기준 및 방법에 관한 세부사항 」 일부개정(안).hwp",
+   "stored_name": "001_(2019-250호_2019.11.20)_ 「요양급여의 적용기준 및 방법에 관한 세부사항 」 일부개정(안).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 87040,
+   "sha256": "cc6dd99df10dd6316cb8416330bd409891e426b93ec5ea185d3996591fefa04e",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=52685757",
+   "original_name": "(2019-250호)_조문별제개정이유서.hwp",
+   "stored_name": "002_(2019-250호)_조문별제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 25088,
+   "sha256": "ab4017003b91c18c4e65fc15117422986a9faacaebbde8037dfc0501e83b2434",
+   "status": "complete"
+  }
+ ]
+}

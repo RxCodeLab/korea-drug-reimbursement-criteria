@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000201027",
+  "시행일자": "20210601",
+  "발령일자": "20210512",
+  "발령번호": "2021-141",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=101643263",
+   "original_name": "(2021-141호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시_일부개정.hwp",
+   "stored_name": "001_(2021-141호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시_일부개정.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 50176,
+   "sha256": "fec87911b11df0e18a3a4f9978079ccc97c5d1b022ae8474e4dabd17942d84be",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=101643265",
+   "original_name": "(2021-141호) 제개정이유서.hwp",
+   "stored_name": "002_(2021-141호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 22528,
+   "sha256": "66388d5eeef031659d663eaa03e37cc5139b923ff24d2ba909438445eb39e926",
+   "status": "complete"
+  }
+ ]
+}

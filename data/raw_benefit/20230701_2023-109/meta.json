@@ -1,0 +1,57 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000224968",
+  "시행일자": "20230701",
+  "발령일자": "20230616",
+  "발령번호": "2023-109",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=129293665",
+   "original_name": "(2023-109호)제개정이유서.hwpx",
+   "stored_name": "001_(2023-109호)제개정이유서.hwpx",
+   "format": "hwpx",
+   "role": "reason",
+   "size": 25289,
+   "sha256": "a31d80a35a7632b6d3e61f4af04018d21294f06ff941fd7f3b8f9c7275c63c37",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=129293669",
+   "original_name": "(2023-109호)제개정이유서.pdf",
+   "stored_name": "002_(2023-109호)제개정이유서.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 74245,
+   "sha256": "97e4e301162f2d9cf9c3df2b465d07844f238870f54c21e450c74346abdca1d3",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=129293673",
+   "original_name": "(제2023-109호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwpx",
+   "stored_name": "003_(제2023-109호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 105970,
+   "sha256": "327e79ea4c628ebd301ea7360e649f3c2dc68998f2654c0a5d8e3efbedb751a1",
+   "status": "complete"
+  },
+  {
+   "ordinal": 4,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=129293677",
+   "original_name": "(제2023-109호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.pdf",
+   "stored_name": "004_(제2023-109호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.pdf",
+   "format": "pdf",
+   "role": "other",
+   "size": 238612,
+   "sha256": "73128ffb09507df84c8a670ecb03c6f017dd267eb7fecfadc66909b4f56adf35",
+   "status": "complete"
+  }
+ ]
+}

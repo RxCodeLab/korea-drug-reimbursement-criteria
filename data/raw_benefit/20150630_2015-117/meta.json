@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000026740",
+  "시행일자": "20150630",
+  "발령일자": "20150629",
+  "발령번호": "2015-117",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=21405505",
+   "original_name": "요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "stored_name": "001_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 15872,
+   "sha256": "273ec5d1d9326ae7763e1cb91af28b12bfcd5d7b55491029ce3e0c9379efc4e8",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=21405504",
+   "original_name": "요양급여의 적용기준 및 방법에 관한 세부사항.pdf",
+   "stored_name": "002_요양급여의 적용기준 및 방법에 관한 세부사항.pdf",
+   "format": "pdf",
+   "role": "other",
+   "size": 4485266,
+   "sha256": "0ec6da110df4ceb0a6107bc54852d7a156dbf62abeb82190cbdc6304add1c782",
+   "status": "complete"
+  }
+ ]
+}

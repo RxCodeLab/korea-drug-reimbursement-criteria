@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000220100",
+  "시행일자": "20230301",
+  "발령일자": "20230227",
+  "발령번호": "2023-39",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=125586493",
+   "original_name": "(제2023-39호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(최종).hwp",
+   "stored_name": "001_(제2023-39호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(최종).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 80384,
+   "sha256": "b11ded230fc4453492cf9c104837357e2731555d8b0061f2f6a8d555dc68f822",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=125586495",
+   "original_name": "(제2023-39호) 제개정이유서.hwp",
+   "stored_name": "002_(제2023-39호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 27136,
+   "sha256": "94af6cb9c1e2c25f8ae68377ce2b2ddda139bcefe01a3c5e3ddf0aa0d0b6d0e3",
+   "status": "complete"
+  }
+ ]
+}

@@ -1,0 +1,57 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000231914",
+  "시행일자": "20231201",
+  "발령일자": "20231127",
+  "발령번호": "2023-223",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=135036277",
+   "original_name": "(2023-223호) 제개정이유서.hwpx",
+   "stored_name": "001_(2023-223호) 제개정이유서.hwpx",
+   "format": "hwpx",
+   "role": "reason",
+   "size": 23814,
+   "sha256": "91edbc1331df47c5b50f26bf53d65ea0b14388ac4b8de8353ad2e9cef70dcd40",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=135036283",
+   "original_name": "(2023-223호) 제개정이유서.pdf",
+   "stored_name": "002_(2023-223호) 제개정이유서.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 38411,
+   "sha256": "eaab47ad79ffcea3ad9fdf01704444874b9137fbfeeb9ab4a885d9ae46b7729c",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=143110663",
+   "original_name": "(제2023-223호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwpx",
+   "stored_name": "003_(제2023-223호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 52652,
+   "sha256": "f0ed4c28550ba610dfc6e40248c82c3ed2474923c5d63eb2b751ad20ba9aa0ea",
+   "status": "complete"
+  },
+  {
+   "ordinal": 4,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=143110667",
+   "original_name": "(제2023-223호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.pdf",
+   "stored_name": "004_(제2023-223호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.pdf",
+   "format": "pdf",
+   "role": "other",
+   "size": 70433,
+   "sha256": "717a89f4403d38e227e32250f9879f7026fc8d9549f5bc9ec15f1c77decd5c06",
+   "status": "complete"
+  }
+ ]
+}

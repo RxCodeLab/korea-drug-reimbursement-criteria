@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000207354",
+  "시행일자": "20220101",
+  "발령일자": "20211224",
+  "발령번호": "2021-323",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=110920867",
+   "original_name": "(제2021-323호) 요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(1월시행).hwp",
+   "stored_name": "001_(제2021-323호) 요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(1월시행).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 84992,
+   "sha256": "8791ecd862c5ac63118f7099c1b0830606feabdba8240541bfd06b2259f28ac2",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=110920869",
+   "original_name": "(2021-323호) 제개정이유서.hwp",
+   "stored_name": "002_(2021-323호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 39424,
+   "sha256": "77a16916ecc3f8cdf431add6d85d872a10512c77d7b09ed0742694f44a7f725d",
+   "status": "complete"
+  }
+ ]
+}

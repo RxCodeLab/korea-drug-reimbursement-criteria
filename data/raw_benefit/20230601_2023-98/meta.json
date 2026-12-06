@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000223988",
+  "시행일자": "20230601",
+  "발령일자": "20230530",
+  "발령번호": "2023-98",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=128647439",
+   "original_name": "(2023-98호) 제개정이유서.hwp",
+   "stored_name": "001_(2023-98호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 43520,
+   "sha256": "e5cb0c797226c10e8f2d31055873d495e1de310e8d25d7057e861debce034e70",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=128661963",
+   "original_name": "(2023-98호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwpx",
+   "stored_name": "002_(2023-98호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 51305,
+   "sha256": "ff9962411f83253bff7c9e93e342145859e43faa30dcf02aeda14610e6194723",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=128661967",
+   "original_name": "(2023-98호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.pdf",
+   "stored_name": "003_(2023-98호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.pdf",
+   "format": "pdf",
+   "role": "other",
+   "size": 72105,
+   "sha256": "c38fe845bfac2403f4954722698f8df0fe07739c644467776adc7f568809e0cf",
+   "status": "complete"
+  }
+ ]
+}

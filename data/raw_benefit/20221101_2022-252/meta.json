@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000215579",
+  "시행일자": "20221101",
+  "발령일자": "20221031",
+  "발령번호": "2022-252",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=121064913",
+   "original_name": "(제2022-252호)요양급여의 적용기준 및 방법에 관한 세부사항 고시 일부개정.hwpx",
+   "stored_name": "001_(제2022-252호)요양급여의 적용기준 및 방법에 관한 세부사항 고시 일부개정.hwpx",
+   "format": "hwpx",
+   "role": "notice",
+   "size": 55530,
+   "sha256": "8572022a6d8df2ebdfda6cabbd6cc4a747ba92bfc50de58e3d32c5840eba9b07",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=121064915",
+   "original_name": "조문별제개정이유서.hwpx",
+   "stored_name": "002_조문별제개정이유서.hwpx",
+   "format": "hwpx",
+   "role": "reason",
+   "size": 23481,
+   "sha256": "c8751ac5ed5feec7e5dba68fcb5f92b29aa39b31b379f7d920f14e0217d70048",
+   "status": "complete"
+  }
+ ]
+}

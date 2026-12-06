@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000207333",
+  "시행일자": "20220101",
+  "발령일자": "20211224",
+  "발령번호": "2021-319",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=110920887",
+   "original_name": "(2021-319호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "stored_name": "001_(2021-319호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 62464,
+   "sha256": "ae263af4c547f0eb63fd7c8651eba7bd4f06cf33b46203826735ddfa9a6a5283",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=110920889",
+   "original_name": "(양식)조문별제개정이유서_세부사항 고시.hwp",
+   "stored_name": "002_(양식)조문별제개정이유서_세부사항 고시.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 25088,
+   "sha256": "3e9bb75a9c398b2c9786c2d16c2f0ee180558e55faf1a230acf3bf15970c198d",
+   "status": "complete"
+  }
+ ]
+}

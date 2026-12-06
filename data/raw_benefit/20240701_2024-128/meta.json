@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000243518",
+  "시행일자": "20240701",
+  "발령일자": "20240627",
+  "발령번호": "2024-128",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=145282495",
+   "original_name": "(제2024-128호)제개정이유서_행정규칙(기준고시).hwpx",
+   "stored_name": "001_(제2024-128호)제개정이유서_행정규칙(기준고시).hwpx",
+   "format": "hwpx",
+   "role": "reason",
+   "size": 27419,
+   "sha256": "c5cbce3236fd8b0007e0d4c0d27ae239faece2b6c9e9fc3b20c7990e741cf3a8",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=145282499",
+   "original_name": "(제2024-128호)제개정이유서_행정규칙(기준고시).pdf",
+   "stored_name": "002_(제2024-128호)제개정이유서_행정규칙(기준고시).pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 75016,
+   "sha256": "501e00879c8e9e5b71455dcd5244607ff404a9417dde853fd124384d2e5d0004",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=145279819",
+   "original_name": "(제2024-128, 6.27.) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwpx",
+   "stored_name": "003_(제2024-128, 6.27.) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 143032,
+   "sha256": "7fb4ec2dd7f86b2339a8ae95e3534a13a19458013cc1ca1d0759649429a12c22",
+   "status": "complete"
+  }
+ ]
+}

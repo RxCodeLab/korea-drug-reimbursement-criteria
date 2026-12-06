@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000224676",
+  "시행일자": "20230601",
+  "발령일자": "20230531",
+  "발령번호": "2023-102",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=129110137",
+   "original_name": "(제2023-102호) 요양급여의 적용기준 및 방법에 관한 세부사항_일부개정.hwp",
+   "stored_name": "001_(제2023-102호) 요양급여의 적용기준 및 방법에 관한 세부사항_일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 215040,
+   "sha256": "bcfc0f2907d9395968e94573a56a818c7da5622edf981d80e8e383b89a30c6b8",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=129214641",
+   "original_name": "(제2023-102호) 제개정이유서.hwp",
+   "stored_name": "002_(제2023-102호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 31744,
+   "sha256": "355d359e92ecc4cbab626bfb4aa8a007a0528fe6db857e38759ccfc9bbe79505",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=129214645",
+   "original_name": "(제2023-102호) 제개정이유서.pdf",
+   "stored_name": "003_(제2023-102호) 제개정이유서.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 46349,
+   "sha256": "253e68c09613324314c0aaff4594286d06b0e9b43964f68d4cd6a9bccffb5d25",
+   "status": "complete"
+  }
+ ]
+}

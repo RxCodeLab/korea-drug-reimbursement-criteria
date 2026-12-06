@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000254104",
+  "시행일자": "20250201",
+  "발령일자": "20250131",
+  "발령번호": "2025-23",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=148809589",
+   "original_name": "(제2025-23호) 제개정이유서_행정규칙_「요양급여의 적용기준 및 방법에 관한 세부사항」.hwpx",
+   "stored_name": "001_(제2025-23호) 제개정이유서_행정규칙_「요양급여의 적용기준 및 방법에 관한 세부사항」.hwpx",
+   "format": "hwpx",
+   "role": "reason",
+   "size": 32616,
+   "sha256": "07cf99da7e882616ba604467e196c7d64363289eee5e114d89cd86b95727a692",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=148809593",
+   "original_name": "(제2025-23호) 제개정이유서_행정규칙_「요양급여의 적용기준 및 방법에 관한 세부사항」.pdf",
+   "stored_name": "002_(제2025-23호) 제개정이유서_행정규칙_「요양급여의 적용기준 및 방법에 관한 세부사항」.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 94410,
+   "sha256": "420b1fd1340906fa03863b017a0068a553ae6317e39e041a76174bd5b3de386b",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=148788367",
+   "original_name": "(제2025-23호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwpx",
+   "stored_name": "003_(제2025-23호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 87706,
+   "sha256": "63174ad682caa2a64ef57672c9ca6ff567f29da3efe2355a3ce4395f4810935b",
+   "status": "complete"
+  }
+ ]
+}

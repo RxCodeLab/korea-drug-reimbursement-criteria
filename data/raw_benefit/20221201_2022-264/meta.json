@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000216339",
+  "시행일자": "20221201",
+  "발령일자": "20221129",
+  "발령번호": "2022-264",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=121883015",
+   "original_name": "(제2022-264호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "stored_name": "001_(제2022-264호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 60928,
+   "sha256": "ed8400dc6031e2dbecd7b28b03350710dd2738ddc172bf13c438803e25b2b280",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=121883017",
+   "original_name": "(제2022-264호) 제개정이유서.hwp",
+   "stored_name": "002_(제2022-264호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 26624,
+   "sha256": "52dfce455b129b1f97808e64779576e435365051d1b046aff17ba5e600aba699",
+   "status": "complete"
+  }
+ ]
+}

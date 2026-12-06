@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000210632",
+  "시행일자": "20220420",
+  "발령일자": "20220415",
+  "발령번호": "2022-94",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=114915291",
+   "original_name": "(제2022-94호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(코로나19검사).hwp",
+   "stored_name": "001_(제2022-94호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(코로나19검사).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 81408,
+   "sha256": "d5fc0f9d5d223013a1455f2a3f3a0efaf08ddf6707d66efbde0f5008572389f5",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=114915293",
+   "original_name": "(제2022-94호) 제개정이유서.hwp",
+   "stored_name": "002_(제2022-94호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 22016,
+   "sha256": "037adf997c78440f33facafaa89bceedb9ec1c335637992afd26fc77662312a8",
+   "status": "complete"
+  }
+ ]
+}

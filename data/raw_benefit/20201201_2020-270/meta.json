@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000195472",
+  "시행일자": "20201201",
+  "발령일자": "20201130",
+  "발령번호": "2020-270",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=88394897",
+   "original_name": "(2020-270호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정(정정).hwp",
+   "stored_name": "001_(2020-270호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정(정정).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 38400,
+   "sha256": "982f30bd4617515d9cc1f00c8d5ec9ca0de4eb78ad1c6f2268a8ffa1a5bde73d",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=88394899",
+   "original_name": "(2020-270호) 제개정이유서.hwp",
+   "stored_name": "002_(2020-270호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 23552,
+   "sha256": "9d3ef4568f2bdca8f2fda4055ef7fe77555e44c53771533fb4fc478cb088acb0",
+   "status": "complete"
+  }
+ ]
+}

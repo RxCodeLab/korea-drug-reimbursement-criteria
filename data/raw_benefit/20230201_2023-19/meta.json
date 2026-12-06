@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000218679",
+  "시행일자": "20230201",
+  "발령일자": "20230130",
+  "발령번호": "2023-19",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=124661003",
+   "original_name": "(제2023-19호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwpx",
+   "stored_name": "001_(제2023-19호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 50722,
+   "sha256": "e6fdea60bf4baed0a9dd186b555c17fdce661df309149793359f10336a700325",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=124661005",
+   "original_name": "(2023-19호) 제개정이유서.hwp",
+   "stored_name": "002_(2023-19호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 22528,
+   "sha256": "511d2b37a86cc791ac6209fce3709ebe9b32a30d09fdcad02ad4e3fb6d3b9b0d",
+   "status": "complete"
+  }
+ ]
+}

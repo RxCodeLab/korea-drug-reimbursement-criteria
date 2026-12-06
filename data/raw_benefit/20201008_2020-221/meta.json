@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000193535",
+  "시행일자": "20201008",
+  "발령일자": "20200928",
+  "발령번호": "2020-221",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=78929121",
+   "original_name": "(2020-221호) 요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "stored_name": "001_(2020-221호) 요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 73216,
+   "sha256": "28af34bc57fe13902390898312246dc1b953a1023a4c236cae43e23f26e3d367",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=78929123",
+   "original_name": "(제2020-221호)_제개정이유서.hwp",
+   "stored_name": "002_(제2020-221호)_제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 24576,
+   "sha256": "a8ed7cef387c6b450d8f8be211a76271f180c387a3e4fa7c3cbde0a4a05cfafd",
+   "status": "complete"
+  }
+ ]
+}

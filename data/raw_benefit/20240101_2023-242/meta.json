@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000232632",
+  "시행일자": "20240101",
+  "발령일자": "20231213",
+  "발령번호": "2023-242",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=135424799",
+   "original_name": "(제2023-242호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정_(3차개편).hwp",
+   "stored_name": "001_(제2023-242호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정_(3차개편).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 232448,
+   "sha256": "ab5b6cbd62d7f0f5993a52402564a143782bcf5c0f0e39921ac93da7c8959352",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=135424803",
+   "original_name": "(제2023-242호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정_(3차개편).pdf",
+   "stored_name": "002_(제2023-242호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정_(3차개편).pdf",
+   "format": "pdf",
+   "role": "other",
+   "size": 728622,
+   "sha256": "3d675905f6226e6761a22cd4d16d52c9ece198ab3bcb44a1c4406a004a1ec2e0",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=135386317",
+   "original_name": "(제2023-242호) 제개정이유서.hwp",
+   "stored_name": "003_(제2023-242호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 29184,
+   "sha256": "a35bf6c567a231a3e20538a1029988136c4ab3a7293790ded36c16d740390ef2",
+   "status": "complete"
+  }
+ ]
+}

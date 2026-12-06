@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000240042",
+  "시행일자": "20240501",
+  "발령일자": "20240429",
+  "발령번호": "2024-73",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=140045015",
+   "original_name": "(제2024-73호)제개정이유서_행정규칙(기준고시).hwpx",
+   "stored_name": "001_(제2024-73호)제개정이유서_행정규칙(기준고시).hwpx",
+   "format": "hwpx",
+   "role": "reason",
+   "size": 21018,
+   "sha256": "dccdbf0fbdc0262aeb9b847123c3192bfd788fb7ddb42a378e742b99d484e30b",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=140045019",
+   "original_name": "(제2024-73호)제개정이유서_행정규칙(기준고시).pdf",
+   "stored_name": "002_(제2024-73호)제개정이유서_행정규칙(기준고시).pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 42433,
+   "sha256": "49a6275c4949acbeaf6e059cb9a9f8e2c0d24fd510db7c7aa435458b531d197e",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=140023967",
+   "original_name": "(제2024-73호, 4.29.) 요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(코로나19 진단검사).hwpx",
+   "stored_name": "003_(제2024-73호, 4.29.) 요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(코로나19 진단검사).hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 85286,
+   "sha256": "2257214260bd46e1492a000b7844bd8c8c20a86195792eb5885bc2b2410a8b52",
+   "status": "complete"
+  }
+ ]
+}

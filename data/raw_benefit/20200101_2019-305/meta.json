@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000193299",
+  "시행일자": "20200101",
+  "발령일자": "20191227",
+  "발령번호": "2019-305",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=78407005",
+   "original_name": "(2019-305호_2019.12.27)요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "stored_name": "001_(2019-305호_2019.12.27)요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 56832,
+   "sha256": "e721281bca62d59c90519b779c08ef07e8788372ad7d0850680e9f07a0d25d6d",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=78407007",
+   "original_name": "(2019-305호_2019.12.27)_조문별제개정이유서.hwp",
+   "stored_name": "002_(2019-305호_2019.12.27)_조문별제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 27136,
+   "sha256": "68ff32ea65f37cae32969fa427f7fb1a9bebc7299cceba1286cac6057fd46dcf",
+   "status": "complete"
+  }
+ ]
+}

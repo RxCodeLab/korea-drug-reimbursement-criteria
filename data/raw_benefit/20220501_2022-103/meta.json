@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000210992",
+  "시행일자": "20220501",
+  "발령일자": "20220428",
+  "발령번호": "2022-103",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=115286651",
+   "original_name": "(2022-103호)요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안.hwp",
+   "stored_name": "001_(2022-103호)요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 46592,
+   "sha256": "352088cef540383f8a020b445a1119fc4ec16f44722429bafdca002446717163",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=115286653",
+   "original_name": "(양식)조문별제개정이유서_행정규칙(요양급여의 적용기준 및 방법에 관한 세부사항).hwp",
+   "stored_name": "002_(양식)조문별제개정이유서_행정규칙(요양급여의 적용기준 및 방법에 관한 세부사항).hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 23552,
+   "sha256": "11ec8bb87a56b409676ffca74ad739fe81812d8d2dad197dc90b2d0f8e3fab27",
+   "status": "complete"
+  }
+ ]
+}

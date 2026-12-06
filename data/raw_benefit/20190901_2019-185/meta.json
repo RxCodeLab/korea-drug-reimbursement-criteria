@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000182735",
+  "시행일자": "20190901",
+  "발령일자": "20190823",
+  "발령번호": "2019-185",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=46872563",
+   "original_name": "(제2019-185호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시.hwp",
+   "stored_name": "001_(제2019-185호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 25088,
+   "sha256": "c098812a8be3fd3fdd7b67ba114a7c9c015a8ff432a5b1fe037adf803b227980",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=46872564",
+   "original_name": "(제2019-185호)_조문별제개정이유서.hwp",
+   "stored_name": "002_(제2019-185호)_조문별제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 10752,
+   "sha256": "03d0463e3e2eada50c3b8f4a695f5eed3024a7b986eccb5301ccf68cb6765695",
+   "status": "complete"
+  }
+ ]
+}

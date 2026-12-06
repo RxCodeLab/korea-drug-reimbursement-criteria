@@ -1,0 +1,57 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000228678",
+  "시행일자": "20230901",
+  "발령일자": "20230830",
+  "발령번호": "2023-158",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=132831723",
+   "original_name": "조문별 제개정이유서.hwpx",
+   "stored_name": "001_조문별 제개정이유서.hwpx",
+   "format": "hwpx",
+   "role": "reason",
+   "size": 48074,
+   "sha256": "e4eb30413d67b1a0ff2b3dbaa994163cf043568dc189660da8a0cfbc1f340ed4",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=132831727",
+   "original_name": "조문별 제개정이유서.pdf",
+   "stored_name": "002_조문별 제개정이유서.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 65578,
+   "sha256": "cd2e533950c904a0bc7359ee8790b327ed6c2b88d16015f4baf2497ac8fb7f8b",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=132831755",
+   "original_name": "(제2023-158호¸ 2023.8.30.)_「요양급여의_적용기준_및_방법에_관한_세부사항」_일부개정.hwpx",
+   "stored_name": "003_(제2023-158호¸ 2023.8.30.)_「요양급여의_적용기준_및_방법에_관한_세부사항」_일부개정.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 54359,
+   "sha256": "479e1d6ea74937d171e4a033e688eb986ce45282c534ed57d1c8fe644556f47e",
+   "status": "complete"
+  },
+  {
+   "ordinal": 4,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=132831759",
+   "original_name": "(제2023-158호¸ 2023.8.30.)_「요양급여의_적용기준_및_방법에_관한_세부사항」_일부개정.pdf",
+   "stored_name": "004_(제2023-158호¸ 2023.8.30.)_「요양급여의_적용기준_및_방법에_관한_세부사항」_일부개정.pdf",
+   "format": "pdf",
+   "role": "other",
+   "size": 69068,
+   "sha256": "72f8c2709a3d82860296f1c5041fe5b581e6fd4d51739fac9b3bb959ee614d7a",
+   "status": "complete"
+  }
+ ]
+}

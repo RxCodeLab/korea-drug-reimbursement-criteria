@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000198040",
+  "시행일자": "20210501",
+  "발령일자": "20210209",
+  "발령번호": "2021-43",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=95786713",
+   "original_name": "3. 요양급여의 적용기준 및 방법에 관한 세부사항_일부개정.hwp",
+   "stored_name": "001_3. 요양급여의 적용기준 및 방법에 관한 세부사항_일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 89088,
+   "sha256": "7d5f8d6f1363fb04af645304a87c1a7d7c60fcc917f81af69618d90d44e639a2",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=95786715",
+   "original_name": "(2021-43호) 제개정이유서.hwp",
+   "stored_name": "002_(2021-43호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 25600,
+   "sha256": "b558ff6dde4f78c09dc9cd112c9fb7cd0f8dc067ea3d5dbb579513ce1318db60",
+   "status": "complete"
+  }
+ ]
+}

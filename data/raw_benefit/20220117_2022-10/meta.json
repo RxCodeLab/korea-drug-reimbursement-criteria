@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000208420",
+  "시행일자": "20220117",
+  "발령일자": "20220114",
+  "발령번호": "2022-10",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=112163747",
+   "original_name": "(제2022-10호) 요양급여의 적용기준 및 방법에 관한 세부사항.hwp",
+   "stored_name": "001_(제2022-10호) 요양급여의 적용기준 및 방법에 관한 세부사항.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 62976,
+   "sha256": "b764c43d095c6cc20238ec503a58e868b815ab51c7f9da14ad1c5e75df70b9a0",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=112163749",
+   "original_name": "제개정이유서(제2022-10호).hwp",
+   "stored_name": "002_제개정이유서(제2022-10호).hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 29696,
+   "sha256": "fe2865b18a1a5c8ee439c52116e17d990fed2236e868eb2092e160708914cc77",
+   "status": "complete"
+  }
+ ]
+}

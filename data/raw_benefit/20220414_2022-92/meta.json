@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000210568",
+  "시행일자": "20220414",
+  "발령일자": "20220413",
+  "발령번호": "2022-92",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=114860449",
+   "original_name": "(제2022-92호) 「요양급여의 적용기준 및 방법에 관한 세부사항」 일부개정(별지 제22호 서식).hwp",
+   "stored_name": "001_(제2022-92호) 「요양급여의 적용기준 및 방법에 관한 세부사항」 일부개정(별지 제22호 서식).hwp",
+   "format": "hwp",
+   "role": "annex",
+   "size": 54272,
+   "sha256": "640f97860a54e9c6e12ce355ab2703081805627b48faa05fffab83f418f305ec",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=114860451",
+   "original_name": "(제2022-92호) 재개정이유서.hwp",
+   "stored_name": "002_(제2022-92호) 재개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 13312,
+   "sha256": "f41ea624363654b17c1864cacfe0b7af506258bc385bd24978974bca3aa51103",
+   "status": "complete"
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000200780",
+  "시행일자": "20210504",
+  "발령일자": "20210504",
+  "발령번호": "2021-135",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=101051741",
+   "original_name": "(제2021-135호)요양급여의 적용기준 및 방법에  관한 세부사항 일부개정.hwp",
+   "stored_name": "001_(제2021-135호)요양급여의 적용기준 및 방법에  관한 세부사항 일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 55296,
+   "sha256": "7be1c44b5cc312733bdeb5af2741c31e45fdd1bd897d3e309a2f0a3b767d14a8",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=101051743",
+   "original_name": "(2021-135호) 제개정이유서.hwp",
+   "stored_name": "002_(2021-135호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 38400,
+   "sha256": "bedb4962742f326ce98e055cf379ec09a75b8bd5d865c9a24c0d20970b3a691d",
+   "status": "complete"
+  }
+ ]
+}

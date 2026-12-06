@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000206545",
+  "시행일자": "20211201",
+  "발령일자": "20211130",
+  "발령번호": "2021-292",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=110303859",
+   "original_name": "(2021-292호, 2021.11.30)_요양급여의_적용기준_및_방법에_관한 _세부사항_일부개정안.hwp",
+   "stored_name": "001_(2021-292호, 2021.11.30)_요양급여의_적용기준_및_방법에_관한 _세부사항_일부개정안.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 166400,
+   "sha256": "15784d94b62dcbc0627d5fe2c46149778b8f4a956885045f64a960e3dbf7665b",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=110303861",
+   "original_name": "(양식)조문별제개정이유서_행정규칙(4차기준비급여).hwp",
+   "stored_name": "002_(양식)조문별제개정이유서_행정규칙(4차기준비급여).hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 76288,
+   "sha256": "ef98a711eff0daf8aaee4deb9f1131aa7488e869c0a9cfeb73a28f87b5aa16b1",
+   "status": "complete"
+  }
+ ]
+}

@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000240252",
+  "시행일자": "20240501",
+  "발령일자": "20240501",
+  "발령번호": "2024-78",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=140084279",
+   "original_name": "(2024-78호) 제개정이유서.hwpx",
+   "stored_name": "001_(2024-78호) 제개정이유서.hwpx",
+   "format": "hwpx",
+   "role": "reason",
+   "size": 22866,
+   "sha256": "17ab34515e380563dc832e5afe7f79500e52ec70f94ca0f640aabe199c49d1bf",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=140084283",
+   "original_name": "(2024-78호) 제개정이유서.pdf",
+   "stored_name": "002_(2024-78호) 제개정이유서.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 45667,
+   "sha256": "036a6e62c483018454c1394bf1676282148b5c3f1f1a0ed70870cc601ec6ccfd",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=140069131",
+   "original_name": "(제2024-78호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwpx",
+   "stored_name": "003_(제2024-78호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 73830,
+   "sha256": "8f3db6cdcb6dbfd4f43e1a3d10263a0a2813c5f22d957971aea9a34bc6cd2a2f",
+   "status": "complete"
+  }
+ ]
+}

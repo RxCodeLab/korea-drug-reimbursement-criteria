@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000196915",
+  "시행일자": "20210101",
+  "발령일자": "20201224",
+  "발령번호": "2020-304",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=93650115",
+   "original_name": "(2020-304호, 2020.12.24)_「요양급여의 적용기준 및 방법에 관한 세부사항」일부개정.hwp",
+   "stored_name": "001_(2020-304호, 2020.12.24)_「요양급여의 적용기준 및 방법에 관한 세부사항」일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 119296,
+   "sha256": "840472d69816ba4313d1ea34d8f05fd08c2ae66af0a8712f41b6df085d4ea6a1",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=93650117",
+   "original_name": "(2020-304호)_조문별제개정이유서.hwp",
+   "stored_name": "002_(2020-304호)_조문별제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 25600,
+   "sha256": "a8b7ea7ff1c7102c8c3a807d92cc9bb5b20d141034a40c09d4f4922ce0ae6c4e",
+   "status": "complete"
+  }
+ ]
+}

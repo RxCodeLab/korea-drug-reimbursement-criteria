@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000209503",
+  "시행일자": "20220301",
+  "발령일자": "20220223",
+  "발령번호": "2022-46",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=113410981",
+   "original_name": "(2022-46호)요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "stored_name": "001_(2022-46호)요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 43008,
+   "sha256": "7f2e2c9ee183cea3a0dd3a5f81b00c4ddb4702b98fd607e46e2d475e5ba3d4a2",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=113410983",
+   "original_name": "(2022-46호) 제개정이유서.hwp",
+   "stored_name": "002_(2022-46호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 28160,
+   "sha256": "65306e4beb3b40bca45e58a3ba0245cb97a02e0655b4eeff8bf7acdda63af620",
+   "status": "complete"
+  }
+ ]
+}

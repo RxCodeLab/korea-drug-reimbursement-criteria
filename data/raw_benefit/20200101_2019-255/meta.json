@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000193298",
+  "시행일자": "20200101",
+  "발령일자": "20191128",
+  "발령번호": "2019-255",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=78407009",
+   "original_name": "(2019-255호_2019.11.28)「요양급여의_적용기준_및_방법에_관한_세부사항」일부개정.hwp",
+   "stored_name": "001_(2019-255호_2019.11.28)「요양급여의_적용기준_및_방법에_관한_세부사항」일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 66048,
+   "sha256": "c80a6f61ca1ff469b6a82d2fe07f3f7177d8fcf33f2853d5d4d0983f93da0928",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=78407011",
+   "original_name": "(2019-255호_2019.11.28)_조문별제개정이유서.hwp",
+   "stored_name": "002_(2019-255호_2019.11.28)_조문별제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 29184,
+   "sha256": "a5bbeaf8fef4a29ba212ac47563a3ab2cd4915dbebc1e64981ccfb2804fb5bae",
+   "status": "complete"
+  }
+ ]
+}

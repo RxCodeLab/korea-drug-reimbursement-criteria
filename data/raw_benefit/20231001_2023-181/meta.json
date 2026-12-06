@@ -1,0 +1,57 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000229922",
+  "시행일자": "20231001",
+  "발령일자": "20230926",
+  "발령번호": "2023-181",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=133592655",
+   "original_name": "(제2023-181호) 제개정이유서.hwp",
+   "stored_name": "001_(제2023-181호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 36352,
+   "sha256": "cf2e68aa0f34861f9df3342f19a26041c8a49b82575080e81e12f379139d6e33",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=133592659",
+   "original_name": "(제2023-181호) 제개정이유서.pdf",
+   "stored_name": "002_(제2023-181호) 제개정이유서.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 51414,
+   "sha256": "6d30ca6cafb9f351b7e22c60a885fbd3b75520a635b9effc73f880d26559da29",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=133493807",
+   "original_name": "(제2023-181호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(10월 시행).hwp",
+   "stored_name": "003_(제2023-181호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(10월 시행).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 152064,
+   "sha256": "e1f651a4ac4f49efd7a47c7f8a9fd88cfdd400db70b024be229f3f4e17fe4e00",
+   "status": "complete"
+  },
+  {
+   "ordinal": 4,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=133493811",
+   "original_name": "(제2023-181호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(10월 시행).pdf",
+   "stored_name": "004_(제2023-181호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정(10월 시행).pdf",
+   "format": "pdf",
+   "role": "other",
+   "size": 178345,
+   "sha256": "1c7edaa282668f02dc8de395a17803f80e675da028974b12a4c427503b2cf937",
+   "status": "complete"
+  }
+ ]
+}

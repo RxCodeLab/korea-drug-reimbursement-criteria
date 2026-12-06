@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000208862",
+  "시행일자": "20220215",
+  "발령일자": "20220203",
+  "발령번호": "2022-32",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=112666839",
+   "original_name": "(제2022-32호)_요양급여의 적용기준 및 방법에 관한 세부사항 일부개정(안).hwp",
+   "stored_name": "001_(제2022-32호)_요양급여의 적용기준 및 방법에 관한 세부사항 일부개정(안).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 120320,
+   "sha256": "65567ecc391f66dd34c90a7e8f415172c56d6120ed9512f15528c5a4db0a581a",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=112666841",
+   "original_name": "(양식)조문별제개정이유서_행정규칙(두경부초음파).hwp",
+   "stored_name": "002_(양식)조문별제개정이유서_행정규칙(두경부초음파).hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 31232,
+   "sha256": "c394d0e4ad587cadb06d9b800fb4b5198109781a7cbaf1b3980a0341e9401fe9",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=112666843",
+   "original_name": "(제2022-32호)_두경부_초음파검사_급여화_관련_질의응답.hwp",
+   "stored_name": "003_(제2022-32호)_두경부_초음파검사_급여화_관련_질의응답.hwp",
+   "format": "hwp",
+   "role": "qa",
+   "size": 82432,
+   "sha256": "c015756335666b4c15141ec06e1281c78f36cb8aa32b53748cdb284dfc8a833a",
+   "status": "complete"
+  }
+ ]
+}

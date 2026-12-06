@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000134492",
+  "시행일자": "20180701",
+  "발령일자": "20180628",
+  "발령번호": "2018-127",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=35295427",
+   "original_name": "(제2018-127호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "stored_name": "001_(제2018-127호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 24576,
+   "sha256": "cae02b37844875dc59b62645f535bed5107014084c0dc037a6ee97b0d2e0673e",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=35295428",
+   "original_name": "(양식)조문별제개정이유서(세부사항 고시).hwp",
+   "stored_name": "002_(양식)조문별제개정이유서(세부사항 고시).hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 12288,
+   "sha256": "e1ce63af9aac1c4573fe7f0555c09c77b635faf2de9524d3d4c38d69edcda062",
+   "status": "complete"
+  }
+ ]
+}

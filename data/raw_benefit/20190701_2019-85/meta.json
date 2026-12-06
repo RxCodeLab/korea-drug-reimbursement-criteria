@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000178627",
+  "시행일자": "20190701",
+  "발령일자": "20190430",
+  "발령번호": "2019-85",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=42201280",
+   "original_name": "(2019-85호)_요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwp",
+   "stored_name": "001_(2019-85호)_요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 25088,
+   "sha256": "11026cfdaf3ceaa4ae3e9c1192a67b1e6e53f1852c47ba367771357ee9d98396",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=42201281",
+   "original_name": "(2019-85호)_조문별제개정이유서.hwp",
+   "stored_name": "002_(2019-85호)_조문별제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 11776,
+   "sha256": "94b79c54f2ecee23cdd094f45c7311b6a7baa57237e84402fa71ef0fa8f9a80c",
+   "status": "complete"
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000215519",
+  "시행일자": "20221101",
+  "발령일자": "20221031",
+  "발령번호": "2022-249",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=120936081",
+   "original_name": "(제2022-249호)_요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "stored_name": "001_(제2022-249호)_요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 60416,
+   "sha256": "148305ba7fd2624e7f6f271b3cc37b99fc0ad7486c9c1273b3a1dea4afde854b",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=120936083",
+   "original_name": "(제2022-249호) 제개정이유서.hwp",
+   "stored_name": "002_(제2022-249호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 27136,
+   "sha256": "03a84264bc368ae64baab99dd2ad2d2ea5c270ff1ee86becf5f0e6be471a62da",
+   "status": "complete"
+  }
+ ]
+}

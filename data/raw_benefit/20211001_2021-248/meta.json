@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000204967",
+  "시행일자": "20211001",
+  "발령일자": "20210930",
+  "발령번호": "2021-248",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=108327669",
+   "original_name": "요양급여의 적용기준 및 방법에 관한 세부사항 고시 일부개정.hwp",
+   "stored_name": "001_요양급여의 적용기준 및 방법에 관한 세부사항 고시 일부개정.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 53248,
+   "sha256": "b6cf0fc8ac0bb8e2af18829b6bf003fe2788cb7ebbdbf7982ac351b460e168f1",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=108327671",
+   "original_name": "(2021-248호) 제개정이유서.hwp",
+   "stored_name": "002_(2021-248호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 30208,
+   "sha256": "c1ae7fbcde4da63b61518b1a1828cb565b5c01d0f2cd981ab64631fca7a1be31",
+   "status": "complete"
+  }
+ ]
+}

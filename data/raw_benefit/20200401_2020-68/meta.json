@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000187844",
+  "시행일자": "20200401",
+  "발령일자": "20200325",
+  "발령번호": "2020-68",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=59755289",
+   "original_name": "(2020-68호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시_일부개정.hwp",
+   "stored_name": "001_(2020-68호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시_일부개정.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 51200,
+   "sha256": "5a7927efd739ca5d1da5ab17699dfa0037d9783ae360e6deeb983aaf1291432e",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=59755291",
+   "original_name": "(2020-68호) 제개정이유서.hwp",
+   "stored_name": "002_(2020-68호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 22528,
+   "sha256": "a046d39fa3d16ad9e8eaa1958c50b0720deff276eb36aaf56620d2e0634d4d5b",
+   "status": "complete"
+  }
+ ]
+}

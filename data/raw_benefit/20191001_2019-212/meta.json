@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000182484",
+  "시행일자": "20191001",
+  "발령일자": "20190927",
+  "발령번호": "2019-212",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=46475348",
+   "original_name": "(2019-212호)요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "stored_name": "001_(2019-212호)요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 24064,
+   "sha256": "b9da282a68e8278607e416da5fa8ce609b3bbe6675da9baeec589ce266e08c04",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=46475349",
+   "original_name": "(2019-212호)제개정이유서.hwp",
+   "stored_name": "002_(2019-212호)제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 10752,
+   "sha256": "504a831f116868e4610cffa678d847d65788c0ce5d34e57c1201e6f366c29986",
+   "status": "complete"
+  }
+ ]
+}

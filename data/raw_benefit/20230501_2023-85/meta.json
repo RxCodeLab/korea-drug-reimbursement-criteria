@@ -1,0 +1,57 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000222688",
+  "시행일자": "20230501",
+  "발령일자": "20230428",
+  "발령번호": "2023-85",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=127739999",
+   "original_name": "(제2023-85호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "stored_name": "001_(제2023-85호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 140800,
+   "sha256": "07b92eb954dd2b5c8939d494dd71ad726d9e96a5f25d8b16aad8b2a8cb23e271",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=127740003",
+   "original_name": "(제2023-85호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.pdf",
+   "stored_name": "002_(제2023-85호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정.pdf",
+   "format": "pdf",
+   "role": "other",
+   "size": 174512,
+   "sha256": "562e0142e34275e654d8f01dc025ad3a3c7a1fefd892eb016bbd61c8f52aa3b2",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=127740007",
+   "original_name": "(제2023-85호) 제개정이유서.hwp",
+   "stored_name": "003_(제2023-85호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 26624,
+   "sha256": "24d3bda0ffa70273e30bd12185bcfb96649e4e40caa57f310b3c08c2c6667955",
+   "status": "complete"
+  },
+  {
+   "ordinal": 4,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=127740011",
+   "original_name": "(제2023-85호) 제개정이유서.pdf",
+   "stored_name": "004_(제2023-85호) 제개정이유서.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 39430,
+   "sha256": "60e4423a962c0e42d2e610500919c7ae972cbcf4b38be912e8f67b21799e1d55",
+   "status": "complete"
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000191910",
+  "시행일자": "20200806",
+  "발령일자": "20200730",
+  "발령번호": "2020-167",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=73472977",
+   "original_name": "(2020-167호) 요양급여의 적용기준 및 세부사항 고시 일부개정.hwp",
+   "stored_name": "001_(2020-167호) 요양급여의 적용기준 및 세부사항 고시 일부개정.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 58880,
+   "sha256": "3ee1ffc1b7e4b601dfe9f07f236c574ed2e7345e93792caf166d4853cfab6e93",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=73472979",
+   "original_name": "(2020-167호) 제개정이유서.hwp",
+   "stored_name": "002_(2020-167호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 20480,
+   "sha256": "42deb2c54e70842880343042bab2343cb432e2bbe3c790234f2132e07ac256c2",
+   "status": "complete"
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000184208",
+  "시행일자": "20191201",
+  "발령일자": "20191126",
+  "발령번호": "2019-251",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=52264307",
+   "original_name": "(2019-251호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "stored_name": "001_(2019-251호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 43520,
+   "sha256": "c7c39f511bb467d9c68db385d350920c878bf1058844ab5c141c485d4688cb6c",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=52264309",
+   "original_name": "(2019-251호) 제개정이유서.hwp",
+   "stored_name": "002_(2019-251호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 11264,
+   "sha256": "fb83668b8fba980077902a2096136747129df058627dc9bc515449d2905c70e3",
+   "status": "complete"
+  }
+ ]
+}

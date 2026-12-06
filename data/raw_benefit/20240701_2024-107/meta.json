@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000243452",
+  "시행일자": "20240701",
+  "발령일자": "20240627",
+  "발령번호": "2024-107",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=141833275",
+   "original_name": "(2024-107호) 제개정이유서.hwp",
+   "stored_name": "001_(2024-107호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 29184,
+   "sha256": "767762ae31e68276aac6a90aef8af782f65453f37e63f96b4eee499402857b04",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=141833279",
+   "original_name": "(2024-107호) 제개정이유서.pdf",
+   "stored_name": "002_(2024-107호) 제개정이유서.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 87748,
+   "sha256": "780c77e1bfd2224a8b672798956c8107b77aa4df83f7d2af951bab5b91036dac",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=141728263",
+   "original_name": "(제2024-107호, 2024.06.27) 「요양급여의_적용기준_및_방법에_관한_세부사항」 일부개정.hwpx",
+   "stored_name": "003_(제2024-107호, 2024.06.27) 「요양급여의_적용기준_및_방법에_관한_세부사항」 일부개정.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 62414,
+   "sha256": "54e773c702a2d8cdf5a7dba84238970936d0786d125420a146ae2925bcd42fee",
+   "status": "complete"
+  }
+ ]
+}

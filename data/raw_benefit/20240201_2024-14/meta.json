@@ -1,0 +1,57 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000235782",
+  "시행일자": "20240201",
+  "발령일자": "20240129",
+  "발령번호": "2024-14",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=137370547",
+   "original_name": "제개정이유서_요양.pdf",
+   "stored_name": "001_제개정이유서_요양.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 46160,
+   "sha256": "7145d498421064b74ba6b017553ead1e6f33a660df19161bc599beb59bc7ec6d",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=137370543",
+   "original_name": "제개정이유서_요양.hwp",
+   "stored_name": "002_제개정이유서_요양.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 31744,
+   "sha256": "8b77b3b568495b5914c316c488d93b686d4d13d1f889c6ff47c252724b564f20",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=137373631",
+   "original_name": "(제2024-14호¸ 2024.1.29.)「요양급여의 적용기준 및 방법에 관한 세부사항」 일부개정안.hwpx",
+   "stored_name": "003_(제2024-14호¸ 2024.1.29.)「요양급여의 적용기준 및 방법에 관한 세부사항」 일부개정안.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 51768,
+   "sha256": "e057cd51167161a3963dfe30d259d372172b977c607333fa77ce7c90affa399f",
+   "status": "complete"
+  },
+  {
+   "ordinal": 4,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=137373635",
+   "original_name": "(제2024-14호¸ 2024.1.29.)「요양급여의 적용기준 및 방법에 관한 세부사항」 일부개정안.pdf",
+   "stored_name": "004_(제2024-14호¸ 2024.1.29.)「요양급여의 적용기준 및 방법에 관한 세부사항」 일부개정안.pdf",
+   "format": "pdf",
+   "role": "other",
+   "size": 59479,
+   "sha256": "1732cc83e3f7e819c5cbeacbf54d2d8737392528eb30b801fe6306db60e9179e",
+   "status": "complete"
+  }
+ ]
+}

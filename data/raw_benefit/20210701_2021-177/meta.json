@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000202218",
+  "시행일자": "20210701",
+  "발령일자": "20210624",
+  "발령번호": "2021-177",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=103875261",
+   "original_name": "(2021-177호, 2021.6.24)_요양급여의_적용기준_및_방법에_관한 _세부사항_일부개정.hwp",
+   "stored_name": "001_(2021-177호, 2021.6.24)_요양급여의_적용기준_및_방법에_관한 _세부사항_일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 143872,
+   "sha256": "aac7e2a454e6f4b5552fde0c793d86a91d973ab8eca3f52e7e4c65b427d49de0",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=103875263",
+   "original_name": "(2021-177호) 제개정이유서.hwp",
+   "stored_name": "002_(2021-177호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 28672,
+   "sha256": "908c6a249b57eab11b2aa963f7551834b83b16297aac3a471f502665c97e633b",
+   "status": "complete"
+  }
+ ]
+}

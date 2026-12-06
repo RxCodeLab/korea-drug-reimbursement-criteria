@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000200395",
+  "시행일자": "20210430",
+  "발령일자": "20210423",
+  "발령번호": "2021-122",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=100203005",
+   "original_name": "(2021-122호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정_(4.30.시행).hwp",
+   "stored_name": "001_(2021-122호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정_(4.30.시행).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 60416,
+   "sha256": "7a83416d39ad40444cec721115bad26c6a7ed511f17460e9322a6129b30532b6",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=100203007",
+   "original_name": "(2021-122호) 제개정이유서.hwp",
+   "stored_name": "002_(2021-122호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 30720,
+   "sha256": "c612640392b49122efa7b96938a7db4b91bdb8d5eb0079de881bbf7cc92d9d28",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=100203009",
+   "original_name": "(2021-122호) 코로나19 검사의 급여기준 및 청구방법 등 안내(4.30.)_최종.hwp",
+   "stored_name": "003_(2021-122호) 코로나19 검사의 급여기준 및 청구방법 등 안내(4.30.)_최종.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 77824,
+   "sha256": "e0529ab2545a026aff839bef3ba50e7c5489a51a3caefa394acc646a250a2dbc",
+   "status": "complete"
+  }
+ ]
+}

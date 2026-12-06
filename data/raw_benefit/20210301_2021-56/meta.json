@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000198517",
+  "시행일자": "20210301",
+  "발령일자": "20210225",
+  "발령번호": "2021-56",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=96499613",
+   "original_name": "(2021-056호) 요양급여의 적용기준 및 방법에 관한 세부사항 고시 일부개정_최최종.hwp",
+   "stored_name": "001_(2021-056호) 요양급여의 적용기준 및 방법에 관한 세부사항 고시 일부개정_최최종.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 71168,
+   "sha256": "0ce80289c3f51e1185e72ade1e6664ebd4671d7d9b403a2f974904c80786619a",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=96499615",
+   "original_name": "(2021-056호) 제개정이유서.hwp",
+   "stored_name": "002_(2021-056호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 40960,
+   "sha256": "17341f009fa724d23688d1186c16192c016b5c6203e9f233d6d7e4b25391547e",
+   "status": "complete"
+  }
+ ]
+}

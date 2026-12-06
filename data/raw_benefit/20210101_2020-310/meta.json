@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000196802",
+  "시행일자": "20210101",
+  "발령일자": "20201224",
+  "발령번호": "2020-310",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=93202363",
+   "original_name": "(2020-310호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시_일부개정.hwp",
+   "stored_name": "001_(2020-310호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시_일부개정.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 50176,
+   "sha256": "a8e165c5d484d7252d09ab831cb6c5520b663a66542275d564640aceee1de035",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=93202365",
+   "original_name": "(2020-310호) 제개정이유서.hwp",
+   "stored_name": "002_(2020-310호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 22528,
+   "sha256": "ae98d48a44edc26f2d6516e2383f5ff0c0d8487bfab05194ce8b660069d7dd03",
+   "status": "complete"
+  }
+ ]
+}

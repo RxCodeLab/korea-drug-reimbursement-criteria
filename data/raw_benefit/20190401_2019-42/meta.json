@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000176928",
+  "시행일자": "20190401",
+  "발령일자": "20190314",
+  "발령번호": "2019-42",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=41268546",
+   "original_name": "(2019-42호, 2019.3.14.)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정_최종안.hwp",
+   "stored_name": "001_(2019-42호, 2019.3.14.)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정_최종안.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 84480,
+   "sha256": "ddf2d81e10ca7fbf5417489bb9b4708cee07a0e042095f21dfeda69c1d503eb2",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=41268547",
+   "original_name": "(2019-42호, 2019.3.14) 조문별제개정이유서_행정규칙.hwp",
+   "stored_name": "002_(2019-42호, 2019.3.14) 조문별제개정이유서_행정규칙.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 11264,
+   "sha256": "8b83139070f04f900103f28f6342447aa5650ff89458f4440271f38dba7f51aa",
+   "status": "complete"
+  }
+ ]
+}

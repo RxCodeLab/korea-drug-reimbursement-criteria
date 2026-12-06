@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000195389",
+  "시행일자": "20210101",
+  "발령일자": "20201208",
+  "발령번호": "2020-279",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=87998769",
+   "original_name": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여) 일부개정.hwp",
+   "stored_name": "001_요양급여의 적용기준 및 방법에 관한 세부사항(보험급여) 일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 29184,
+   "sha256": "4f8f1665cc738b3a36a991095a3a7a541c6bf0c0e247b9ef13705d4594002ca3",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=87998773",
+   "original_name": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여) 개정이유서.hwp",
+   "stored_name": "002_요양급여의 적용기준 및 방법에 관한 세부사항(보험급여) 개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 11264,
+   "sha256": "394eb004aade33ba77ee14d97ed140409e77a93baee61b648046eacfb555e8ca",
+   "status": "complete"
+  }
+ ]
+}

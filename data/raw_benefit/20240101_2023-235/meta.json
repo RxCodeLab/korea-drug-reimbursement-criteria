@@ -1,0 +1,57 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000232396",
+  "시행일자": "20240101",
+  "발령일자": "20231211",
+  "발령번호": "2023-235",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=135314931",
+   "original_name": "(제2023-235호) 요양급여의 적용기준 및 방법에 관한 세부사항_일부개정(최종).hwpx",
+   "stored_name": "001_(제2023-235호) 요양급여의 적용기준 및 방법에 관한 세부사항_일부개정(최종).hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 185120,
+   "sha256": "03b9b0cae7ac5f8817838ae3827207c02da2613d2c42e3ea3db44fb75793294d",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=135314935",
+   "original_name": "(제2023-235호) 요양급여의 적용기준 및 방법에 관한 세부사항_일부개정(최종).pdf",
+   "stored_name": "002_(제2023-235호) 요양급여의 적용기준 및 방법에 관한 세부사항_일부개정(최종).pdf",
+   "format": "pdf",
+   "role": "other",
+   "size": 451019,
+   "sha256": "1dd1d2dee39f27ff5cb3fa72aabfe27099b1b947df0c361ac509507f02220539",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=135314951",
+   "original_name": "(제2023-235호) 제개정이유서.hwp",
+   "stored_name": "003_(제2023-235호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 31232,
+   "sha256": "eda9794ac554ea3dd8804ea729678d6e2df836b5c08abfafad0316ab363aa1e4",
+   "status": "complete"
+  },
+  {
+   "ordinal": 4,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=135314955",
+   "original_name": "(제2023-235호) 제개정이유서.pdf",
+   "stored_name": "004_(제2023-235호) 제개정이유서.pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 43831,
+   "sha256": "cdeb72023e1b5654a1b254687a8f10c1d45be83176e79340662f5fe34b93dae1",
+   "status": "complete"
+  }
+ ]
+}

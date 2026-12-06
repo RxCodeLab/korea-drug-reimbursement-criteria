@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000212888",
+  "시행일자": "20220801",
+  "발령일자": "20220707",
+  "발령번호": "2022-170",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=116864929",
+   "original_name": "(제2022-170호, 2022.7.7.)_「요양급여의 적용기준 및 방법에 관한 세부사항」 고시 일부개정.hwp",
+   "stored_name": "001_(제2022-170호, 2022.7.7.)_「요양급여의 적용기준 및 방법에 관한 세부사항」 고시 일부개정.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 46592,
+   "sha256": "b820bbf9916409210ddbd7aebf1ebac82c3ca10df2119810651648d2aa5c4fa4",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=116864931",
+   "original_name": "(제2022-170호) 제개정이유서.hwp",
+   "stored_name": "002_(제2022-170호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 24064,
+   "sha256": "f8f572a1d0f639212995465e7ca618ae84476ff280a6bc9db38f985d651fc69e",
+   "status": "complete"
+  }
+ ]
+}

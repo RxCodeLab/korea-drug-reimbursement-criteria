@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000198240",
+  "시행일자": "20210216",
+  "발령일자": "20210216",
+  "발령번호": "2021-52",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=96049359",
+   "original_name": "(2021-052호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정(충전물 연마료).hwp",
+   "stored_name": "001_(2021-052호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정(충전물 연마료).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 45056,
+   "sha256": "ad4e95dae76da8c3fe4989d9db7548b759cbc71aa7ec3753f3b5d728a7bf55fc",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=96049361",
+   "original_name": "조문별제개정이유서_행정규칙.hwp",
+   "stored_name": "002_조문별제개정이유서_행정규칙.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 22528,
+   "sha256": "a18a8e07f6a728017799a8e262589cf3c1dfd532b0387ce8d7ed99a53a234456",
+   "status": "complete"
+  }
+ ]
+}

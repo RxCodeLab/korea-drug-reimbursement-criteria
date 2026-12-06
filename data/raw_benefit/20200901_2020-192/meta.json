@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000194070",
+  "시행일자": "20200901",
+  "발령일자": "20200828",
+  "발령번호": "2020-192",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=80411705",
+   "original_name": "(제2020-192호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시.hwp",
+   "stored_name": "001_(제2020-192호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 44544,
+   "sha256": "afbed2752c6999cbbf7120d34a3b973bb794ceb8d73b7e7c3361373586263fe1",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=80411707",
+   "original_name": "(2020-192호) 제개정이유서.hwp",
+   "stored_name": "002_(2020-192호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 22016,
+   "sha256": "14de1e26cc93ccdddefeb6f7f1116f5be095fb8879f86e8a51f8c4b721105ceb",
+   "status": "complete"
+  }
+ ]
+}

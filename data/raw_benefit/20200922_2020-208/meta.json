@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000193182",
+  "시행일자": "20200922",
+  "발령일자": "20200921",
+  "발령번호": "2020-208",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=78180319",
+   "original_name": "(2020-208호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시_일부개정_발령.hwp",
+   "stored_name": "001_(2020-208호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시_일부개정_발령.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 58880,
+   "sha256": "306f86c1088a77068f1b11c8b7069184afca3eefcdd06a3096ed3e47cef61ad8",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=78180321",
+   "original_name": "(2020-208호) 제개정이유서.hwp",
+   "stored_name": "002_(2020-208호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 22016,
+   "sha256": "a670e73e2c26d9ce7493ce43807013ae42fb507796e9d84dc527fb98c9f2c41e",
+   "status": "complete"
+  }
+ ]
+}

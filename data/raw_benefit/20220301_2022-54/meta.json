@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000209633",
+  "시행일자": "20220301",
+  "발령일자": "20220228",
+  "발령번호": "2022-54",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=113577523",
+   "original_name": "(2022-54호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwp",
+   "stored_name": "001_(2022-54호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 54272,
+   "sha256": "c31c14348df9e708ee5de79c1b048835959ed4087d4c505fb5517c94414f1c18",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=113577525",
+   "original_name": "(2022-54호) 제개정이유서.hwp",
+   "stored_name": "002_(2022-54호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 28672,
+   "sha256": "39d62dc5d33342c8b041dfaaa90c93b2cf8d5f7f512bb80c72737217aa15035e",
+   "status": "complete"
+  }
+ ]
+}

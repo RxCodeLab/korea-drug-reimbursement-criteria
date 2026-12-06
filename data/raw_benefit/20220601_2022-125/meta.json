@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000211738",
+  "시행일자": "20220601",
+  "발령일자": "20220526",
+  "발령번호": "2022-125",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=115909647",
+   "original_name": "(2022-125호, 2022.5.26.)_「요양급여의 적용기준 및 방법에 관한 세부사항」 일부개정.hwp",
+   "stored_name": "001_(2022-125호, 2022.5.26.)_「요양급여의 적용기준 및 방법에 관한 세부사항」 일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 110080,
+   "sha256": "ea814efab42bccb0f411cb3ec14bfb247e5e329c619a0eb3da8c8903c54c0ed1",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=115909649",
+   "original_name": "(제2022-125호) 제개정이유서.hwp",
+   "stored_name": "002_(제2022-125호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 49152,
+   "sha256": "4165cd58bf63932f2926c4ba18b361fd9536485780106ceca2ba310f4a274b87",
+   "status": "complete"
+  }
+ ]
+}

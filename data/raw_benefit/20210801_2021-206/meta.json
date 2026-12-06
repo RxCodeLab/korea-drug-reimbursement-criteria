@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000203320",
+  "시행일자": "20210801",
+  "발령일자": "20210728",
+  "발령번호": "2021-206",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=105897627",
+   "original_name": "(제2021-206호,'21.7.28.발령)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안.hwp",
+   "stored_name": "001_(제2021-206호,'21.7.28.발령)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 64512,
+   "sha256": "690b5d9c12768046b93c9c8321bedbdd544a871c1c336d143bb37391cbc14c20",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=105897629",
+   "original_name": "(2021-206호,'21.7.28.발령) 제개정이유서.hwp",
+   "stored_name": "002_(2021-206호,'21.7.28.발령) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 29184,
+   "sha256": "e7f30dd453e9de836e1747be8ee3b44a9f3be5bb3923b67dcaebdbaa5f070acb",
+   "status": "complete"
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000192734",
+  "시행일자": "20200801",
+  "발령일자": "20200730",
+  "발령번호": "2020-166",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=76731747",
+   "original_name": "(2020-166호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안.hwp",
+   "stored_name": "001_(2020-166호)_요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 53760,
+   "sha256": "41cf91ea1b8d4e39bc83960143632852a03e1d8a8b204caf2c539f6ea298ee49",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=76731749",
+   "original_name": "(2020-166호) 제개정이유서.hwp",
+   "stored_name": "002_(2020-166호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 22016,
+   "sha256": "b01c783f8f57fc3de7f0c37ae060e84badacb9ccab940398803a261f7e7bde72",
+   "status": "complete"
+  }
+ ]
+}

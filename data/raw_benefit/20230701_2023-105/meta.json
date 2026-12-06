@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000224434",
+  "시행일자": "20230701",
+  "발령일자": "20230607",
+  "발령번호": "2023-105",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=128867139",
+   "original_name": "(제2023-105호) 「요양급여의 적용기준 및 방법에 관한 세부사항」 일부개정.hwpx",
+   "stored_name": "001_(제2023-105호) 「요양급여의 적용기준 및 방법에 관한 세부사항」 일부개정.hwpx",
+   "format": "hwpx",
+   "role": "other",
+   "size": 68616,
+   "sha256": "ee01fb0ba36859b5d00cf9f78c7ea46ab7ddaa9e5e961087a69025ec2e6f2d2d",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=128925207",
+   "original_name": "(제2023-105호) 조문별제개정이유서_행정규칙(요양급여_초음파검사).pdf",
+   "stored_name": "002_(제2023-105호) 조문별제개정이유서_행정규칙(요양급여_초음파검사).pdf",
+   "format": "pdf",
+   "role": "reason",
+   "size": 70729,
+   "sha256": "4df62748b426f9e0d4a298c64fe09c9236bf2593f612686e646a6552bd3d3ab2",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=128925203",
+   "original_name": "(제2023-105호) 조문별제개정이유서_행정규칙(요양급여_초음파검사).hwp",
+   "stored_name": "003_(제2023-105호) 조문별제개정이유서_행정규칙(요양급여_초음파검사).hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 28672,
+   "sha256": "26923f9154d38847afbe476c0f056508c170ce7c968a49b203fbebe20a56a11d",
+   "status": "complete"
+  }
+ ]
+}

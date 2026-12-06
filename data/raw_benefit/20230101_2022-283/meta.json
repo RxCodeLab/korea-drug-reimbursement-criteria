@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000217077",
+  "시행일자": "20230101",
+  "발령일자": "20221221",
+  "발령번호": "2022-283",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=122723777",
+   "original_name": "(제2022-283호)_요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "stored_name": "001_(제2022-283호)_요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 116736,
+   "sha256": "39be56913d2ec141b71d81048d431029e449f6f7a5074ab8c436e44cd1c11758",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=122723779",
+   "original_name": "(제2022-283호) 제개정이유서.hwp",
+   "stored_name": "002_(제2022-283호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 26624,
+   "sha256": "36667930fecdd5527b2ae3a6af911df28335d802ddd80ad2ca9b0041a56e3028",
+   "status": "complete"
+  }
+ ]
+}

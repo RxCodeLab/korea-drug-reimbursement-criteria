@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000199321",
+  "시행일자": "20210329",
+  "발령일자": "20210323",
+  "발령번호": "2021-88",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=98146635",
+   "original_name": "(제2021-88호)_요양급여의 적용기준 및 방법에 관한 세부사항.hwp",
+   "stored_name": "001_(제2021-88호)_요양급여의 적용기준 및 방법에 관한 세부사항.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 51712,
+   "sha256": "3e18f879ab624356334c632a06b1773f7c3739724f1dc24af7dc595fb5707c81",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=98146637",
+   "original_name": "(제2021-88호) 제개정이유서.hwp",
+   "stored_name": "002_(제2021-88호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 31744,
+   "sha256": "d08c21fcba1a9497e7ae1afe88b5ca22a31a5be00582a943f306606aad95a109",
+   "status": "complete"
+  }
+ ]
+}

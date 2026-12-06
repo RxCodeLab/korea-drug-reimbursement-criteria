@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000186707",
+  "시행일자": "20200201",
+  "발령일자": "20200129",
+  "발령번호": "2020-19",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=57117445",
+   "original_name": "(2020-19호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "stored_name": "001_(2020-19호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 99328,
+   "sha256": "37e1e17b927a6493fa44a03ea6c2342aee5a7541337411292e15d670ce00978e",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=57117447",
+   "original_name": "(2020-19호) 제개정이유서.hwp",
+   "stored_name": "002_(2020-19호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 22016,
+   "sha256": "e48e5c686e8b21dc381ec1fc30d0f661cd3761e0e0ba5cce5b1b70775f7fd605",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=57117449",
+   "original_name": "(2020-19호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정(별지 및 신구조문대비표).xlsx",
+   "stored_name": "003_(2020-19호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정(별지 및 신구조문대비표).xlsx",
+   "format": "xlsx",
+   "role": "comparison",
+   "size": 237938,
+   "sha256": "7b752f1262ea7fe2545ae92a28a6fd1ccf28deb3c909d2aee682420569315c94",
+   "status": "complete"
+  }
+ ]
+}

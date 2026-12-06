@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000190457",
+  "시행일자": "20200701",
+  "발령일자": "20200624",
+  "발령번호": "2020-126",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=68395801",
+   "original_name": "(2020-126호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시_일부개정.hwp",
+   "stored_name": "001_(2020-126호)_요양급여의_적용기준_및_방법에_관한_세부사항_고시_일부개정.hwp",
+   "format": "hwp",
+   "role": "notice",
+   "size": 48128,
+   "sha256": "1412e28e6c6fee67fe6233da3a1763ce62c674a2785e9a18783713a0447526f5",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=68395803",
+   "original_name": "(2020-126호) 제개정이유서.hwp",
+   "stored_name": "002_(2020-126호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 24064,
+   "sha256": "151d764ddff09620e4b5df12a6cd5c915a27b92464ac13c07ceb70b00f0ef19a",
+   "status": "complete"
+  }
+ ]
+}

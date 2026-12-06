@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000221352",
+  "시행일자": "20230329",
+  "발령일자": "20230328",
+  "발령번호": "2023-56",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=126696789",
+   "original_name": "(제2023-56호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정_(최종).hwp",
+   "stored_name": "001_(제2023-56호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정_(최종).hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 760320,
+   "sha256": "6f5e1bc19bf297054e7602a4b02d48f56c044c3922f6aade3725621223a9007d",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=126696791",
+   "original_name": "(제2023-56호) 제개정이유서.hwp",
+   "stored_name": "002_(제2023-56호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 26112,
+   "sha256": "5dcacdb8e8c84fde5de13d85932b2bbc93c6893a42d24452d9111152df136df0",
+   "status": "complete"
+  }
+ ]
+}

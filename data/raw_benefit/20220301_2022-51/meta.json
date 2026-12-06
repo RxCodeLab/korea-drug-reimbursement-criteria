@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000209536",
+  "시행일자": "20220301",
+  "발령일자": "20220225",
+  "발령번호": "2022-51",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=113469671",
+   "original_name": "(양식)조문별제개정이유서_행정규칙(척추MRI).hwp",
+   "stored_name": "001_(양식)조문별제개정이유서_행정규칙(척추MRI).hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 40960,
+   "sha256": "cb2c81deb8e2b4be1998af63509f030b7ef2f057db58b83f5be542c799874329",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=113469669",
+   "original_name": "(제2022-51호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwp",
+   "stored_name": "002_(제2022-51호) 요양급여의 적용기준 및 방법에 관한 세부사항 일부개정안.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 75264,
+   "sha256": "b5fb63fadb3b3b4ed7c6b4199ab7c1d489957b1229d4770a13c3f438548931fa",
+   "status": "complete"
+  },
+  {
+   "ordinal": 3,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=113469673",
+   "original_name": "(제2022-51호)_자기공명영상진단(MRI)_QA(질의응답).hwp",
+   "stored_name": "003_(제2022-51호)_자기공명영상진단(MRI)_QA(질의응답).hwp",
+   "format": "hwp",
+   "role": "qa",
+   "size": 152576,
+   "sha256": "b91dce2e101b68b19271f580a7c2d4a2bdc2719c1e1b64aa387bd964f2475470",
+   "status": "complete"
+  }
+ ]
+}

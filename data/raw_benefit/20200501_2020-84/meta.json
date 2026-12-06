@@ -1,0 +1,35 @@
+{
+ "schema_version": 1,
+ "complete": true,
+ "version": {
+  "행정규칙일련번호": "2100000188947",
+  "시행일자": "20200501",
+  "발령일자": "20200428",
+  "발령번호": "2020-84",
+  "행정규칙명": "요양급여의 적용기준 및 방법에 관한 세부사항(보험급여)"
+ },
+ "attachments": [
+  {
+   "ordinal": 1,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=63514483",
+   "original_name": "(2020-84호)요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안.hwp",
+   "stored_name": "001_(2020-84호)요양급여의_적용기준_및_방법에_관한_세부사항_일부개정안.hwp",
+   "format": "hwp",
+   "role": "other",
+   "size": 67584,
+   "sha256": "c2800db121cc6b22dfe24b336081e274a15abb77f62a3147b550710a05220323",
+   "status": "complete"
+  },
+  {
+   "ordinal": 2,
+   "source_url": "https://law.go.kr/flDownload.do?flSeq=63514485",
+   "original_name": "(2020-84호) 제개정이유서.hwp",
+   "stored_name": "002_(2020-84호) 제개정이유서.hwp",
+   "format": "hwp",
+   "role": "reason",
+   "size": 23552,
+   "sha256": "7004a23efb947731f0290a77046abb7ac08181d3913328cb24f94feaafa24812",
+   "status": "complete"
+  }
+ ]
+}
