@@ -100,8 +100,8 @@ def hira_origins(data, series):
             detail = raw_hira_file(root, row["html"])
             origins.add((row["url"], file_sha256(detail), None))
             for attachment in row.get("attachments", []):
-                if "file" not in attachment and not attachment.get("error"):
-                    if folder == "onc" and attachment["role"] == "full":
+                if "file" not in attachment:
+                    if folder == "onc" and attachment["role"] == "full" and not attachment.get("error"):
                         continue
                     raise ValueError(f"심평원 첨부 수집 실패 ({folder}/{row['id']})")
                 path = raw_hira_file(root, attachment["file"])

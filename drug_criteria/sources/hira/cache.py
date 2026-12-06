@@ -5,6 +5,7 @@ import re
 import time
 from collections import defaultdict
 from urllib.parse import urlsplit
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from drug_criteria.contracts.criteria_constants import norm_title
@@ -124,13 +125,18 @@ def candidate_ledger(data):
 META_CHARSET = re.compile(rb"<meta\b[^>]*?\bcharset\s*=\s*['\"]?([a-zA-Z0-9_.:-]+)", re.I)
 
 
-def http_get(address):
-
-    try:
-        with urlopen(Request(address, headers={"User-Agent": UA}), timeout=HTTP_TIMEOUT_SECONDS) as response:
-            return response.read(), response.headers.get_content_charset()
-    except OSError as exc:
-        raise RuntimeError("HIRA 응답 요청 실패") from exc
+def http_get(address, retries=3):
+    for attempt in range(retries):
+        try:
+            with urlopen(Request(address, headers={"User-Agent": UA}), timeout=HTTP_TIMEOUT_SECONDS) as response:
+                return response.read(), response.headers.get_content_charset()
+        except HTTPError as exc:
+            if exc.code in (401, 403, 429) or attempt == retries - 1:
+                raise RuntimeError("HIRA 응답 요청 실패") from exc
+        except OSError as exc:
+            if attempt == retries - 1:
+                raise RuntimeError("HIRA 응답 요청 실패") from exc
+        time.sleep(2 * (attempt + 1))
 
 
 def decode_cache_text(body, charset=None):
