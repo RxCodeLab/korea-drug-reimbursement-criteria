@@ -29,7 +29,8 @@
         "약제",
         "행위",
         "치료재료",
-        "본인부담·제도"
+        "본인부담·제도",
+        "심평원 기준"
       ]
     },
     "intent": {
@@ -65,18 +66,7 @@
         },
         "filters": {
           "type": "object",
-          "properties": {
-            "cancer": {
-              "type": "string",
-              "minLength": 1
-            },
-            "line": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [],
-          "additionalProperties": false
+          "additionalProperties": {"$ref": "#/$defs/filter_values"}
         }
       },
       "required": [
@@ -108,12 +98,61 @@
         "relevance_sample"
       ]
     },
+    "exact_codes": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/code_key"},
+      "minItems": 1,
+      "uniqueItems": true
+    },
+  "witnesses": {
+    "type": "array",
+    "items": {
+      "enum": [
+        "missing_dependency",
+        "present_dependency",
+        "dated_gap",
+        "known_homonym",
+        "forbidden_join",
+        "approved_coil_join",
+        "filtered_compound",
+        "expired_homonym",
+        "coil_before_move",
+        "broad_exploration"
+      ]
+    },
+    "minItems": 1,
+    "uniqueItems": true
+  },
+  "witness_sources": {
+    "type": "array",
+    "items": {
+      "$ref": "#/$defs/source"
+    },
+    "minItems": 1,
+    "uniqueItems": true
+  },
+  "projected_assertions": {
+    "type": "array",
+    "items": {
+      "$ref": "#/$defs/projected_assertion"
+    },
+    "minItems": 1,
+    "uniqueItems": true
+  },
+    "expected_statuses": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "allowed_group_members": {
+      "type": "array",
+      "items": {"type": "array", "items": {"$ref": "#/$defs/target"}, "minItems": 2, "maxItems": 2},
+      "uniqueItems": true
+    },
     "expected_top_subjects": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/subject"
       },
-      "minItems": 1,
       "uniqueItems": true
     },
     "allowed_related": {
@@ -164,6 +203,11 @@
               "type": "null"
             }
           ]
+        },
+        "expected_targets": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/target"},
+          "uniqueItems": true
         }
       },
       "required": [
@@ -245,6 +289,24 @@
   "additionalProperties": false,
   "allOf": [
     {
+      "if": {"properties": {"expected_top_subjects": {"maxItems": 0}}},
+      "then": {
+        "required": ["witnesses", "expected_statuses", "witness_sources", "projected_assertions"],
+        "properties": {"intent": {"const": "date_specific"}}
+      }
+    },
+    {
+      "if": {"required": ["witnesses"]},
+      "then": {
+        "required": ["witness_sources", "projected_assertions"],
+        "properties": {"verification": {"const": "verified"}, "split": {"const": "locked_regression"}}
+      }
+    },
+    {
+      "if": {"properties": {"intent": {"const": "exact_code"}, "verification": {"const": "verified"}}},
+      "then": {"required": ["exact_codes"]}
+    },
+    {
       "if": {
         "properties": {
           "verification": {
@@ -281,6 +343,241 @@
     }
   ],
   "$defs": {
+    "projected_assertion": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "status"
+            },
+            "dependency": {
+              "type": "string",
+              "minLength": 1
+            },
+            "state": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "dependency",
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "member"
+            },
+            "panel": {
+              "enum": [
+                "applicable",
+                "history"
+              ]
+            },
+            "target": {
+              "$ref": "#/$defs/member_target"
+            },
+            "present": {
+              "type": "boolean"
+            },
+            "expired": {
+              "const": true
+            }
+          },
+          "required": [
+            "type",
+            "target"
+          ],
+          "allOf": [{
+            "if": {"required": ["expired"]},
+            "then": {"required": ["panel"], "properties": {"panel": {"const": "history"}}}
+          }],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "clauses"
+            },
+            "panel": {
+              "enum": [
+                "applicable",
+                "history"
+              ]
+            },
+            "target": {
+              "$ref": "#/$defs/member_target"
+            },
+            "clauses": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/clause"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "target",
+            "clauses"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "billing"
+            },
+            "panel": {
+              "enum": [
+                "applicable",
+                "history"
+              ]
+            },
+            "target": {
+              "$ref": "#/$defs/member_target"
+            },
+            "fields": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "required": [
+            "type",
+            "target",
+            "fields"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "group"
+            },
+            "panel": {
+              "enum": [
+                "applicable",
+                "history"
+              ]
+            },
+            "targets": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/target"
+              },
+              "minItems": 2,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "type",
+            "targets"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "separate_groups"
+            },
+            "panel": {
+              "enum": [
+                "applicable",
+                "history"
+              ]
+            },
+            "targets": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/target"
+              },
+              "minItems": 2,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "type",
+            "targets"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "member_target": {
+      "type": "object",
+      "properties": {
+        "series": {
+          "type": "string",
+          "minLength": 1
+        },
+        "item_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "assignment_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "series",
+        "item_id"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "revision_id"
+          ]
+        },
+        {
+          "required": [
+            "assignment_id"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "filter_values": {
+      "oneOf": [
+        {"type": "string", "minLength": 1},
+        {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "uniqueItems": true}
+      ]
+    },
+    "code_key": {
+      "type": "object",
+      "properties": {
+        "issuer": {"type": "string", "minLength": 1},
+        "scheme": {"type": "string", "minLength": 1},
+        "level": {"type": "string", "minLength": 1},
+        "value": {"type": "string", "minLength": 1},
+        "target": {"$ref": "#/$defs/target"}
+      },
+      "required": ["issuer", "scheme", "level", "value", "target"],
+      "additionalProperties": false
+    },
     "date": {
       "type": "string",
       "pattern": "^[0-9]{4}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$",
@@ -301,6 +598,7 @@
           "type": "string",
           "pattern": "^[0-9a-f]{16}$"
         },
+        "assignment_id": {"type": "string", "minLength": 1},
         "title": {
           "type": "string",
           "minLength": 1
@@ -345,13 +643,13 @@
       "required": [
         "series",
         "item_id",
-        "revision_id",
         "title",
         "date_state",
         "valid_from",
         "valid_to",
         "clauses"
       ],
+      "oneOf": [{"required": ["revision_id"]}, {"required": ["assignment_id"]}],
       "additionalProperties": false
     },
     "clause": {
@@ -361,6 +659,15 @@
           "type": "string",
           "minLength": 1
         },
+        "source_alternatives": {
+          "description": "Each alternative lists the zero-based source indices that are all required together.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "integer", "minimum": 0}}
+        },
+        "evidence_id": {"type": "string", "minLength": 1},
+        "branch": {"type": "string", "minLength": 1},
         "expected": {
           "type": "string",
           "minLength": 1
@@ -379,6 +686,10 @@
         "expected",
         "sources"
       ],
+      "allOf": [{
+        "if": {"properties": {"sources": {"minItems": 2}}},
+        "then": {"required": ["source_alternatives"]}
+      }],
       "additionalProperties": false
     },
     "source": {
@@ -532,6 +843,7 @@
           "type": "string",
           "pattern": "^[0-9a-f]{16}$"
         },
+        "assignment_id": {"type": "string", "minLength": 1},
         "surface": {
           "enum": [
             "applicable_results"

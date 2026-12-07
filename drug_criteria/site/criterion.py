@@ -49,6 +49,10 @@ def page_description(items: list[dict], names: dict | None) -> str:
     return text if len(text) <= 160 else text[:159].rstrip() + "…"
 
 
+def revision_anchor(number):
+    return f"revision-{number}"
+
+
 def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | None = None,
                   related: list[tuple[str, str]] = (), siblings: list[tuple[str, str]] = (),
                   heading: str | None = None, class_label: str | None = None, *,
@@ -122,7 +126,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                      '<h2 tabindex="-1">기준</h2><p id="criterion-date-status" class="meta" role="status" hidden></p>')
     if not layout and series and len(items) > 1:
         revisions = "".join(
-            f'<li><a href="#revision-{i}">{revision_date(record)}</a></li>'
+            f'<li><a href="#{revision_anchor(i)}">{revision_date(record)}</a></li>'
             for i, record in enumerate(items, 1)
         )
         parts.append(f'<details class="catalog"><summary>시행일별 이력 {len(items)}건</summary><ul>{revisions}</ul></details>')
@@ -155,7 +159,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                             if record.get("book_pages") else "보건복지부 보험급여 고시 원문")
         source = (f'<a href="{html_escape(notice_url)}" target="_blank" rel="noopener">{html_escape(source_label)}</a>'
                   if notice_url else html_escape(source_label))
-        revision_id = f"revision-{number}"
+        revision_id = revision_anchor(number)
         member = member_for(record)
         raw_body = record["body"]
         body, has_sections = ("", False) if record.get("link_only") else criterion_body_html(
@@ -293,6 +297,13 @@ def criterion_catalog(groups: list[list[dict]], class_headings: dict[str, str]) 
         **({"series": items[0]["series"], "class_header": items[0]["class_header"]}
            if items[0].get("series") else {}),
     } for items in groups]
+
+
+def criterion_history(groups, catalog):
+    pages = {entry["identity"]: entry["path"] for entry in catalog}
+    revisions = {record["sequence"].rsplit(":", 1)[-1]: f"{pages[record['identity']]}#{revision_anchor(number)}"
+                 for group in groups for number, record in enumerate(group, 1)}
+    return pages, revisions
 
 
 def criterion_pages(groups, entries, footer_label, names, coverage_members):

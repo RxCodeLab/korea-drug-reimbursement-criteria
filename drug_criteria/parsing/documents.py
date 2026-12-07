@@ -13,6 +13,7 @@ from difflib import SequenceMatcher
 from io import BytesIO
 from itertools import count, groupby
 from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -106,6 +107,20 @@ def _rhwp_json(path: Path, command: str, *options: str) -> dict[str, object]:
     if not isinstance(payload, dict) or payload.get("schemaVersion") != "1.0":
         raise ExtractionError("rhwp JSON 스키마 버전이 지원되지 않습니다")
     return payload
+
+
+def rhwp_source_digest() -> str:
+    return sha256(Path(_rhwp_executable()).read_bytes()).hexdigest()
+
+
+@lru_cache(maxsize=32)
+def checked_hwp_tables(path: Path, expected_hash: str) -> list[dict]:
+    if sha256(path.read_bytes()).hexdigest() != expected_hash:
+        raise ValueError("검토 후 원문 첨부가 바뀌었습니다.")
+    tables = _rhwp_json(path, "export-tables")["tables"]
+    if sha256(path.read_bytes()).hexdigest() != expected_hash:
+        raise ValueError("셀 추출 중 원문 첨부가 바뀌었습니다.")
+    return tables
 
 
 def _extract_text_payload(path: Path, render_pages: list[dict] = ()) -> tuple[str, set[int]]:

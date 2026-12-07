@@ -59,10 +59,19 @@ class CodeKey:
 class Attachment:
     ordinal: int
     sha256: str
+    url: str | None = None
 
     def __post_init__(self):
         _positive(self.ordinal)
         _digest(self.sha256)
+        if self.url is not None:
+            _public_url(self.url)
+
+
+def _public_url(url):
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+        raise ValueError("Expected a public HTTPS source URL")
 
 
 @dataclass(frozen=True)
@@ -98,20 +107,45 @@ class Locator:
 
 
 @dataclass(frozen=True)
+class FieldUncertainty:
+    kind: str
+    evaluation_from: str
+    prior: Locator
+    conflicting: Locator
+
+    def __post_init__(self):
+        parse_date(self.evaluation_from)
+        if self.kind != "conflicting_values_unknown_effective_date" or self.prior == self.conflicting:
+            raise ValueError("Invalid field uncertainty")
+
+
+@dataclass(frozen=True)
 class Assignment:
     name: str
     value: str | None
     evidence: Locator
     unit: str | None = None
+    uncertainty: FieldUncertainty | None = None
 
     def __post_init__(self):
         _text(self.name)
         if self.value is not None and not isinstance(self.value, str):
             raise ValueError("Assignment values must be strings or null")
+        if self.uncertainty is not None and (self.value is not None or self.evidence != self.uncertainty.conflicting):
+            raise ValueError("Uncertain field has a proved value or inconsistent evidence")
         if self.unit is not None:
             _text(self.unit)
             if self.value is None or not DECIMAL.fullmatch(self.value):
                 raise ValueError("A quantity requires an exact decimal string")
+
+
+@dataclass(frozen=True)
+class FirstListing:
+    date: str
+    evidence: Locator
+
+    def __post_init__(self):
+        parse_date(self.date)
 
 
 @dataclass(frozen=True)
@@ -127,6 +161,8 @@ class Event:
     corrects: str | None = None
     replacement: str | None = None
     baseline_suspended: bool = False
+    replay_introduction: bool = False
+    first_listing: FirstListing | None = None
 
     def __post_init__(self):
         _text(self.id)
@@ -149,6 +185,9 @@ class Event:
         elif self.corrects is not None or self.replacement is not None:
             raise ValueError("Correction metadata requires a correction event")
         operation = self.replacement if self.operation == "correction" else self.operation
+        if type(self.replay_introduction) is not bool or (
+                (self.replay_introduction or self.first_listing is not None) and operation != "new"):
+            raise ValueError("First listing requires a new event")
         names = {field.name for field in self.patch}
         if len(names) != len(self.patch):
             raise ValueError("Duplicate field in event patch")
@@ -176,9 +215,7 @@ class Edition:
     def __post_init__(self):
         for value in (self.id, self.notice, self.publisher, self.parser_version, self.url):
             _text(value)
-        parsed = urlsplit(self.url)
-        if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
-            raise ValueError("Expected a public HTTPS source URL")
+        _public_url(self.url)
         parse_date(self.issued_date)
         parse_date(self.effective_date)
         _positive(self.sequence)
@@ -203,6 +240,7 @@ def _resolved_events(editions):
     events = {}
     replacements = {}
     event_ids = set()
+    verified_attachments = {}
     for edition in editions:
         attachments = {item.ordinal: item.sha256 for item in edition.attachments}
         operations = set()
@@ -218,6 +256,18 @@ def _resolved_events(editions):
                 if locator.edition_id != edition.id or attachments.get(locator.attachment) != locator.sha256:
                     raise ValueError(f"Unresolved event evidence: {event.id}")
             effective = event.effective_date or edition.effective_date
+            if event.first_listing is not None:
+                proof = event.first_listing.evidence
+                digest = (attachments.get(proof.attachment) if proof.edition_id == edition.id
+                          else verified_attachments.get((proof.edition_id, proof.attachment)))
+                if digest != proof.sha256 or event.first_listing.date > effective:
+                    raise ValueError(f"Unresolved first listing: {event.id}")
+            for field in event.patch:
+                if field.uncertainty is not None:
+                    prior = field.uncertainty.prior
+                    if (verified_attachments.get((prior.edition_id, prior.attachment)) != prior.sha256
+                            or field.uncertainty.evaluation_from != effective):
+                        raise ValueError(f"Unresolved field uncertainty: {event.id}")
             if (edition.kind == "full") != (event.operation == "baseline"):
                 raise ValueError(f"Event incompatible with edition kind: {event.id}")
             if edition.kind == "full" and effective != edition.effective_date:
@@ -244,6 +294,7 @@ def _resolved_events(editions):
                 )
             else:
                 events[event.id] = (event, effective, edition.id)
+        verified_attachments.update({(edition.id, ordinal): digest for ordinal, digest in attachments.items()})
     return (
         (replacements.get(event.id, event), effective)
         for event, effective, _ in events.values()
@@ -258,6 +309,7 @@ class Ledger:
     scope: str
     covered_until: str
     editions: tuple[Edition, ...]
+    covered_from: str | None = None
 
     def __post_init__(self):
         for value in (self.feed_id, self.regime, self.scheme, self.scope):
@@ -265,8 +317,12 @@ class Ledger:
         parse_date(self.covered_until)
         if not self.editions or self.editions[0].kind != "full":
             raise ValueError("Ledger requires a full baseline")
-        if self.covered_until <= self.editions[0].effective_date:
-            raise ValueError("Ledger coverage must extend beyond its baseline")
+        baseline = self.editions[0].effective_date
+        if self.covered_from is None:
+            object.__setattr__(self, "covered_from", baseline)
+        parse_date(self.covered_from)
+        if not baseline <= self.covered_from < self.covered_until:
+            raise ValueError("Ledger requires a nonempty coverage window on or after the baseline")
         ids = set()
         previous_issue = ""
         for sequence, edition in enumerate(self.editions, 1):
@@ -277,10 +333,10 @@ class Ledger:
             ids.add(edition.id)
             previous_issue = edition.issued_date
 
-    def replay(self, as_of: str) -> tuple[Segment, ...]:
+    def _transitions(self, as_of, value=None):
         parse_date(as_of)
         baseline = self.editions[0].effective_date
-        if not baseline <= as_of < self.covered_until:
+        if not self.covered_from <= as_of < self.covered_until:
             raise ValueError("Date outside verified ledger coverage")
         transitions = defaultdict(list)
         for event, effective in _resolved_events(self.editions):
@@ -288,18 +344,41 @@ class Ledger:
                 raise ValueError(f"Delta must follow the baseline: {event.id}")
             if (event.key.regime, event.key.scheme) != (self.regime, self.scheme):
                 raise ValueError(f"Event outside ledger regime or scheme: {event.id}")
-            transitions[event.key].append((effective, event.order or 0, event))
+            if value is None or event.key.value == value:
+                transitions[event.key].append((effective, event.order or 0, event))
+        for events in transitions.values():
+            events.sort(key=lambda item: item[:2])
+        return transitions
 
+    def code_states(self, value, as_of):
+        parse_date(as_of)
+        if not self.covered_from <= as_of < self.covered_until:
+            return frozenset()
+        states = set()
+        for key, events in self._transitions(as_of, value).items():
+            segment = _replay_key(key, events, as_of, self.covered_until)
+            if segment is not None:
+                states.add(segment.status)
+            else:
+                effective, _, first = events[0]
+                if (first.operation == "new" and effective < self.covered_until
+                        and (not first.replay_introduction or (first.first_listing is not None
+                             and first.first_listing.date == effective))):
+                    states.add("before_start")
+        return frozenset(states)
+
+    def replay(self, as_of: str, *, include_ended=False) -> tuple[Segment, ...]:
         segments = []
-        for key, events in sorted(transitions.items()):
+        for key, events in sorted(self._transitions(as_of).items()):
             result = _replay_key(key, events, as_of, self.covered_until)
-            if result is not None:
+            if result is not None and (include_ended or result.status != "ended"):
+                if result.key.valid_from < self.covered_from:
+                    result = replace(result, key=replace(result.key, valid_from=self.covered_from))
                 segments.append(result)
         return tuple(segments)
 
 
 def _replay_key(key, events, as_of, covered_until):
-    events.sort(key=lambda item: item[:2])
     status = "absent"
     fields = {}
     previous_date, previous_order = "", 0
@@ -336,9 +415,11 @@ def _replay_key(key, events, as_of, covered_until):
             covered_until = min(covered_until, effective)
         previous_date, previous_order = effective, order
 
-    if selected is None or selected[2] == "absent":
+    if selected is None:
         return None
     start, event, status, assignments = selected
+    if status == "absent":
+        status = "ended"
     return Segment(CodeKey(key, start, covered_until), event.id, status, event.evidence,
                    assignments, event.effective_evidence)
 
@@ -347,14 +428,19 @@ def _locator(data):
     return Locator(**data)
 
 
-def _assignment(*, evidence, **data):
-    return Assignment(evidence=_locator(evidence), **data)
+def _assignment(*, evidence, uncertainty=None, **data):
+    if uncertainty is not None:
+        uncertainty = FieldUncertainty(**{**uncertainty, "prior": _locator(uncertainty["prior"]),
+                                         "conflicting": _locator(uncertainty["conflicting"])})
+    return Assignment(evidence=_locator(evidence), uncertainty=uncertainty, **data)
 
 
-def _event(*, key, evidence, patch=(), effective_evidence=None, **data):
+def _event(*, key, evidence, patch=(), effective_evidence=None, first_listing=None, **data):
+    if first_listing is not None:
+        first_listing = FirstListing(first_listing["date"], _locator(first_listing["evidence"]))
     return Event(key=Identity(**key), evidence=_locator(evidence),
                  effective_evidence=_locator(effective_evidence) if effective_evidence is not None else None,
-                 patch=tuple(_assignment(**field) for field in patch), **data)
+                 patch=tuple(_assignment(**field) for field in patch), first_listing=first_listing, **data)
 
 
 def _edition(*, attachments, events, **data):

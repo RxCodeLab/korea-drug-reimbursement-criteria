@@ -144,9 +144,38 @@ def test_cli_replays_one_code():
         check=True, capture_output=True, text=True,
     )
     output = json.loads(result.stdout)
-    assert output["count"] == 1
+    assert output == {"count": 1}
+
+
+@pytest.fixture
+def replay_audit(tmp_path, monkeypatch):
+    from drug_criteria.verify import audit_output
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text("data/raw/\n")
+    monkeypatch.setattr(audit_output, "BASE", tmp_path)
+    return tmp_path / "data/raw/material-audit/history/replay.json"
+
+
+def test_cli_writes_detail_atomically_only_under_private_audit(replay_audit, monkeypatch, capsys):
+    from drug_criteria.cli import replay_ledger
+
+    replay_audit.parent.mkdir(parents=True)
+    original = replay_audit.parents[4] / "original.json"
+    original.write_text("fixture")
+    replay_audit.hardlink_to(original)
+    argv = ["replay_ledger", str(FIXTURE), "--as-of", "20260308", "--code", "00003", "--private-output"]
+    monkeypatch.setattr(sys, "argv", [*argv, str(replay_audit)])
+    replay_ledger.main()
+    assert json.loads(capsys.readouterr().out) == {"count": 1}
+    output = json.loads(replay_audit.read_text())
     assert output["segments"][0]["key"]["valid_to"] == "20260309"
     assert output["editions"][1]["notice"] == "2026-2"
+    assert original.read_text() == "fixture"
+    monkeypatch.setattr(sys, "argv", [*argv, str(original)])
+    with pytest.raises(SystemExit, match="1"):
+        replay_ledger.main()
+    assert not capsys.readouterr().out
 
 
 def test_copayment_scope_decimal_and_nested_attachment():
@@ -158,3 +187,84 @@ def test_copayment_scope_decimal_and_nested_attachment():
     rate = assignments(hospital)["rate"]
     assert (rate.value, rate.unit) == ("40.5", "percent")
     assert (rate.evidence.member, rate.evidence.row, rate.evidence.column) == ("schedule.xlsx", 9, 3)
+
+
+@pytest.mark.parametrize(("date", "code", "state"), [
+    ("20260308", "00003", "시행 중"),
+    ("20260309", "00003", "종료"),
+    ("20260101", "00003", "해당일 확인 불가"),
+    ("20260308", "00000", "해당일 확인 불가"),
+])
+def test_cli_reports_code_state(date, code, state, replay_audit, monkeypatch, capsys):
+    from drug_criteria.cli import replay_ledger
+
+    args = ["replay_ledger", str(FIXTURE), "--as-of", date, "--code", code, "--state"]
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit, match="2"):
+        replay_ledger.main()
+    assert code not in capsys.readouterr().out
+    monkeypatch.setattr(sys, "argv", [*args, "--private-output", str(replay_audit)])
+    replay_ledger.main()
+    assert not capsys.readouterr().out
+    assert json.loads(replay_audit.read_text())["state"] == state
+
+
+def test_state_distinguishes_in_window_start_end_gap_and_outside_coverage(data):
+    from drug_criteria.cli.replay_ledger import code_state
+
+    baseline, delta, _ = data["editions"]
+    first = dict(baseline, effective_date="20200901", issued_date="20200826", events=[])
+    new = next(event for event in delta["events"] if event["operation"] == "new")
+    second = dict(delta, effective_date="20201001", issued_date="20200925",
+                  events=[dict(new, key=dict(new["key"], value="B3030033"))])
+    continuous = ledger_from_json(**{**data, "editions": [first, second], "covered_until": "20201101"})
+    assert code_state(continuous, "B3030033", "20200930") == "시행 전"
+    assert code_state(continuous, "B3030033", "20201001") == "시행 중"
+    assert code_state(continuous, "B3030033", "20201101") == "해당일 확인 불가"
+    clipped = ledger_from_json(**{**data, "covered_from": "20260310"})
+    assert code_state(clipped, "00003", "20260311") == "종료"
+    full = dict(first, effective_date="20260401", issued_date="20260401")
+    separate = ledger_from_json(**{**data, "editions": [full], "covered_until": "20260501"})
+    assert code_state(separate, "00003", "20260401") == "해당일 확인 불가"
+
+
+def test_documented_october_window_reuses_september_baseline(data):
+    contract = Path(__file__).parents[1] / "drug_criteria" / "contracts" / "ledger_contract.md"
+    document = contract.read_text()
+    for field in ("covered_from", "replay_introduction", "first_listing", "uncertainty"):
+        assert f"`{field}`" in document
+    example_section = document.split("### Clipped October view", 1)[1]
+    example = json.loads(example_section.split("```json", 1)[1].split("```", 1)[0])
+    baseline = data["editions"][0]
+    baseline.update(issued_date="20200827", effective_date="20200901")
+    original = {**data, "editions": [baseline], "covered_until": example["covered_until"]}
+    assert segment(ledger_from_json(**original), "20200930").key.valid_from == "20200901"
+    clipped = ledger_from_json(**{**original, **example})
+    with pytest.raises(ValueError):
+        clipped.replay("20200930")
+    assert segment(clipped, "20201001").key.valid_from == "20201001"
+    with pytest.raises(ValueError):
+        clipped.replay("20201101")
+
+
+@pytest.mark.parametrize("listed,day", [
+    ("20200910", "20200911"),
+    ("20200930", "20200930"),
+    (None, "20200930"),
+])
+def test_listing_only_cannot_open_an_operative_span(data, listed, day):
+    from drug_criteria.cli.replay_ledger import code_state
+
+    baseline, delta, _ = data["editions"]
+    baseline.update(effective_date="20200901", issued_date="20200826", events=[])
+    new = next(event for event in delta["events"] if event["operation"] == "new")
+    delta.update(effective_date="20201001", issued_date="20200925", events=[new])
+    new["replay_introduction"] = True
+    if listed is not None:
+        new["first_listing"] = {"date": listed, "evidence": new["evidence"]}
+    ledger = ledger_from_json(**{**data, "editions": [baseline, delta], "covered_until": "20201101"})
+    code = new["key"]["value"]
+    assert code_state(ledger, code, day) == "해당일 확인 불가"
+    assert not ledger.replay(day)
+    assert code_state(ledger, code, "20201001") == "시행 중"
+    assert {segment.key.valid_from for segment in ledger.replay("20201001")} == {"20201001"}

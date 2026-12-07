@@ -1,4 +1,5 @@
 import json
+from fnmatch import fnmatchcase
 import os
 import re
 import shutil
@@ -28,8 +29,8 @@ AUDIT = "Audit collected data for leaked secrets"
 COLLECTION_ONLY = "github.event_name != 'push'"
 
 
-def _workflow() -> dict:
-    document = yaml.safe_load(_source())
+def _workflow(path=WORKFLOW) -> dict:
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
     if True in document:
         document["on"] = document.pop(True)
     return document
@@ -120,6 +121,82 @@ def test_push_builds_from_cache_and_collection_still_runs_on_schedule_and_dispat
         assert "if" not in step and not step.get("continue-on-error")
     assert "--require-series --hira-book-mode links" in _step("build", "Build static search")["run"]
 
+def test_material_audit_is_a_merge_check_independent_of_publication(tmp_path):
+    audit_path = WORKFLOW.with_name("material-audit.yml")
+    workflow = _workflow(audit_path)
+    assert {"pull_request", "merge_group", "push"} == workflow["on"].keys()
+    assert all("paths" not in (event or {}) for event in workflow["on"].values())
+    steps = {step["name"]: step for step in workflow["jobs"]["material-audit"]["steps"] if "name" in step}
+    audit = steps["Run pinned material workbook audit"]
+    assert audit["if"] == "steps.material_paths.outputs.changed == 'true'"
+    assert audit["run"] == "sh scripts/test_material_workbooks.sh"
+
+    publication = _workflow()
+    assert "material-audit" not in str(publication["jobs"])
+    assert "requirements-audit.txt" not in _step("build", "Install dependencies")["run"]
+    root = WORKFLOW.parents[2]
+    requirements = (root / "requirements-audit.txt").read_text().splitlines()
+    assert {"openpyxl==3.1.5", "jsonschema==4.26.0"} <= set(requirements)
+    runner = (root / "scripts/test_material_workbooks.sh").read_text()
+    assert "-r requirements-audit.txt" in runner
+    assert "tests/test_material_ledger_build.py" in runner
+    assert "tests/test_workflow.py::test_material_audit_is_a_merge_check_independent_of_publication" in runner
+    publication_tests = _step("build", "Run tests")["run"]
+    for ignored in ("--ignore-glob='tests/test_material*.py'", "--ignore=tests/test_ledger.py",
+                    "--ignore=tests/test_eval_search.py", "--ignore=tests/test_shadow_benefit.py",
+                    "--deselect=tests/test_workflow.py::test_material_audit_is_a_merge_check_independent_of_publication"):
+        assert ignored in publication_tests
+
+    paths = publication["on"]["push"]["paths"]
+
+    def triggers_publication(path):
+        applicable = [pattern for pattern in paths if pattern != "*.py" or "/" not in path]
+        matches = [not pattern.startswith("!") for pattern in applicable
+                   if fnmatchcase(path, pattern.removeprefix("!"))]
+        return bool(matches and matches[-1])
+
+    for path in (".github/workflows/material-audit.yml", "requirements-audit.txt", "pytest.ini",
+                 "scripts/audit_material_current.py", "eval/queries_v1.jsonl",
+                 "drug_criteria/parsing/material_full.py", "drug_criteria/verify/material_current.py",
+                 "drug_criteria/search/evaluation.py", "tests/test_material_workbooks.py",
+                 "drug_criteria/contracts/ledger_contract.md", "tests/fixtures/ledger/tariff.json"):
+        assert not triggers_publication(path), path
+    assert triggers_publication("drug_criteria/parsing/benefit.py")
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q")
+    commit = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit")
+    git(*commit, "--allow-empty", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    check = steps["Check for material audit changes"]["run"]
+    output = tmp_path / "output"
+    for path, expected in (
+        ("README.md", "false"),
+        ("scripts/audit_material_current.py", "true"),
+        ("eval/queries_v1.jsonl", "true"),
+        ("drug_criteria/parsing/benefit.py", "true"),
+        ("drug_criteria/parsing/documents.py", "true"),
+        ("drug_criteria/sources/law/benefit.py", "true"),
+        ("drug_criteria/sources/law/renditions.py", "true"),
+        ("drug_criteria/sources/hira/cache.py", "true"),
+        ("drug_criteria/ingest/drug.py", "true"),
+        ("tests/conftest.py", "true"),
+        ("drug_criteria/cli/ingest.py", "true"),
+        ("tests/fixtures/ledger/tariff.json", "true"),
+    ):
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.touch()
+        git("add", path)
+        git(*commit, "-qm", "change")
+        head = git("rev-parse", "HEAD")
+        subprocess.run(["bash", "-e", "-c", check], cwd=tmp_path, check=True,
+                       env={**os.environ, "BEFORE": base, "GITHUB_SHA": head, "GITHUB_EVENT_NAME": "push",
+                            "GITHUB_OUTPUT": str(output)})
+        assert output.read_text().splitlines()[-1] == f"changed={expected}", path
+        base = head
 
 def test_supplement_collection_failure_blocks_publication():
     steps = [step.get("name") for step in _steps("build")]

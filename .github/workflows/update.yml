@@ -14,6 +14,27 @@ on:
       - requirements.txt
       - requirements-semantic.txt
       - tests/**
+      - "!drug_criteria/cli/audit_material_*.py"
+      - "!drug_criteria/cli/build_material_*.py"
+      - "!drug_criteria/cli/eval_search.py"
+      - "!drug_criteria/cli/link_material_criteria.py"
+      - "!drug_criteria/cli/measure_material_ledger.py"
+      - "!drug_criteria/cli/replay_ledger.py"
+      - "!drug_criteria/cli/shadow_benefit.py"
+      - "!drug_criteria/contracts/ledger.py"
+      - "!drug_criteria/contracts/ledger_contract.md"
+      - "!drug_criteria/l1/benefit_succession.py"
+      - "!drug_criteria/l1/ledger_schedule.py"
+      - "!drug_criteria/l1/material_*.py"
+      - "!drug_criteria/parsing/material_*.py"
+      - "!drug_criteria/search/evaluation*.py"
+      - "!drug_criteria/verify/audit_output.py"
+      - "!drug_criteria/verify/material_*.py"
+      - "!tests/fixtures/ledger/**"
+      - "!tests/test_eval_search.py"
+      - "!tests/test_ledger.py"
+      - "!tests/test_material*.py"
+      - "!tests/test_shadow_benefit.py"
   workflow_dispatch:
     inputs:
       law_changes_since:
@@ -117,7 +138,11 @@ jobs:
       - name: Run tests
         env:
           RHWP_BIN: rhwp
-        run: python -m pytest -q --import-mode=importlib
+        run: >-
+          python -m pytest -q --import-mode=importlib
+          --ignore-glob='tests/test_material*.py' --ignore=tests/test_ledger.py
+          --ignore=tests/test_eval_search.py --ignore=tests/test_shadow_benefit.py
+          --deselect=tests/test_workflow.py::test_material_audit_is_a_merge_check_independent_of_publication
       # 검색 스크립트(drug_criteria/site/assets/search-core.js)는 파이썬 테스트가 닿지 않으므로 Node 내장
       # 러너로 따로 돌린다. 외부 의존성이 없어 setup-node 없이 러너 기본 node로 충분하다.
       - name: Run search script tests

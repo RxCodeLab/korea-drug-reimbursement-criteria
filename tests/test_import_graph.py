@@ -18,12 +18,18 @@ CLI_MODULES = {
         "adjacent",
         "audit_attachment_cache",
         "audit_hira_drug",
+        "audit_material_bridges",
+        "audit_material_current",
+        "build_material_history",
+        "build_material_ledger",
+        "build_material_ledger_sample",
         "build_mfds_db",
         "build_semantic_preview",
         "build_site",
         "consolidate_benefit",
         "consolidate_drug",
         "embed_items",
+        "eval_search",
         "fetch_hira",
         "fetch_law",
         "fetch_law_benefit",
@@ -31,6 +37,8 @@ CLI_MODULES = {
         "fetch_qa_sources",
         "hira_drug",
         "ingest",
+        "link_material_criteria",
+        "measure_material_ledger",
         "ontology",
         "outline_export",
         "parse_benefit",
@@ -47,7 +55,7 @@ IMPLEMENTATION_ENTRIES = {
     "sources.law.drug",
 }
 PURE_MODULES = {
-    "ontology.aliases", "rules.compare", "rules.evaluate", "l1.benefit_succession",
+    "ontology.aliases", "rules.compare", "rules.evaluate", "l1.benefit_succession", "l1.ledger_schedule",
     "contracts.coverage_dates", "contracts.coverage_display", "contracts.ledger",
     "contracts.hira_records", "contracts.site_series", "parsing.hira_dates",
     "contracts.drug_l1", "contracts.law_fields",
@@ -71,8 +79,49 @@ UNSAFE_NAMES = {
 }
 
 ALLOWED_IMPORTS = {
-    "cli.replay_ledger": {"contracts.ledger", "infra.common", "storage.l1"},
+    "cli.audit_material_bridges": {"infra.common", "verify.material_bridges"},
+    "cli.audit_material_current": {"infra.common", "verify.audit_output", "verify.material_current"},
+    "cli.build_material_history": {"infra.common", "l1.material_history", "verify.audit_output",
+                                   "verify.material_history", "verify.material_snapshot"},
+    "cli.build_material_ledger": {"infra.common", "verify.audit_output", "verify.material_snapshot"},
+    "cli.build_material_ledger_sample": {"infra.common", "l1.material_sample", "verify.audit_output"},
+    "cli.eval_search": {"search.evaluation"},
+    "cli.link_material_criteria": {"infra.common", "parsing.documents", "site.criterion", "site.data",
+                                   "verify.audit_output", "verify.material_relations", "verify.series"},
+    "cli.measure_material_ledger": {"contracts.ledger", "infra.common", "verify.material_measurements"},
+    "cli.replay_ledger": {"contracts.coverage_dates", "contracts.ledger", "infra.common", "storage.l1",
+                          "verify.audit_output"},
     "contracts.ledger": {"contracts.coverage_dates"},
+    "l1.ledger_schedule": set(),
+    "l1.material_history": {"l1.material_ledger", "parsing.material_full"},
+    "l1.material_ledger": {"parsing.material_full", "parsing.material_fx_annex"},
+    "l1.material_sample": {"l1.material_ledger", "parsing.material_sample", "parsing.material_workbook"},
+    "parsing.material_bridge_annex": {"parsing.material_workbook"},
+    "parsing.material_december_annex": {"parsing.material_hira_reference", "parsing.material_workbook"},
+    "parsing.material_full": {"parsing.material_workbook"},
+    "parsing.material_fx_annex": {"parsing.material_workbook"},
+    "parsing.material_hira_reference": {"parsing.material_workbook"},
+    "parsing.material_sample": {"parsing.material_hira_reference", "parsing.material_workbook"},
+    "parsing.material_workbook": {"contracts.coverage_dates"},
+    "search.evaluation": {"contracts.coverage_dates", "search.evaluation_inputs", "search.evaluation_legacy",
+                           "search.evaluation_records", "search.local", "storage.search_records"},
+    "search.evaluation_inputs": {"search.evaluation_records"},
+    "search.evaluation_legacy": {"search.evaluation_records", "search.local"},
+    "search.evaluation_records": set(),
+    "verify.audit_output": {"contracts.paths"},
+    "verify.material_bridges": {"l1.material_history", "l1.material_ledger", "parsing.material_bridge_annex",
+                                "parsing.material_full", "parsing.material_hira_reference"},
+    "verify.material_current": {"parsing.material_december_annex", "parsing.material_hira_reference",
+                                "parsing.material_workbook", "verify.material_measurements"},
+    "verify.material_history": {"contracts.ledger", "l1.ledger_schedule", "l1.material_history",
+                                "l1.material_ledger", "verify.material_measurements", "verify.material_snapshot"},
+    "verify.material_measurements": {"l1.ledger_schedule", "l1.material_ledger", "parsing.material_full",
+                                     "parsing.material_hira_reference", "parsing.material_workbook"},
+    "verify.material_relations": {"contracts.ledger", "infra.common", "l1.benefit_inputs", "l1.benefit_records",
+                                  "l1.benefit_succession", "l1.ledger_schedule", "l1.material_history",
+                                  "l1.material_ledger", "parsing.documents", "verify.material_history",
+                                  "verify.material_snapshot"},
+    "verify.material_snapshot": {"contracts.ledger", "l1.material_ledger"},
     "cli.adjacent": {"l1.adjacent", "l1.drug_price", "sources.law.adjacent"},
     "l1.drug_price": {"infra.common", "l1.adjacent", "parsing.documents", "parsing.drug_price", "sources.law.adjacent",
                       "sources.law.benefit", "storage.l1"},
@@ -503,6 +552,7 @@ def import_graph(modules):
     for module, tree in modules.items():
         imports = set(imported_modules(module, tree))
         assert not any(name.partition(".")[0] == "importlib" for name in imports), module
+        assert not any(name.partition(".")[0] == "scripts" for name in imports), module
         assert all(not isinstance(node, ast.Name) or node.id != "__import__" for node in ast.walk(tree)), module
         graph[module] = (set(project_imports(imports)) & modules.keys()) - {module}
 
@@ -551,6 +601,14 @@ def test_main_entries_are_classified(modules):
     implementations = {f"{PACKAGE}.{name}" for name in IMPLEMENTATION_ENTRIES}
     expected = CLI_MODULES | implementations | ROOT_SHIMS
     assert entries == expected, sorted(entries ^ expected)
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "scripts").glob("*.py")), ids=lambda path: path.name)
+def test_script_delegates_to_one_cli(path):
+    target = f"{PACKAGE}.cli.{path.stem}"
+    assert target in CLI_MODULES
+    expected = ast.parse(f'from {target} import main\nif __name__ == "__main__":\n    main()')
+    assert ast.dump(ast.parse(path.read_text())) == ast.dump(expected)
 
 
 def test_pure_modules_have_no_io(modules):

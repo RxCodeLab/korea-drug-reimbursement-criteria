@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import date, timedelta
 import re
 
 
@@ -53,3 +54,20 @@ def compare_succession(prior, observation, revised, *, reviewed_scope, instructi
             or set(observation.locator.cells) & set(revised.locator.cells)):
         return "dated_conflict"
     return "succession"
+
+
+def succession_acceptance(boundary, prior, revised, observation, paths):
+    previous_day = (date.fromisoformat(boundary) - timedelta(days=1)).strftime("%Y%m%d")
+    expected = {previous_day: prior["revision_id"], boundary: revised["revision_id"]}
+    members = (dict(prior, valid_to=boundary), revised, observation)
+    if len({row["revision_id"] for row in members}) != len(members) or set(paths) != {row["revision_id"] for row in members}:
+        raise ValueError("승계의 이력 링크가 누락되었습니다.")
+    if len(set(paths.values())) != len(members) or any(not path for path in paths.values()):
+        raise ValueError("승계의 이력 링크를 구분할 수 없습니다.")
+    for day, revision in expected.items():
+        applicable = [row["revision_id"] for row in members if row["status"] == "in_force" and row["valid_from"]
+                      and row["valid_from"] <= day and (row["valid_to"] is None or day < row["valid_to"])]
+        if applicable != [revision]:
+            raise ValueError("승계 경계 양쪽에서 적용 개정을 하나씩 확인해야 합니다.")
+    return {"old_end_exclusive": boundary, "new_start_inclusive": boundary,
+            "corroborating_observation": observation["revision_id"], "checks": expected, "historical_paths": paths}

@@ -1,0 +1,55 @@
+name: Material workbook audit
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  material-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check for material audit changes
+        id: material_paths
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        shell: bash
+        run: |
+          paths=(
+            .github/workflows/material-audit.yml requirements.txt requirements-audit.txt pytest.ini
+            'eval/queries_v1.*' 'scripts/*material*.py' scripts/test_material_workbooks.sh
+            'tests/test_material*.py' tests/test_ledger.py tests/test_eval_search.py
+            tests/test_import_graph.py tests/test_shadow_benefit.py tests/test_workflow.py
+            tests/conftest.py tests/fixtures/ledger drug_criteria/__init__.py
+            drug_criteria/ingest drug_criteria/sources/hira drug_criteria/cli/ingest.py
+            'drug_criteria/cli/*material*.py' drug_criteria/cli/eval_search.py
+            drug_criteria/cli/replay_ledger.py drug_criteria/cli/shadow_benefit.py
+            drug_criteria/contracts drug_criteria/infra drug_criteria/l1 drug_criteria/parsing
+            drug_criteria/search drug_criteria/site drug_criteria/sources/law
+            drug_criteria/storage drug_criteria/verify
+          )
+          if [[ -z "$BEFORE" || "$BEFORE" =~ ^0+$ ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "${paths[@]}"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$?" == 1 ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            exit 1
+          fi
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: steps.material_paths.outputs.changed == 'true'
+        with:
+          python-version: "3.12"
+      - name: Run pinned material workbook audit
+        if: steps.material_paths.outputs.changed == 'true'
+        run: sh scripts/test_material_workbooks.sh

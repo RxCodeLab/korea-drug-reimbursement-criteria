@@ -1,7 +1,6 @@
 import argparse
 import json
 from collections import Counter, defaultdict
-from datetime import date, timedelta
 from graphlib import TopologicalSorter
 from hashlib import sha256
 from pathlib import Path
@@ -10,12 +9,12 @@ from drug_criteria.infra.checked_files import write_checked_json
 from drug_criteria.infra.common import file_sha256
 from drug_criteria.l1.benefit_inputs import parse_notice
 from drug_criteria.l1.benefit_records import key_text
-from drug_criteria.l1.benefit_succession import CriterionFact, SourceLocator, compare_succession
+from drug_criteria.l1.benefit_succession import CriterionFact, SourceLocator, compare_succession, succession_acceptance
 from drug_criteria.l1.mohw_benefit import consolidate
 from drug_criteria.parsing.benefit import PARSER_VERSION, SHADOW_PARSER_VERSION, compact, comparison_with_layout, instruction_targets
-from drug_criteria.parsing.documents import RHWP_VERSION, _rhwp_executable, _rhwp_json
+from drug_criteria.parsing.documents import RHWP_VERSION, checked_hwp_tables, rhwp_source_digest
 from drug_criteria.site.build import build_output
-from drug_criteria.site.criterion import criterion_catalog
+from drug_criteria.site.criterion import criterion_catalog, criterion_history
 from drug_criteria.site.data import criteria_groups
 from drug_criteria.site.inputs import SiteInputs
 from drug_criteria.sources.law.benefit import version_dir
@@ -221,7 +220,7 @@ def check_section_reviews(sections, archived, notices, raw):
                 or prior["valid_to"] != revised["valid_from"] or revised["valid_from"] != checked["effective"]):
             raise ValueError("영역 검토와 원장 개정의 출처가 일치하지 않습니다")
         annex = checked["annex"]
-        tables = _rhwp_json(directory / attachment["stored_name"], "export-tables")["tables"]
+        tables = checked_hwp_tables(directory / attachment["stored_name"], attachment["sha256"])
         table, = (table for table in tables if table["index"] == annex["table"])
         cells = {(cell["row"], cell["col"]): cell["text"] for cell in table["cells"]}
         title, body = (cells[tuple(cell)] for cell in annex["cells"])
@@ -250,9 +249,7 @@ def inventory(rows, attachments):
                  for row in rows]
     groups = criteria_groups(documents)
     catalog = criterion_catalog(groups, {})
-    pages = {row["identity"]: row["path"] for row in catalog}
-    revisions = {item["sequence"].rsplit(":", 1)[-1]: f"{pages[item['identity']]}#revision-{number}"
-                 for group in groups for number, item in enumerate(group, 1)}
+    pages, revisions = criterion_history(groups, catalog)
     return documents, pages, revisions
 
 
@@ -311,18 +308,14 @@ def write_ledgers(output, baseline, candidate, archived, attachments, section_re
     if before_pages != {item: after_pages.get(item) for item in before_pages} or any(
             after_history.get(revision) != path for revision, path in before_history.items()):
         raise ValueError("기존 기준 또는 개정 이력 URL이 바뀌었습니다")
+    rows_by_revision = unique_index(archived, lambda row: row["revision_id"])
     for claim in succession:
-        before_revision, after_revision, observation = (claim[key][1] for key in ("from", "to", "observation"))
-        paths = {str(revision): before_history[revision]
-                 for revision in (before_revision, after_revision, observation)}
+        revisions = [claim[key][1] for key in ("from", "to", "observation")]
+        paths = {str(revision): before_history[revision] for revision in revisions}
         if any(after_history.get(revision) != path for revision, path in paths.items()):
             raise ValueError("승계 검토 중 이력 주소가 바뀌었습니다")
-        previous_date = (date.fromisoformat(claim["effective"]) - timedelta(days=1)).strftime("%Y%m%d")
-        claim["applicability"] = {"old_end_exclusive": claim["effective"],
-                                  "new_start_inclusive": claim["effective"],
-                                  "corroborating_observation": observation,
-                                  "checks": {previous_date: before_revision, claim["effective"]: after_revision},
-                                  "historical_paths": paths}
+        claim["applicability"] = succession_acceptance(claim["effective"],
+                                                       *(rows_by_revision[revision] for revision in revisions), paths)
     history = defaultdict(list)
     for revision, path in sorted(before_history.items()):
         history[path.split("#", 1)[0]].append({"revision": revision, "path": path})
@@ -368,7 +361,7 @@ def main():
     discovered, added = set(), set()
     baseline, strict, overlay, cached = {}, {}, {}, {}
     attachments = {}
-    manifest = {"extractor": {"version": RHWP_VERSION, "sha256": file_sha256(Path(_rhwp_executable()))},
+    manifest = {"extractor": {"version": RHWP_VERSION, "sha256": rhwp_source_digest()},
                 "baseline_parser": PARSER_VERSION, "strict_parser": SHADOW_PARSER_VERSION,
                 "versions_sha256": file_sha256(versions), "archive_sha256": file_sha256(archive),
                 "review_sha256": file_sha256(args.review), "conflicts_sha256": file_sha256(args.conflicts),
@@ -390,7 +383,7 @@ def main():
         def tables_for(ordinal):
             attachment, = [row for row in source_attachments if row["ordinal"] == ordinal]
             path = manifest_path.parent / attachment["stored_name"]
-            return {table["index"]: table for table in _rhwp_json(path, "export-tables")["tables"]}
+            return {table["index"]: table for table in checked_hwp_tables(path, attachment["sha256"])}
 
         checked_failures = check_archived_failures(cached[seq], tables_for)
         for record in source_attachments:
