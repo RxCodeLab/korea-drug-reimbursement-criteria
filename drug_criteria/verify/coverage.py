@@ -11,6 +11,7 @@ from drug_criteria.contracts.coverage_display import BENEFIT_SERIES, benefit_pat
 from drug_criteria.contracts.paths import DATA
 from drug_criteria.contracts.site_series import SERIES_FIELDS
 from drug_criteria.infra.common import file_sha256, validate_credential_fields
+from drug_criteria.l1.benefit_succession import CriterionFact, SourceLocator, compare_succession, succession_acceptance
 from drug_criteria.verify.series import (
     COMPILATION_URL, GUIDELINE_DIGEST, GUIDELINE_URL, ONC_DIGEST, ONC_SECTION_ALIASES, GUIDELINE_EDITION, ONC_EDITION,
 )
@@ -18,6 +19,9 @@ from drug_criteria.verify.series import (
 
 REGISTRY = DATA / "coverage" / "registry.json"
 HISTORY_CONFLICTS = REGISTRY.with_name("history_conflicts.json")
+BENEFIT_SUCCESSIONS = REGISTRY.with_name("benefit_successions.json")
+SUCCESSION_FIELDS = {"applicability", "decision", "effective", "from", "observation", "reviewed_on", "source", "to"}
+REVIEWED_CROSS_DOMAIN_PAIRS = {frozenset(("cc6b80bb09bea8ed", "15004de20c70c07f"))}
 REGISTRY_FIELDS = {
     "id", "label", "publisher", "official_url", "phase", "regime", "domains", "document_types",
     "collect_mode", "publish_mode", "status", "reuse_basis", "reference_history", "dependencies", "feeds",
@@ -181,6 +185,89 @@ def mark_benefit_conflicts(members, revision_sources, horizon, reviewed) -> None
                 proof["checked_through"] = min(proof["checked_through"], end)
 
 
+def succession_fact(document, entry, side, date):
+    version_id = document["version"]["행정규칙일련번호"].split(":")[0]
+    attachment, = document["attachments"]
+    locator = entry.get("source_locator") or {}
+    span = locator.get(side, locator)
+    title = title_display(entry["title"])
+    domain, _ = benefit_path(entry["series"], tuple(entry["class_header"].split(" › ")))
+    return CriterionFact(title, title, domain, sha256(entry["body"].encode()).hexdigest(), date,
+                         SourceLocator(version_id, attachment["ordinal"], attachment["sha256"], span["table"],
+                                       tuple(span["rows"]), tuple(map(tuple, span["cells"])), side))
+
+
+def succession_paths(members, revision_sources, revisions):
+    paths = {}
+    for revision in revisions:
+        item = revision_sources[revision][1]["block_identity"]
+        ordered = sorted(((document["version"]["시행일자"], document["version"]["행정규칙일련번호"])
+                          for document, entry in revision_sources.values() if entry["block_identity"] == item),
+                         reverse=True)
+        sequence = revision_sources[revision][0]["version"]["행정규칙일련번호"]
+        number = next(index for index, (_, value) in enumerate(ordered, 1) if value == sequence)
+        paths[revision] = f'{members[item, revision]["page_path"]}#revision-{number}'
+    return paths
+
+
+def succession_link(member, path, effective):
+    return {"item_id": member["item_id"], "revision_id": member["revision_id"], "page_path": path,
+            "domain": member["domain"], "title_display": member["title_display"], "effective": effective}
+
+
+def adopt_benefit_successions(members, revision_sources, reviewed, conflicts) -> None:
+    message = "검토한 보험급여 승계 근거가 게시 개정과 일치하지 않습니다."
+    conflict_pairs = {frozenset(conflict["revision_ids"]) for conflict in conflicts}
+    adopted = set()
+    covered = conflict_pairs | {frozenset((claim.get("from", ("", ""))[1], claim.get("to", ("", ""))[1]))
+                                for claim in reviewed}
+    if any(pair <= revision_sources.keys() and pair not in covered for pair in REVIEWED_CROSS_DOMAIN_PAIRS):
+        raise ValueError("검토한 영역 간 승계 쌍이 승계나 이력 상충 어느 쪽에도 기록되지 않았습니다.")
+    for claim in reviewed:
+        if set(claim) != SUCCESSION_FIELDS or set(claim["source"]) != {"instruction", "revisions"}:
+            raise ValueError(message)
+        keys = [tuple(claim[field]) for field in ("from", "to", "observation")]
+        revisions = prior_id, revised_id, _ = [revision for _, revision in keys]
+        effective = claim["effective"]
+        if (len(set(revisions)) != 3 or adopted & set(revisions) or not set(revisions) <= revision_sources.keys()
+                or frozenset((prior_id, revised_id)) in conflict_pairs
+                or any(key not in members or revision_sources[key[1]][1]["block_identity"] != key[0] for key in keys)
+                or parse_date(effective) > parse_date(claim["reviewed_on"])):
+            raise ValueError(message)
+        prior, revised, observed = (revision_sources[revision] for revision in revisions)
+        if (prior[1]["valid_to"] or effective) != effective or (prior[1].get("unverified_from") or effective) < effective:
+            raise ValueError(message)
+        evidence = claim["source"]
+        instruction = canonical_json(evidence.get("instruction"))
+        if (canonical_json(evidence.get("revisions")) != canonical_json(
+                [benefit_conflict_source(*prior), benefit_conflict_source(*revised)])
+                or not any(instruction == canonical_json(row) for row in revised[0].get("checked_instructions", ()))
+                or evidence["instruction"]["attachment_sha256"] != revised[0]["attachments"][0]["sha256"]
+                or observed[0]["version"]["시행일자"] or revised[0]["version"]["시행일자"] != effective):
+            raise ValueError(message)
+        decision = compare_succession(
+            succession_fact(*prior, "new", prior[0]["version"]["시행일자"]),
+            succession_fact(*observed, "old", effective),
+            succession_fact(*revised, "new", effective),
+            reviewed_scope="same", instruction_checked=True)
+        if decision != claim["decision"] or decision != "succession":
+            raise ValueError(message)
+        rows = [{"revision_id": revision, "status": entry["status"],
+                 "valid_from": document["version"]["시행일자"] or None, "valid_to": entry["valid_to"] or None}
+                for revision, (document, entry) in zip(revisions, (prior, revised, observed))]
+        paths = succession_paths(members, revision_sources, revisions)
+        if canonical_json(succession_acceptance(effective, *rows, paths)) != canonical_json(claim["applicability"]):
+            raise ValueError(message)
+        adopted.update(revisions)
+        old, new = members[keys[0]], members[keys[1]]
+        if (old.get("conflicts") or new.get("conflicts") or "successor" in old or "predecessor" in new
+                or (old.get("valid_to") or effective) != effective):
+            raise ValueError(message)
+        old["valid_to"] = effective
+        old["successor"] = succession_link(new, paths[revised_id], effective)
+        new["predecessor"] = succession_link(old, paths[prior_id], effective)
+
+
 def approved_book_record(document: dict, entry: dict, page: str) -> dict:
     series = entry["series"]
     _, book_url, digest, offset, _ = BOOKS[series]
@@ -222,7 +309,7 @@ def note_source(source: dict, published: int, ledger_count: int | None, history:
 
 
 def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_count=0, as_of=None,
-                      reviewed_conflicts=None):
+                      reviewed_conflicts=None, reviewed_successions=None):
     sources = load_registry()
     as_of = as_of or today_kst()
     parse_date(as_of)
@@ -260,6 +347,10 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
         if reviewed_conflicts is None:
             reviewed_conflicts = json.loads(HISTORY_CONFLICTS.read_bytes())
         mark_benefit_conflicts(members, revision_sources, horizon, reviewed_conflicts)
+        if reviewed_successions is None:
+            reviewed_successions = json.loads(BENEFIT_SUCCESSIONS.read_bytes())
+        adopt_benefit_successions(members, revision_sources, validate_credential_fields(reviewed_successions),
+                                  reviewed_conflicts)
     by_id = {source["id"]: source for source in sources}
     for source in sources:
         note_source(source, 0, 0 if source["collect_mode"] == "uncollected" else None,

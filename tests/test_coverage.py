@@ -19,7 +19,7 @@ from drug_criteria.site.home import render_index_page
 from drug_criteria.site.inputs import SiteInputs
 from drug_criteria.site.urls import page_slugs
 from drug_criteria.verify.book_text import BookText, record_texts, source_texts
-from drug_criteria.verify.coverage import BOOKS, HISTORY_CONFLICTS, assemble_coverage, load_registry, validate_staged
+from drug_criteria.verify.coverage import BENEFIT_SUCCESSIONS, BOOKS, assemble_coverage, load_registry, validate_staged
 from drug_criteria.verify.series import series_document
 from tests.site_test_support import normalized_document
 
@@ -133,7 +133,7 @@ def series_inputs():
         }, series))
     publication = PublicationRecords([], [])
     content, books = assemble_coverage(publication, documents, notes, page_slugs, as_of="20261206",
-                                       reviewed_conflicts=[])
+                                       reviewed_conflicts=[], reviewed_successions=[])
     return content, books, SiteInputs([], [], {}, {}, "", None, documents, notes), (marker, derived)
 
 
@@ -209,9 +209,11 @@ def coil_inputs(series_inputs):
                      "class_header": domain, "title": "Detachable coil의 급여기준",
                      "valid_to": end}],
     } for item, revision, domain, start, end in revisions]
-    reviewed = json.loads(HISTORY_CONFLICTS.read_bytes())
-    evidence = reviewed[0]["source"]
-    for document, source in zip(documents, evidence["revisions"]):
+    succession, = json.loads(BENEFIT_SUCCESSIONS.read_bytes())
+    evidence = succession["source"]
+    reviewed = [{"revision_ids": [revisions[0][1], revisions[1][1]], "start": succession["effective"],
+                 "end": "20261130", "source": deepcopy(evidence), "reviewed_on": succession["reviewed_on"]}]
+    for document, source in zip(documents, [*evidence["revisions"], evidence["revisions"][1]]):
         _, _, revision = document["version"]["행정규칙일련번호"].partition(":")
         document["version"].update(발령번호=source["notice_number"],
                                    행정규칙일련번호=f'{source["version_id"]}:{revision}')
@@ -226,10 +228,10 @@ def coil_inputs(series_inputs):
     return inputs, documents, reviewed, revisions
 
 
-def test_coil_conflict_preserves_published_histories(tmp_path, coil_inputs):
-    inputs, documents, _, revisions = coil_inputs
+def test_unreviewed_coil_conflict_preserves_published_histories(tmp_path, coil_inputs):
+    inputs, documents, reviewed, revisions = coil_inputs
     content, _ = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
-                                   as_of="20261206")
+                                   as_of="20261206", reviewed_conflicts=reviewed, reviewed_successions=[])
     members = {member["revision_id"]: member for member in json.loads(content)["benefit_members"]}
     build_output(tmp_path / "public", replace(inputs, series_documents=documents, coverage=content))
     for item, revision, _, _, _ in revisions:
@@ -245,7 +247,7 @@ def test_coil_conflict_preserves_published_histories(tmp_path, coil_inputs):
         assert member_state(member, "20261201") == "해당일 확인 불가"
     with pytest.raises(ValueError, match="이력 상충 근거"):
         assemble_coverage(PublicationRecords([], []), documents[:1], inputs.series_notes, page_slugs,
-                          as_of="20261206")
+                          as_of="20261206", reviewed_conflicts=reviewed, reviewed_successions=[])
     assert all(member_state(observation, day) != "시행 중" for day in ("20191031", "20191101", "20200101"))
     assert 'data-conflicts=' in (tmp_path / "public" / old["page_path"]).read_text()
 
@@ -255,7 +257,7 @@ def test_coil_conflict_stays_unverified_after_review_when_notice_horizon_advance
     notes = deepcopy(inputs.series_notes)
     notes["mohw_benefit"]["checked_through"] = "20261202"
     content, _ = assemble_coverage(PublicationRecords([], []), documents, notes, page_slugs,
-                                   as_of="20261206", reviewed_conflicts=reviewed)
+                                   as_of="20261206", reviewed_conflicts=reviewed, reviewed_successions=[])
     members = {member["revision_id"]: member for member in json.loads(content)["benefit_members"]}
     for item, revision, _, _, _ in revisions[:2]:
         member = members[revision]
@@ -277,7 +279,89 @@ def test_coil_conflict_requires_exact_checked_evidence(coil_inputs, change):
         document["attachments"][0]["sha256"] = "4" * 64
     with pytest.raises(ValueError, match="이력 상충 근거"):
         assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
-                          as_of="20261206", reviewed_conflicts=reviewed)
+                          as_of="20261206", reviewed_conflicts=reviewed, reviewed_successions=[])
+
+
+def test_reviewed_coil_succession_closes_procedure_and_links_existing_pages(tmp_path, coil_inputs):
+    inputs, documents, reviewed, revisions = coil_inputs
+    documents = [*documents, *inputs.series_documents]
+    content, _ = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
+                                   as_of="20261206")
+    members = {member["revision_id"]: member for member in json.loads(content)["benefit_members"]}
+    old, new, observation = (members[revision] for _, revision, _, _, _ in revisions)
+    assert member_state(old, "20191031") == "시행 중"
+    assert member_state(old, "20191101") == "종료"
+    assert member_state(new, "20191031") == "시행 전"
+    assert member_state(new, "20191101") == "시행 중"
+    assert all(member_state(observation, day) != "시행 중" for day in ("20191031", "20191101", "20200101"))
+    assert not any("conflicts" in member for member in members.values())
+    procedure, material = (f"criteria/mohw-benefit-{item}.html" for item, *_ in revisions[:2])
+    assert old["successor"] == {"item_id": new["item_id"], "revision_id": new["revision_id"],
+                                "page_path": material + "#revision-1", "domain": "치료재료",
+                                "title_display": "Detachable coil의 급여기준", "effective": "20191101"}
+    assert old["valid_to"] == new["predecessor"]["effective"] == "20191101"
+    assert new["predecessor"]["page_path"] == procedure + "#revision-1"
+    assert "successor" not in observation and "predecessor" not in observation
+    output, unadopted = tmp_path / "public", tmp_path / "unadopted"
+    build_output(output, replace(inputs, series_documents=documents, coverage=content))
+    plain, _ = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
+                                 as_of="20261206", reviewed_conflicts=reviewed, reviewed_successions=[])
+    build_output(unadopted, replace(inputs, series_documents=documents, coverage=plain))
+    assert sorted(path.relative_to(output) for path in output.rglob("*")) == sorted(
+        path.relative_to(unadopted) for path in unadopted.rglob("*"))
+    procedure_page, material_page = ((output / path).read_text() for path in (procedure, material))
+    assert ('data-relation="successor" data-effective="20191101" data-status="선택한 진료일에는 이 기준이 '
+            '종료되고 치료재료 기준으로 이어졌습니다.">2019-11-01부터 이어지는 기준: <a href="mohw-benefit-'
+            f'{revisions[1][0]}.html#revision-1" data-coverage-link>Detachable coil의 급여기준 · 치료재료</a>'
+            ) in procedure_page
+    assert ('data-relation="predecessor" data-effective="20191101" data-status="선택한 진료일은 이 기준의 '
+            '시행 전입니다. 이전 행위 기준을 확인하세요.">2019-11-01 이전 기준: <a href="mohw-benefit-'
+            f'{revisions[0][0]}.html#revision-1" data-coverage-link>Detachable coil의 급여기준 · 행위</a>'
+            ) in material_page
+    assert 'data-start="20190801" data-end="20191101"' in procedure_page
+    for page in (procedure_page, material_page):
+        assert page.index('id="criterion-date-status"') < page.index("data-succession") < page.index(
+            "data-criterion-edition")
+        assert "querySelectorAll('[data-succession]')" in page
+    others = [path for path in (output / "criteria").iterdir()
+              if path.name not in {Path(procedure).name, Path(material).name}]
+    assert others and all("data-succession" not in path.read_text() for path in others)
+
+
+@pytest.mark.parametrize("change", ["prior_hash", "revised_hash", "instruction_hash", "document_hash",
+                                    "locator", "observation", "path", "conflict", "prior_end", "later_prior_end",
+                                    "extra_field", "uncovered"])
+def test_reviewed_coil_succession_fails_closed_on_changed_evidence(coil_inputs, change):
+    inputs, documents, reviewed, _ = coil_inputs
+    succession, = json.loads(BENEFIT_SUCCESSIONS.read_bytes())
+    conflicts = []
+    if change == "prior_hash":
+        succession["source"]["revisions"][0]["attachment_sha256"] = "4" * 64
+    elif change == "revised_hash":
+        succession["source"]["revisions"][1]["attachment_sha256"] = "4" * 64
+    elif change == "instruction_hash":
+        succession["source"]["instruction"]["attachment_sha256"] = "4" * 64
+    elif change == "document_hash":
+        documents[2]["attachments"][0]["sha256"] = "4" * 64
+    elif change == "locator":
+        succession["source"]["revisions"][1]["locator"]["new"]["cells"][0][1] = 7
+    elif change == "observation":
+        documents[2]["entries"][0]["body"] = "다른 본문"
+    elif change == "path":
+        succession["applicability"]["historical_paths"]["97093d97f8627b0f"] = (
+            "criteria/mohw-benefit-aebc706a0beb11d804f2c1dc.html#revision-3")
+    elif change == "prior_end":
+        documents[0]["entries"][0]["valid_to"] = "20191001"
+    elif change == "later_prior_end":
+        documents[0]["entries"][0]["valid_to"] = "20200101"
+    elif change == "extra_field":
+        succession["note"] = "검토 메모"
+    elif change == "conflict":
+        conflicts = reviewed
+    successions = [] if change == "uncovered" else [succession]
+    with pytest.raises(ValueError, match="승계"):
+        assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
+                          as_of="20261206", reviewed_conflicts=conflicts, reviewed_successions=successions)
 
 
 @pytest.fixture
@@ -289,7 +373,8 @@ def staged_coverage(tmp_path, series_inputs):
     hira["attachments"][0]["hira_url"] = "https://www.hira.or.kr/rc/"
     inputs = replace(inputs, documents=[drug], hira_documents=[hira])
     content, books = assemble_coverage(PublicationRecords([drug], [hira]), inputs.series_documents,
-                                       inputs.series_notes, page_slugs, as_of="20261206", reviewed_conflicts=[])
+                                       inputs.series_notes, page_slugs, as_of="20261206", reviewed_conflicts=[],
+                                       reviewed_successions=[])
     approved = stage_fixture(tmp_path / "public", content, books, inputs)
     validate_staged(tmp_path / "public", content, books, approved, restricted=BookText())
     folder = tmp_path / "public" / "coverage"
@@ -358,7 +443,7 @@ def test_same_title_reporting_and_mri_revisions_keep_independent_states(series_i
                      "source_url": f"https://www.law.go.kr/admRulInfoP.do?admRulSeq={sequence}"}],
     } for revision, item, title, domain, sequence, start, unverified, _, _ in cases]
     content, _ = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
-                                   as_of="20261206", reviewed_conflicts=[])
+                                   as_of="20261206", reviewed_conflicts=[], reviewed_successions=[])
     members = {row["revision_id"]: row for row in json.loads(content)["benefit_members"]}
     for revision, *_, day, state in cases:
         assert "conflicts" not in members[revision]
@@ -380,7 +465,8 @@ def test_stage_rejects_book_content_in_existing_publication_surfaces(tmp_path, s
     }]
     inputs = replace(inputs, documents=[drug])
     content, books = assemble_coverage(PublicationRecords([drug], []), inputs.series_documents,
-                                       inputs.series_notes, page_slugs, as_of="20261206", reviewed_conflicts=[])
+                                       inputs.series_notes, page_slugs, as_of="20261206", reviewed_conflicts=[],
+                                       reviewed_successions=[])
     staged = tmp_path / "staged"
     approved = stage_fixture(staged, content, books, inputs)
     validate_staged(staged, content, books, approved, restricted=BookText())
@@ -430,7 +516,8 @@ def test_staged_gate_checks_book_text_when_both_output_passes_agree(tmp_path, se
     restricted.allow(source_texts(publication.documents))
     inputs = replace(inputs, documents=publication.documents)
     content, books = assemble_coverage(publication, inputs.series_documents, inputs.series_notes,
-                                       page_slugs, as_of="20261206", reviewed_conflicts=[])
+                                       page_slugs, as_of="20261206", reviewed_conflicts=[],
+                                       reviewed_successions=[])
     if surface == "search-index.json":
         build_index = site_build.build_index
 

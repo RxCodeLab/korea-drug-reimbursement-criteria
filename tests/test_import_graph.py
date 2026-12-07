@@ -437,7 +437,7 @@ ALLOWED_IMPORTS = {
     },
     "verify.book_text": {"contracts.table_records"},
     "verify.coverage": {"contracts.coverage_dates", "contracts.coverage_display", "contracts.paths",
-                        "contracts.site_series", "infra.common", "verify.series"},
+                        "contracts.site_series", "infra.common", "l1.benefit_succession", "verify.series"},
     "verify.series": {
         "contracts.site_series", "infra.common", "l1.benefit_inputs", "l1.mohw_benefit",
         "parsing.hira_dates", "parsing.hira_guideline_pdf", "parsing.hira_onc", "parsing.hira_onc_history", "parsing.hira_onc_pdf", "sources.hira.boards", "sources.hira.cache", "sources.law.benefit",

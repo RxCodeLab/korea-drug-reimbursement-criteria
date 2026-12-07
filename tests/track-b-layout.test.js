@@ -141,6 +141,55 @@ test('the detail layout promotes the supported revision, preserves conflicts, an
   assert.equal(nodes['revision-2'].scrolled, true);
 });
 
+test('a reviewed succession names the other page only on its side of the boundary', () => {
+  const read = name => fs.readFileSync(require.resolve(`../drug_criteria/site/assets/${name}`), 'utf8');
+  const proof = [{ checked_through: '20261130' }];
+  const pages = [
+    { relation: 'successor', status: '선택한 진료일에는 이 기준이 종료되고 치료재료 기준으로 이어졌습니다.',
+      members: [{ kind: 'operative', valid_from: '20190801', valid_to: '20191101', proof },
+                { kind: 'observation', valid_from: '', valid_to: '20190801', proof: [] }],
+      expected: { 20191031: '선택한 진료일에 시행 중', 20191101: 'status', 20191231: 'status' } },
+    { relation: 'predecessor', status: '선택한 진료일은 이 기준의 시행 전입니다. 이전 행위 기준을 확인하세요.',
+      members: [{ kind: 'operative', valid_from: '20191101', proof },
+                { kind: 'observation', valid_from: '', valid_to: '20191101', proof: [] }],
+      expected: { 20190101: 'status', 20191031: 'status', 20191101: '선택한 진료일에 시행 중' } },
+  ];
+  for (const spec of pages) {
+    const { element } = page();
+    const current = element('section'), history = element('section'), note = element('p'), link = element('p');
+    Object.assign(link.dataset, { relation: spec.relation, effective: '20191101', status: spec.status });
+    const states = spec.members.map(() => element('span'));
+    const editions = states.map(state => {
+      const details = element('details');
+      details.querySelector = () => state;
+      return details;
+    });
+    const listeners = [];
+    const nodes = { 'criterion-current': current, 'criterion-history': history, 'criterion-date-status': note };
+    const context = vm.createContext({
+      document: {
+        getElementById: id => nodes[id], addEventListener() {},
+        querySelectorAll: selector => ({ '[data-criterion-edition]': editions, '[data-succession]': [link] })[selector] ?? states,
+      },
+      window: { addEventListener() {} }, location: { hash: '' },
+      coverageDate: { onChange: callback => { listeners.push(callback); } },
+    });
+    vm.runInContext(read('criterion-layout.js'), context);
+    vm.runInContext(read('criterion-succession.js'), context);
+    for (const [date, text] of Object.entries(spec.expected)) {
+      states.forEach((state, index) => {
+        state.textContent = coverage.state(spec.members[index], date);
+        state.dataset.active = String(state.textContent === '시행 중');
+      });
+      for (const listener of listeners) listener(date);
+      assert.equal(note.textContent, text === 'status' ? spec.status : text, `${spec.relation} ${date}`);
+      assert.equal(note.hidden, false);
+    }
+    for (const listener of listeners) listener('');
+    assert.equal(note.hidden, true);
+  }
+});
+
 test('section hashes focus and scroll to headings on load and jump menu activation', () => {
   const layout = fs.readFileSync(require.resolve('../drug_criteria/site/assets/criterion-layout.js'), 'utf8');
   const { element, document } = page();

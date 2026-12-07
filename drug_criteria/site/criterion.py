@@ -53,6 +53,22 @@ def revision_anchor(number):
     return f"revision-{number}"
 
 
+def succession_markup(link) -> str:
+    relation, target = link
+    effective = target["effective"]
+    domain = html_escape(target["domain"])
+    if relation == "successor":
+        label = f"{iso_date(effective)}부터 이어지는 기준"
+        status = f"선택한 진료일에는 이 기준이 종료되고 {domain} 기준으로 이어졌습니다."
+    else:
+        label = f"{iso_date(effective)} 이전 기준"
+        status = f"선택한 진료일은 이 기준의 시행 전입니다. 이전 {domain} 기준을 확인하세요."
+    href = html_escape(target["page_path"].removeprefix("criteria/"))
+    return (f'<p class="meta criterion-succession" data-succession data-relation="{relation}" '
+            f'data-effective="{html_escape(effective)}" data-status="{status}">{label}: '
+            f'<a href="{href}" data-coverage-link>{html_escape(target["title_display"])} · {domain}</a></p>')
+
+
 def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | None = None,
                   related: list[tuple[str, str]] = (), siblings: list[tuple[str, str]] = (),
                   heading: str | None = None, class_label: str | None = None, *,
@@ -66,6 +82,8 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
 
     layout = coverage_members is not None
     current = member_for(newest)
+    succession_links = [(relation, member[relation]) for member in map(member_for, items) if member is not None
+                        for relation in ("predecessor", "successor") if relation in member] if layout else []
     if current is not None:
         heading = f'{current["title_display"]} · {newest["series_label"]}'
     heading = heading or page_heading(title_head(title) or title, names)
@@ -124,6 +142,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             parts.append(f'<nav class="criterion-jump" aria-label="구역 바로가기"><ul>{links}</ul></nav>')
         parts.append('<div class="criterion-sections"><section id="criterion-current">'
                      '<h2 tabindex="-1">기준</h2><p id="criterion-date-status" class="meta" role="status" hidden></p>')
+        parts.extend(succession_markup(link) for link in succession_links)
     if not layout and series and len(items) > 1:
         revisions = "".join(
             f'<li><a href="#{revision_anchor(i)}">{revision_date(record)}</a></li>'
@@ -255,6 +274,8 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
     if layout:
         parts.append(date_script())
         parts.append(f'<script>{(ASSETS / "criterion-layout.js").read_text(encoding="utf-8")}</script>')
+        if succession_links:
+            parts.append(f'<script>{(ASSETS / "criterion-succession.js").read_text(encoding="utf-8")}</script>')
     parts.append("</body></html>")
     return chr(10).join(parts)
 
