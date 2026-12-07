@@ -268,3 +268,46 @@ def test_listing_only_cannot_open_an_operative_span(data, listed, day):
     assert not ledger.replay(day)
     assert code_state(ledger, code, "20201001") == "시행 중"
     assert {segment.key.valid_from for segment in ledger.replay("20201001")} == {"20201001"}
+
+
+def ledger_event(data, event_id):
+    return next(event for edition in data["editions"] for event in edition["events"] if event["id"] == event_id)
+
+
+def test_delete_disposition_is_optional_validated_and_replayed(data):
+    event = ledger_event(data, "e2-5")
+    assert segment(ledger_from_json(**data), "20260309", "00003") is None
+    event["disposition"] = dict(value="비급여 전환", evidence=event["evidence"])
+    ended = next(row for row in ledger_from_json(**data).replay("20260309", include_ended=True)
+                 if row.key.identity.value == "00003")
+    assert (ended.status, ended.disposition.value, ended.disposition.evidence.row) == ("ended", "비급여 전환", event["evidence"]["row"])
+    for wrong in (dict(value="unknown", evidence=event["evidence"]),
+                  dict(value="급여 전환", evidence=dict(event["evidence"], sha256="a" * 64))):
+        event["disposition"] = wrong
+        with pytest.raises(ValueError):
+            ledger_from_json(**data).replay("20260309")
+    del event["disposition"]
+    ledger_event(data, "e2-3")["disposition"] = dict(value="급여 전환", evidence=event["evidence"])
+    with pytest.raises(ValueError):
+        ledger_from_json(**data).replay("20260309")
+
+
+def test_assignment_note_is_optional_validated_and_carried(data):
+    field = ledger_event(data, "e2-2")["patch"][0]
+    other = data["editions"][0]["events"][0]["evidence"]
+    field["note"] = dict(text="earlier editions print another amount", evidence=[other])
+    ledger = ledger_from_json(**data)
+    assert assignments(segment(ledger, "20260202"))["amount"].note is None
+    data["editions"][2]["events"] = [event for event in data["editions"][2]["events"] if event["id"] != "e3-2"]
+    ledger = ledger_from_json(**data)
+    noted = assignments(segment(ledger, "20260202"))["amount"]
+    assert (noted.value, noted.note.text, noted.note.evidence[0].edition_id) == (field["value"], field["note"]["text"], "tariff-1")
+    field["note"] = dict(field["note"], evidence=[dict(other, sha256="3" * 64)])
+    with pytest.raises(ValueError, match="Unresolved field note evidence"):
+        ledger_from_json(**data).replay("20260202")
+    field["note"] = dict(field["note"], evidence=[other, other])
+    with pytest.raises(ValueError, match="distinct evidence"):
+        ledger_from_json(**data)
+    field["note"] = dict(text="", evidence=[other])
+    with pytest.raises(ValueError):
+        ledger_from_json(**data)

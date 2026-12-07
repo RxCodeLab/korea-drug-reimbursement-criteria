@@ -9,6 +9,7 @@ from drug_criteria.contracts.coverage_dates import parse_date
 SCHEMA_VERSION = 1
 DELTA_OPERATIONS = frozenset({"new", "change", "delete", "suspension", "resume"})
 PATCH_OPERATIONS = frozenset({"baseline", "new", "change", "resume"})
+DISPOSITIONS = frozenset({"급여 전환", "비급여 전환", "필수급여 전환"})
 DECIMAL = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
 SHA256 = re.compile(r"[a-f0-9]{64}")
 
@@ -120,12 +121,24 @@ class FieldUncertainty:
 
 
 @dataclass(frozen=True)
+class FieldNote:
+    text: str
+    evidence: tuple[Locator, ...]
+
+    def __post_init__(self):
+        _text(self.text)
+        if not self.evidence or len(set(self.evidence)) != len(self.evidence):
+            raise ValueError("A field note requires distinct evidence locators")
+
+
+@dataclass(frozen=True)
 class Assignment:
     name: str
     value: str | None
     evidence: Locator
     unit: str | None = None
     uncertainty: FieldUncertainty | None = None
+    note: FieldNote | None = None
 
     def __post_init__(self):
         _text(self.name)
@@ -149,6 +162,16 @@ class FirstListing:
 
 
 @dataclass(frozen=True)
+class Disposition:
+    value: str
+    evidence: Locator
+
+    def __post_init__(self):
+        if self.value not in DISPOSITIONS:
+            raise ValueError("Unknown delete disposition")
+
+
+@dataclass(frozen=True)
 class Event:
     id: str
     key: Identity
@@ -163,6 +186,7 @@ class Event:
     baseline_suspended: bool = False
     replay_introduction: bool = False
     first_listing: FirstListing | None = None
+    disposition: Disposition | None = None
 
     def __post_init__(self):
         _text(self.id)
@@ -188,6 +212,8 @@ class Event:
         if type(self.replay_introduction) is not bool or (
                 (self.replay_introduction or self.first_listing is not None) and operation != "new"):
             raise ValueError("First listing requires a new event")
+        if self.disposition is not None and operation != "delete":
+            raise ValueError("Disposition requires a delete event")
         names = {field.name for field in self.patch}
         if len(names) != len(self.patch):
             raise ValueError("Duplicate field in event patch")
@@ -234,6 +260,7 @@ class Segment:
     evidence: Locator
     assignments: tuple[Assignment, ...]
     effective_evidence: Locator | None
+    disposition: Disposition | None = None
 
 
 def _resolved_events(editions):
@@ -241,6 +268,7 @@ def _resolved_events(editions):
     replacements = {}
     event_ids = set()
     verified_attachments = {}
+    ledger_attachments = {(edition.id, item.ordinal): item.sha256 for edition in editions for item in edition.attachments}
     for edition in editions:
         attachments = {item.ordinal: item.sha256 for item in edition.attachments}
         operations = set()
@@ -252,6 +280,8 @@ def _resolved_events(editions):
             locators = [event.evidence, *(field.evidence for field in event.patch)]
             if event.effective_evidence is not None:
                 locators.append(event.effective_evidence)
+            if event.disposition is not None:
+                locators.append(event.disposition.evidence)
             for locator in locators:
                 if locator.edition_id != edition.id or attachments.get(locator.attachment) != locator.sha256:
                     raise ValueError(f"Unresolved event evidence: {event.id}")
@@ -263,6 +293,10 @@ def _resolved_events(editions):
                 if digest != proof.sha256 or event.first_listing.date > effective:
                     raise ValueError(f"Unresolved first listing: {event.id}")
             for field in event.patch:
+                if field.note is not None and any(
+                        ledger_attachments.get((locator.edition_id, locator.attachment)) != locator.sha256
+                        for locator in field.note.evidence):
+                    raise ValueError(f"Unresolved field note evidence: {event.id}")
                 if field.uncertainty is not None:
                     prior = field.uncertainty.prior
                     if (verified_attachments.get((prior.edition_id, prior.attachment)) != prior.sha256
@@ -421,24 +455,28 @@ def _replay_key(key, events, as_of, covered_until):
     if status == "absent":
         status = "ended"
     return Segment(CodeKey(key, start, covered_until), event.id, status, event.evidence,
-                   assignments, event.effective_evidence)
+                   assignments, event.effective_evidence, event.disposition)
 
 
 def _locator(data):
     return Locator(**data)
 
 
-def _assignment(*, evidence, uncertainty=None, **data):
+def _assignment(*, evidence, uncertainty=None, note=None, **data):
     if uncertainty is not None:
         uncertainty = FieldUncertainty(**{**uncertainty, "prior": _locator(uncertainty["prior"]),
                                          "conflicting": _locator(uncertainty["conflicting"])})
-    return Assignment(evidence=_locator(evidence), uncertainty=uncertainty, **data)
+    if note is not None:
+        note = FieldNote(note["text"], tuple(_locator(item) for item in note["evidence"]))
+    return Assignment(evidence=_locator(evidence), uncertainty=uncertainty, note=note, **data)
 
 
-def _event(*, key, evidence, patch=(), effective_evidence=None, first_listing=None, **data):
+def _event(*, key, evidence, patch=(), effective_evidence=None, first_listing=None, disposition=None, **data):
     if first_listing is not None:
         first_listing = FirstListing(first_listing["date"], _locator(first_listing["evidence"]))
-    return Event(key=Identity(**key), evidence=_locator(evidence),
+    if disposition is not None:
+        disposition = Disposition(disposition["value"], _locator(disposition["evidence"]))
+    return Event(key=Identity(**key), evidence=_locator(evidence), disposition=disposition,
                  effective_evidence=_locator(effective_evidence) if effective_evidence is not None else None,
                  patch=tuple(_assignment(**field) for field in patch), first_listing=first_listing, **data)
 
