@@ -12,16 +12,23 @@
  "edi_code": "",
  "atc_code": "A01AC01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198700657",
- "history_fetched_at": "2026-08-27T12:07:22Z",
+ "history_fetched_at": "2026-12-07T18:59:14Z",
  "revisions": [
   {
    "revision_id": "198700657-eb7a67eb",
    "content_sha256": "eb7a67ebb5f9d0dfa08121780356f7aadf0e02228a5e67f7742dc7e953925e9b",
    "ee_text": "(구강 : 0.1% 연고제, 파스타제) 1. 주효능 효과 다음 질환에 의한 염증의 완화 : 만성 박리성 치은염, 미란 또는 궤양을 수반하는 난치성 구내염 및 설염 (구강 : 첩부정) 1. 주효능 효과 다음 질환에 의한 염증의 완화 : 미란 또는 궤양을 수반하는 난치성 구내염 및 설염",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198700657/EE",
+   "ee_doc_id": "8",
    "first_observed_at": "2026-08-27T12:07:22Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198700657/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "eb7a67ebb5f9d0dfa08121780356f7aadf0e02228a5e67f7742dc7e953925e9b",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198700657/EE"
  ]
 }

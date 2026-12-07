@@ -12,16 +12,23 @@
  "edi_code": "",
  "atc_code": "C04AX20",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198601437",
- "history_fetched_at": "2026-08-27T13:41:54Z",
+ "history_fetched_at": "2026-12-07T18:54:44Z",
  "revisions": [
   {
    "revision_id": "198601437-fc708b5e",
    "content_sha256": "fc708b5e66eae759e278e3f8e87f5e37f740bdf5a73685c631b4c4a785b6f3ba",
    "ee_text": "(경구 : 정제) 1. 다음 질환에 의한 말초순환장애 : 레이노병 및 레이노증후군, 간헐성파행, 폐색성혈전혈관염(버거병), 홍청색증, 맥관저의 경련 2. 뇌순환부전 : 어지러움, 이명, 치매성증상, 성격변화, 기억력·집중력 저하, 시간과 공간에 대한 지남력상실, 뇌졸중휴우증 (주사제) 다음 질환에 의한 말초순환장애 : 레이노병 및 레이노증후군, 간헐성파행, 폐색성혈전혈관염(버거병), 홍청색증, 맥관저의 경련",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198601437/EE",
+   "ee_doc_id": "9",
    "first_observed_at": "2026-08-27T13:41:54Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198601437/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "fc708b5e66eae759e278e3f8e87f5e37f740bdf5a73685c631b4c4a785b6f3ba",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198601437/EE"
  ]
 }
