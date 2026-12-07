@@ -1,6 +1,118 @@
+import argparse
+import re
 import sys
+import webbrowser
+from pathlib import Path
 
-from drug_criteria.search.local import main
+from drug_criteria.contracts.paths import DATA
+from drug_criteria.contracts.site_series import attachment_label, book_page_label, notice_heading, series_evidence
+from drug_criteria.search.local import (
+    collapse_search_whitespace, date_label, group_criteria, group_documents, query, role_rank, search_phrase,
+)
+from drug_criteria.site.presentation.search_report import action_label, build_html_report, revision_date, revision_header
+from drug_criteria.storage import search_records
+from drug_criteria.storage.search_records import SearchFallback
+
+
+_WARNINGS = {
+    SearchFallback.DATABASE_UNREADABLE: "경고: 검색 DB를 읽을 수 없어 게시 색인을 사용합니다.",
+    SearchFallback.INDEX_UNPAIRED: (
+        "경고: 게시 색인과 검색 DB의 일치를 확인할 수 없어 제품명 별칭과 추가 기준 이력을 검색에 포함하지 않습니다. "
+        "`python build_site.py`를 실행하세요."
+    ),
+    SearchFallback.INGEST_REQUIRED: (
+        "경고: 게시 색인과 검색 DB의 일치를 확인할 수 없어 제품명 별칭과 추가 기준 이력을 검색에 포함하지 않습니다. "
+        "`python ingest.py` 실행 후 `python build_site.py`를 실행하세요."
+    ),
+}
+
+
+class SearchArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        self.exit(2, "오류: 명령줄 인수가 올바르지 않습니다. 사용법은 `python search.py --help`로 확인하세요.\n")
+
+
+class KoreanHelpFormatter(argparse.HelpFormatter):
+    def add_usage(self, usage, actions, groups, prefix=None):
+        super().add_usage(usage, actions, groups, "사용법: ")
+
+
+def main() -> None:
+    parser = SearchArgumentParser(description="급여기준 변경 이력을 검색합니다.",
+                                  add_help=False, formatter_class=KoreanHelpFormatter)
+    parser.add_argument_group("위치 인수").add_argument(
+        "terms", metavar="검색어", nargs="*", help="검색할 기준명·성분명·제품명 또는 문구")
+    options = parser.add_argument_group("선택 인수")
+    options.add_argument("-h", "--help", action="help", help="도움말을 표시하고 종료")
+    options.add_argument("--no-open", action="store_true", help="HTML 보고서를 브라우저에서 열지 않음")
+    options.add_argument("--site", type=Path, help="검색할 로컬 게시 빌드 경로")
+    args = parser.parse_args()
+    terms = [collapse_search_whitespace(" ".join(args.terms))]
+    if not search_phrase(terms):
+        parser.exit(2, "오류: 검색어가 필요합니다.\n")
+    try:
+        if args.site:
+            published = search_records.read_published_indexes(args.site)
+            if published is None:
+                raise RuntimeError("지정한 경로의 게시 색인을 읽을 수 없습니다.")
+            source, records = "게시 색인", published[0]
+        else:
+            snapshot = search_records.search_records()
+            source = "게시 색인" if snapshot.published else "SQLite 검색 DB"
+            if snapshot.fallback is not None:
+                print(_WARNINGS[snapshot.fallback], file=sys.stderr)
+            records = snapshot.records
+        records = query(terms, records)
+    except RuntimeError as exc:
+        parser.exit(2, f"오류: {exc}\n")
+    criteria = [record for record in records if not record.get("role")]
+    documents = [record for record in records if record.get("role")]
+    criterion_groups = group_criteria(criteria, search_phrase(terms))
+    document_groups = group_documents(documents)
+
+    print(f"검색 출처: {source}")
+    count_label = "수록 이력" if any(record.get("book_pages") for record in criteria) else "개정 이력"
+    print(f"검색어: {terms} — 급여기준 {len(criterion_groups)}개 · {count_label} {len(criteria)}건 · 관련 문서 {len(documents)}건")
+    for items in criterion_groups:
+        newest = items[0]
+        print(f"\n== {newest['title'][:80]}")
+        if newest.get("series_label"):
+            print(f"  {newest['series_label']}")
+        for record in items:
+            label = action_label(record["action"])
+            if record.get("series"):
+                facts = [revision_date(record), notice_heading(record), *series_evidence(record, date_label)]
+                if record.get("book_pages"):
+                    facts.extend((book_page_label(record), record["source_url"]))
+                else:
+                    facts.append(label)
+                    if record.get("attachment_name"):
+                        facts.append(attachment_label(record))
+                print("  " + " · ".join(filter(None, facts)))
+            else:
+                print(f"  {revision_header(record['effective_date'], record['notice_number'])} · {label}")
+    if documents:
+        print(f"\n관련 고시문 및 첨부자료 {len(documents)}건")
+        for items in document_groups:
+            head = items[0]
+            roles = " ".join(action_label(role) for role in sorted({record["role"] for record in items}, key=role_rank))
+            print(f"\n  {revision_header(head['effective_date'], head['notice_number'])} · {roles}")
+            for record in items:
+                print(f"    [{action_label(record['role'])}] {record.get('source_name') or record['title']}")
+
+    out = DATA / f"report_{re.sub(r'[^A-Za-z0-9가-힣]+', '_', '_'.join(terms))[:50]}.html"
+    try:
+        latest = search_records.latest_notice()
+        report_records = search_records.restore_truncated_bodies(records)
+        out.write_text(build_html_report(terms, report_records, latest), encoding="utf-8")
+    except OSError:
+        parser.exit(2, f"오류: HTML 보고서를 저장할 수 없습니다: {out}\n")
+    print(f"\nHTML 보고서: {out}")
+    if not args.no_open:
+        try:
+            webbrowser.open(out.as_uri())
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

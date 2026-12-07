@@ -44,7 +44,7 @@ CLI_MODULES = {
     )
 }
 IMPLEMENTATION_ENTRIES = {
-    "search.local", "sources.law.drug",
+    "sources.law.drug",
 }
 PURE_MODULES = {
     "ontology.aliases", "rules.compare", "rules.evaluate", "l1.benefit_succession",
@@ -56,10 +56,6 @@ PURE_MODULES = {
     "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement",
     "search.mfds_match", "site.data", "site.presentation.criterion", "site.presentation.tables", "contracts.table_text",
     "contracts.product_names", "contracts.public_paths", "search.names",
-}
-# These entry points execute existing guarded blocks in place for the remaining CLI adapters.
-RUN_MODULE_TARGETS = {
-    "search": "drug_criteria.search.local",
 }
 PURE_STDLIB = {"decimal", "itertools", "json", "operator", "__future__", "bisect", "collections", "collections.abc", "copy", "dataclasses", "hashlib", "re", "typing", "unicodedata", "xml.etree.ElementTree", "html", "html.parser", "datetime", "urllib.parse", "functools"}
 IO_MEMBERS = {
@@ -140,7 +136,10 @@ ALLOWED_IMPORTS = {
     },
     "cli.parse_hira_guideline": {"contracts.research_paths", "l1.hira_guideline"},
     "cli.parse_hira_onc": {"contracts.research_paths", "l1.hira_onc"},
-    "cli.search": {"search.local"},
+    "cli.search": {
+        "contracts.paths", "contracts.site_series", "search.local", "site.presentation.search_report",
+        "storage.search_records",
+    },
     "cli.shadow_benefit": {
         "infra.checked_files", "infra.common", "l1.benefit_inputs", "l1.benefit_records",
         "l1.benefit_succession", "l1.mohw_benefit", "parsing.benefit", "parsing.documents",
@@ -286,7 +285,7 @@ ALLOWED_IMPORTS = {
     "storage.rule_review": {"contracts.paths", "storage.rule_defaults"},
     "storage.semantic": {"infra.common"},
     "search.indexes": {"contracts.criteria_constants", "contracts.criterion_text", "contracts.site_series"},
-    "search.local": {"contracts.criteria_constants", "contracts.paths", "contracts.site_series", "storage.fingerprints"},
+    "search.local": {"contracts.criteria_constants", "contracts.site_series", "storage.search_records"},
     "search.mfds_indexes": {"contracts.product_names", "search.names"},
     "search.mfds_match": set(),
     "search.names": {"contracts.criteria_constants", "contracts.product_names", "search.mfds_match"},
@@ -309,6 +308,9 @@ ALLOWED_IMPORTS = {
         "site.presentation.tables",
     },
     "site.presentation.criterion": {"contracts.criterion_text"},
+    "site.presentation.search_report": {
+        "contracts.criteria_constants", "contracts.site_series", "search.local", "site.urls",
+    },
     "site.presentation.tables": {"contracts.public_paths", "contracts.table_records"},
     "site.publish": set(),
     "site.urls": set(),
@@ -360,6 +362,9 @@ ALLOWED_IMPORTS = {
     "storage.mfds_state": {"infra.common"},
     "storage.normalized": {"contracts.criteria_constants", "contracts.paths"},
     "storage.qa_sources": {"contracts.criteria_constants", "infra.checked_files", "infra.common"},
+    "storage.search_records": {
+        "contracts.coverage_display", "contracts.criteria_constants", "contracts.paths", "storage.fingerprints",
+    },
     "storage.shared_qa": {"infra.common"},
     "verify.db": {"contracts.criteria_constants"},
     "verify.hira_audit": {
@@ -501,16 +506,7 @@ def import_graph(modules):
         assert all(not isinstance(node, ast.Name) or node.id != "__import__" for node in ast.walk(tree)), module
         graph[module] = (set(project_imports(imports)) & modules.keys()) - {module}
 
-        if "runpy" in imports:
-            calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
-                     and isinstance(node.func, ast.Name) and node.func.id == "run_module"]
-            assert module in RUN_MODULE_TARGETS and len(calls) == 1, module
-            target = RUN_MODULE_TARGETS[module]
-            assert len(calls[0].args) == 1 and isinstance(calls[0].args[0], ast.Constant), module
-            assert calls[0].args[0].value == target, module
-            graph[module].add(target)
-        else:
-            assert module not in RUN_MODULE_TARGETS, module
+        assert "runpy" not in imports, module
     return graph
 
 
@@ -521,7 +517,7 @@ def test_project_import_graph(import_graph):
     expected.update({
         "build_site": {f"{PACKAGE}.cli.build_site"},
         "ingest": {f"{PACKAGE}.cli.ingest"},
-        "search": {RUN_MODULE_TARGETS["search"]},
+        "search": {f"{PACKAGE}.cli.search"},
     })
     assert import_graph.keys() == expected.keys(), sorted(import_graph.keys() ^ expected.keys())
     for module, targets in import_graph.items():

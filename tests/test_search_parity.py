@@ -1,15 +1,155 @@
-from drug_criteria.cli.ingest import main as run_ingest
 import json
 import subprocess
-
-import pytest
+from hashlib import sha256
 from pathlib import Path
 
-from drug_criteria.cli import build_site
+import pytest
+
+from drug_criteria.cli import build_site, search as command
+from drug_criteria.cli.ingest import main as run_ingest
 from drug_criteria.contracts.site_series import hira_attribution
-from drug_criteria.verify.series import series_document
 from drug_criteria.ingest import drug as ingest
 from drug_criteria.search import local as search
+from drug_criteria.site.home import render_index_page
+from drug_criteria.site.presentation import search_report
+from drug_criteria.storage import search_records
+from drug_criteria.verify.series import series_document
+
+
+ASSETS = Path(__file__).resolve().parents[1] / "drug_criteria" / "site" / "assets"
+
+
+def browser_criterion_groups(public, phrase, pin=None):
+    result = subprocess.run(
+        ["node", "-e", """
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const [helpers, publicDir, phrase, pinJson] = process.argv.slice(1);
+const {page} = require(helpers);
+const pin = JSON.parse(pinJson);
+const coverage = pin ? {
+  pin,
+  fetch: async () => ({
+    ok: true, arrayBuffer: async () => new Uint8Array(readFileSync(join(publicDir, pin.content))).buffer,
+  }),
+} : {};
+const {run} = page('', url => url === 'search-index.json' ? JSON.parse(readFileSync(join(publicDir, url))) : [], coverage);
+async function results() {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (run("data.criteria.state !== 'loading' && data.coverage.state !== 'loading'")) {
+      if (run("data.criteria.state") !== 'ready') throw new Error('기준 색인을 읽을 수 없습니다.');
+      const groups = run(`filteredCriteria(searchTerms(${JSON.stringify(phrase)}))`);
+      console.log(JSON.stringify(groups.map(group => group.map(row => [row.key, row.sequence]))));
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  throw new Error('검색 결과를 불러오는 시간이 초과되었습니다.');
+}
+results().catch(error => { console.error(error); process.exitCode = 1; });
+""", str(Path(__file__).with_name("search-ui-helpers.js")), str(public), phrase, json.dumps(pin)],
+        check=True, capture_output=True, text=True,
+    )
+    return json.loads(result.stdout)
+
+
+def criterion_group_ids(records, phrase):
+    matches = search.query([phrase], records)
+    groups = search.group_criteria(matches, search.search_phrase([phrase]))
+    return [[[row["key"], row["sequence"]] for row in group] for group in groups]
+
+
+def test_criterion_phrase_fields_match_browser_contract():
+    record = {
+        "title": "기준 표제", "body": "기준 본문", "class_header": "원래 분류",
+        "effective_date": "20250203", "notice_number": "2025-7", "aliases": "제품 별칭",
+        "series_label": "고시 계열", "baseline_date": "20241001", "classDisplay": "개정 분류",
+    }
+    fields = [
+        "기준 표제", "기준 본문", "원래 분류", "2025-02-03", "20250203", "고시 제2025-7호",
+        "제품 별칭", "고시 계열", "20241001", "2024-10-01", "개정 분류",
+    ]
+    result = subprocess.run(
+        ["node", "-e", """
+const core = require(process.argv[1]);
+const record = JSON.parse(process.argv[2]);
+console.log(JSON.stringify(core.searchableCriterion(record).searchFields));
+""", str(ASSETS / "search-core.js"), json.dumps(record)], check=True, capture_output=True, text=True,
+    )
+    assert list(search.phrase_fields(record)) == json.loads(result.stdout) == fields
+    assert all(search.matches(record, phrase) for phrase in fields)
+
+
+@pytest.mark.parametrize("case", ("class-only", "reordered-pin", "shared-body-match", "invalid-digest"))
+def test_class_display_matches_and_ranks_in_browser_and_cli(tmp_path, monkeypatch, capsys, case):
+    class_phrase = "정규화 분류"
+    cover = {
+        "item_id": "classified", "revision_id": "new", "path_display": ["행위", class_phrase],
+        "title_display": "분류 일치 기준",
+    }
+    coverage_path = tmp_path / "coverage" / "phase1.json"
+    coverage_path.parent.mkdir()
+    coverage = {"schema_version": 1, "benefit_members": [cover], "sources": []}
+    contents = json.dumps(coverage).encode()
+    digest = sha256(contents).hexdigest()
+    coverage_path.write_bytes(contents + b"\n" if case == "invalid-digest" else contents)
+    html = render_index_page([], "", coverage=coverage, coverage_bytes=contents)
+    if case == "reordered-pin":
+        original_pin = f'<meta name="coverage-phase1" content="coverage/phase1.json" data-sha256="{digest}">'
+        assert original_pin in html
+        html = html.replace(
+            original_pin,
+            f"<meta data-sha256='{digest}'\n  content='coverage/phase1.json' name='coverage-phase1'>",
+        )
+    (tmp_path / "index.html").write_text(html, encoding="utf-8")
+    base = {"action": "변경", "notice_number": "2025-1", "series": "mohw_benefit", "series_label": "보험급여",
+            "body": "기준 본문", "title": "분류 일치 기준", "class_header": "원래 분류", "effective_date": "20250101"}
+    classified_body = class_phrase if case == "shared-body-match" else base["body"]
+    rows = [
+        dict(base, key="classified", sequence="500:new", body=classified_body),
+        dict(base, key="classified", sequence="499:old"),
+        dict(base, key="title", sequence="498:title", title=class_phrase, effective_date="20240101"),
+        dict(base, key="body", sequence="501:body", title="최신 본문 일치 기준", body=class_phrase,
+             effective_date="20260101"),
+    ]
+    (tmp_path / "search-index.json").write_text(json.dumps(rows), encoding="utf-8")
+    (tmp_path / "documents-index.json").write_text("[]", encoding="utf-8")
+    expected = [[["title", "498:title"]], [["classified", "500:new"]], [["body", "501:body"]]]
+    expected_titles = [class_phrase, "분류 일치 기준", "최신 본문 일치 기준"]
+    if case == "invalid-digest":
+        del expected[1]
+        del expected_titles[1]
+    pin = {"content": "coverage/phase1.json", "dataset": {"sha256": digest}}
+    assert browser_criterion_groups(tmp_path, class_phrase, pin) == expected
+    records, _ = search_records.read_published_indexes(tmp_path)
+    assert criterion_group_ids(records, class_phrase) == expected
+
+    monkeypatch.setattr(command, "DATA", tmp_path)
+    monkeypatch.setattr(search_records, "DB_PATH", tmp_path / "criteria.db")
+    monkeypatch.setattr("sys.argv", ["search.py", "--site", str(tmp_path), "--no-open", class_phrase])
+    command.main()
+    assert [line[3:] for line in capsys.readouterr().out.splitlines() if line.startswith("== ")] == expected_titles
+
+
+def test_non_string_class_display_preserves_published_body_matches(tmp_path, monkeypatch, capsys):
+    phrase = "기준 본문"
+    rows = [
+        {"key": f"기준 {index}", "title": f"기준 {index}", "body": phrase, "action": "변경",
+         "classDisplay": value, "effective_date": "20250101", "notice_number": "2025-1", "sequence": str(index)}
+        for index, value in enumerate((False, None, 12345), 1)
+    ]
+    (tmp_path / "search-index.json").write_text(json.dumps(rows), encoding="utf-8")
+    (tmp_path / "documents-index.json").write_text("[]", encoding="utf-8")
+    records, _ = search_records.read_published_indexes(tmp_path)
+    expected = [[[row["key"], row["sequence"]]] for row in reversed(rows)]
+    assert criterion_group_ids(records, phrase) == browser_criterion_groups(tmp_path, phrase) == expected
+    assert criterion_group_ids(records, "12345") == browser_criterion_groups(tmp_path, "12345") == []
+
+    monkeypatch.setattr(command, "DATA", tmp_path)
+    monkeypatch.setattr(search_records, "DB_PATH", tmp_path / "criteria.db")
+    monkeypatch.setattr("sys.argv", ["search.py", "--site", str(tmp_path), "--no-open", phrase])
+    command.main()
+    assert "급여기준 3개" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("body_mode", (False, True))
@@ -21,9 +161,9 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
     monkeypatch.setattr(ingest, "DATA", tmp_path)
     monkeypatch.setattr(ingest, "DB_PATH", database)
     monkeypatch.setattr(ingest, "NORMALIZED", normalized)
-    monkeypatch.setattr(search, "DB_PATH", database)
-    monkeypatch.setattr(search, "DATA", tmp_path)
-    monkeypatch.setattr(search, "PUBLIC", public)
+    monkeypatch.setattr(search_records, "DB_PATH", database)
+    monkeypatch.setattr(command, "DATA", tmp_path)
+    monkeypatch.setattr(search_records, "PUBLIC", public)
     documents = []
     cases = [
         ("alpha", "Dapagliflozin\t경구제", "급여 기준", "20250101"),
@@ -139,7 +279,7 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
     series_row = next(row for row in json.loads((public / "search-index.json").read_text()) if row.get("series"))
     criterion = (public / series_row["page_path"]).read_text()
     assert "2025-10-01 기준 수록" in criterion
-    report = search.build_html_report(["항암요법"], [series_row])
+    report = search_report.build_html_report(["항암요법"], [series_row])
     for output in (criterion, report):
         assert "2024-01-01 시행" in output
         assert "2025-10-01 기준 수록" in output
@@ -160,11 +300,10 @@ def test_cli_and_browser_criteria_search_share_phrase_results(tmp_path, monkeypa
         ["종양치료"], ["기타의 종양치료제"],
         ["편람 본문 표제"], ["시험 서식의 문구"], ["2025-10-01"], ["HIRA 항암요법"],
     ]
-    core = Path(__file__).resolve().parents[1] / "drug_criteria" / "site" / "assets" / "search-core.js"
     result = subprocess.run(
         ["node", "-e", """
 const {readFileSync} = require('node:fs');
-const [corePath, index, documentsIndex, queries] = process.argv.slice(1);
+const [corePath, index, documentsIndex, productsIndex, queries] = process.argv.slice(1);
 const core = require(corePath);
 const rows = JSON.parse(readFileSync(index, 'utf8')).map(core.searchableCriterion);
 const documents = JSON.parse(readFileSync(documentsIndex, 'utf8')).map(core.searchableCriterion);
@@ -177,11 +316,17 @@ const results = JSON.parse(queries).map(args => {
     documents: documents.filter(matching).map(row => [row.title, row.sequence]),
   };
 });
-console.log(JSON.stringify(results));
-""", str(core), str(public / "search-index.json"), str(public / "documents-index.json"), json.dumps(queries)],
+const products = core.buildMfdsIndex(JSON.parse(readFileSync(productsIndex, 'utf8')));
+const manufacturerMatches = core.matchMfds(products, core.searchTerms('시험제약'));
+console.log(JSON.stringify({results, products: manufacturerMatches.map(([_, row]) => products.seqs[row])}));
+""", str(ASSETS / "search-core.js"), str(public / "search-index.json"), str(public / "documents-index.json"),
+         str(public / "mfds" / "search-index.json"), json.dumps(queries)],
         check=True, capture_output=True, text=True,
     )
-    browser = json.loads(result.stdout)
+    browser_output = json.loads(result.stdout)
+    browser = browser_output["results"]
+    assert browser_output["products"] == [202600001]
+    assert search.query(["시험제약"]) == []
     assert browser[0]["criteria"] == [[["alias", "501"]], [["alpha", "501"], ["alpha", "502"]],
                           [["beta", "501"]], [["recent", "505"]]]
     assert browser[1]["criteria"] and browser[2]["criteria"]
@@ -217,7 +362,7 @@ console.log(JSON.stringify(results));
 
     monkeypatch.setattr("sys.argv", ["search.py", *queries[0], "--no-open"])
     capsys.readouterr()
-    search.main()
+    command.main()
     console = capsys.readouterr().out
     assert console.splitlines()[0] == "검색 출처: 게시 색인"
     assert "급여기준 4개 · 개정 이력 5건 · 관련 문서 1건" in console

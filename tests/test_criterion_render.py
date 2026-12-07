@@ -15,6 +15,7 @@ from drug_criteria.cli.build_site import publish
 from drug_criteria.storage.criteria_db import with_ingested_wraps
 from drug_criteria.ingest import drug as ingest
 from drug_criteria.search import local as search
+from drug_criteria.storage import search_records
 from drug_criteria.infra.common import atomic_json, file_sha256
 from drug_criteria.storage.normalized import NORMALIZED, load_normalized
 from drug_criteria.ingest.paragraphs import with_source_paragraphs
@@ -186,7 +187,7 @@ def test_build_and_outline_use_ingested_wraps_after_attachment_changes(tmp_path,
     monkeypatch.setattr(ingest, "DB_PATH", database)
     monkeypatch.setattr(ingest, "DATA", tmp_path)
     monkeypatch.setattr(ingest, "RAW", raw)
-    monkeypatch.setattr(search, "DB_PATH", database)
+    monkeypatch.setattr(search_records, "DB_PATH", database)
 
     def parse_notices():
         ingest._write_version(document)
@@ -213,7 +214,7 @@ def test_build_and_outline_use_ingested_wraps_after_attachment_changes(tmp_path,
     index = json.loads(original)
     phrase = "환자 군의 5%"
     assert phrase in (outline / "1.md").read_text(encoding="utf-8")
-    assert search.query([phrase], index)[0]["body"] == search.query([phrase], search.read_database())[0]["body"]
+    assert search.query([phrase], index)[0]["body"] == search.query([phrase], search_records.read_database())[0]["body"]
     assert "5%였습니다.\n이러한 NICE" in index[0]["body"]
     (detail,) = (public / "criteria").glob("*.html")
     assert phrase in detail.read_text(encoding="utf-8")
@@ -355,8 +356,8 @@ def test_cli_search_finds_former_wrap_with_only_sqlite(tmp_path, monkeypatch):
     document, entry, _ = load_criterion("2100000288752", "Marstacimab")
     database = tmp_path / "criteria.db"
     monkeypatch.setattr(ingest, "DB_PATH", database)
-    monkeypatch.setattr(search, "DB_PATH", database)
-    monkeypatch.setattr(search, "PUBLIC", tmp_path / "public")
+    monkeypatch.setattr(search_records, "DB_PATH", database)
+    monkeypatch.setattr(search_records, "PUBLIC", tmp_path / "public")
     ingest._rebuild_database([document])
     for phrase in ("활성도가 1% 미만", "중증출혈 병력이 확인된"):
         record = next(row for row in search.query([phrase]) if row["key"] == entry["block_identity"])
@@ -368,7 +369,7 @@ def test_published_and_sqlite_search_bodies_match_across_corpus(tmp_path, monkey
     assert documents
     database = tmp_path / "criteria.db"
     monkeypatch.setattr(ingest, "DB_PATH", database)
-    monkeypatch.setattr(search, "DB_PATH", database)
+    monkeypatch.setattr(search_records, "DB_PATH", database)
     monkeypatch.setattr(ingest, "RAW", NORMALIZED.parent / "raw")
     ingest._rebuild_database(documents)
     index = build_index(with_ingested_wraps(documents, database))
@@ -376,7 +377,7 @@ def test_published_and_sqlite_search_bodies_match_across_corpus(tmp_path, monkey
     (tmp_path / "documents-index.json").write_bytes(document_index_bytes(index))
     criteria = json.loads((tmp_path / "search-index.json").read_bytes())
     notices = json.loads((tmp_path / "documents-index.json").read_bytes())
-    rows = search.read_database()
+    rows = search_records.read_database()
 
     def criteria_bodies(records):
         return Counter((row["sequence"], row["key"], row["action"], row["title"], row["source_name"], row["body"])

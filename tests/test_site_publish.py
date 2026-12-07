@@ -18,6 +18,7 @@ from drug_criteria.cli.ingest import main as run_ingest
 from drug_criteria.contracts.paths import DATA
 from drug_criteria.ingest import drug as ingest
 from drug_criteria.search import local as search
+from drug_criteria.storage import search_records
 from drug_criteria.sources.mfds.collector import merge_item_docs
 from drug_criteria.storage.shared_qa import load_records
 from drug_criteria.verify import hira_snapshot, law, runner, mfds
@@ -123,7 +124,7 @@ def test_build_removes_fingerprint_when_normalized_has_notice_missing_from_db(
 ):
     public, _ = redirect_build
     database = public.parent / "criteria.db"
-    monkeypatch.setattr(search, "DB_PATH", database)
+    monkeypatch.setattr(search_records, "DB_PATH", database)
     ((public.parent / "normalized") / "seq-1.json").unlink()
     document = search_db_document()
     document["complete"] = True
@@ -166,7 +167,7 @@ def test_failed_ingest_invalidates_pair_before_writing_a_changed_class_header(tm
     from drug_criteria.ingest import drug as ingest
 
     database = (tmp_path / "criteria.db")
-    monkeypatch.setattr(search, "DB_PATH", database)
+    monkeypatch.setattr(search_records, "DB_PATH", database)
     document = search_db_document()
     ingest_search_documents(monkeypatch, database, [document])
     publish_search_indexes(monkeypatch, tmp_path, [document])

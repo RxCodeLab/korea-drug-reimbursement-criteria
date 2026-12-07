@@ -5,7 +5,7 @@ import pytest
 
 from drug_criteria.ingest import drug
 from drug_criteria.search.indexes import build_index
-from drug_criteria.search import local
+from drug_criteria.storage import search_records
 from drug_criteria.sources.hira.qa import popup_attachments
 from drug_criteria.sources.law import mohw
 from drug_criteria.sources.law.mohw import board_files, board_url, find_notice
@@ -120,10 +120,10 @@ def test_reviewed_pdf_uses_existing_qa_path_and_revocation_blocks_stale_output(t
 
     db = tmp_path / "criteria.db"
     monkeypatch.setattr(drug, "DB_PATH", db)
-    monkeypatch.setattr(local, "DB_PATH", db)
+    monkeypatch.setattr(search_records, "DB_PATH", db)
     drug._rebuild_database([document])
     assert validate_database({"42": document}, db) == []
-    [stored] = local.read_database()
+    [stored] = search_records.read_database()
     assert stored["attribution"] == result["attribution"]
     assert stored["source_page"] == result["source_page"]
 
