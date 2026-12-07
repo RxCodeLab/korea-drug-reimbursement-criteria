@@ -358,11 +358,9 @@ jobs:
         id: semantic_assets
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          path: |
-            ${{ runner.temp }}/semantic-cache/models
-            ${{ runner.temp }}/semantic-cache/runtime
-          key: semantic-assets-v1-${{ hashFiles('drug_criteria/search/semantic/build.py', 'drug_criteria/site/semantic/publication.py') }}
-          restore-keys: ${{ github.event_name == 'push' && 'semantic-assets-v1-' || '' }}
+          path: ${{ runner.temp }}/semantic-cache/models
+          key: semantic-models-v1-${{ hashFiles('drug_criteria/search/semantic/build.py') }}
+          restore-keys: ${{ github.event_name == 'push' && 'semantic-models-v1-' || '' }}
       - name: Restore semantic vectors
         id: semantic_vectors
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -371,18 +369,25 @@ jobs:
           key: semantic-vectors-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-semantic.txt', 'drug_criteria/search/semantic/build.py', 'drug_criteria/site/semantic/publication.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             semantic-vectors-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-semantic.txt', 'drug_criteria/search/semantic/build.py', 'drug_criteria/site/semantic/publication.py') }}-
+      - name: Fetch pinned embedding model
+        if: github.event_name != 'push' && steps.semantic_assets.outputs.cache-hit != 'true'
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from drug_criteria.site.semantic.publication import fetch_model
+          fetch_model(Path(os.environ["RUNNER_TEMP"]) / "semantic-cache")
+          PY
       - name: Require cached semantic assets
         if: github.event_name == 'push'
         run: |
           python - <<'PY'
           import os
           from pathlib import Path
-          from drug_criteria.site.semantic.publication import COMMIT, MODEL_HASHES, RUNTIME_HASHES, RUNTIME_VERSION
-          cache = Path(os.environ["RUNNER_TEMP"]) / "semantic-cache"
-          required = [*(cache / "models" / COMMIT / name for name in MODEL_HASHES),
-                      *(cache / "runtime" / RUNTIME_VERSION / name for name in RUNTIME_HASHES)]
-          if not all(path.is_file() for path in required):
-              raise SystemExit("::error::의미 검색 자산 캐시를 확인할 수 없습니다. 예약 또는 수동 수집을 먼저 실행하세요.")
+          from drug_criteria.site.semantic.publication import FILE_HASHES, model_cache
+          cache = model_cache(Path(os.environ["RUNNER_TEMP"]) / "semantic-cache")
+          if not all((cache / name).is_file() for name in FILE_HASHES):
+              raise SystemExit("::error::의미 검색 모델 캐시를 확인할 수 없습니다. 예약 또는 수동 수집을 먼저 실행하세요.")
           PY
       - name: Build static search
         run: time python -m drug_criteria.cli.build_site --require-series --hira-book-mode links --semantic-cache "$RUNNER_TEMP/semantic-cache"
@@ -512,9 +517,7 @@ jobs:
         if: github.event_name != 'push' && steps.semantic_assets.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          path: |
-            ${{ runner.temp }}/semantic-cache/models
-            ${{ runner.temp }}/semantic-cache/runtime
+          path: ${{ runner.temp }}/semantic-cache/models
           key: ${{ steps.semantic_assets.outputs.cache-primary-key }}
       - name: Save audited semantic vectors
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830

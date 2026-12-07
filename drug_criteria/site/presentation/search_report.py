@@ -6,7 +6,9 @@ from drug_criteria.contracts.criteria_constants import ACTION_LABELS
 from drug_criteria.contracts.site_series import (
     attachment_label, book_page_label, notice_heading, series_evidence, series_revision_date,
 )
-from drug_criteria.search.local import date_label, group_criteria, group_documents, role_rank, search_phrase
+from drug_criteria.search.local import (
+    SIMILAR_NOTE, TIER_LABELS, CriterionGroup, date_label, group_documents, rank_criteria, role_rank, search_phrase,
+)
 from drug_criteria.site.urls import REPO_URL, SITE_URL
 
 
@@ -51,9 +53,12 @@ def report_body(record: dict, terms: list[str]) -> str:
 
 
 def build_html_report(terms: list[str], records: list[dict],
-                      latest: tuple[str, str] | None = None) -> str:
+                      latest: tuple[str, str] | None = None, *,
+                      criterion_groups: list[CriterionGroup] | None = None) -> str:
     criteria = [record for record in records if not record.get("role")]
     documents = [record for record in records if record.get("role")]
+    if criterion_groups is None:
+        criterion_groups = rank_criteria(criteria, search_phrase(terms))
     parts = [f"""<!doctype html><meta charset="utf-8">
 <title>급여기준 이력: {html.escape(' '.join(terms))}</title>
 <style>
@@ -68,6 +73,8 @@ def build_html_report(terms: list[str], records: list[dict],
  footer{{margin-top:2em;border-top:1px solid #ccc;padding-top:.6em;color:#555}}
  .live{{background:#f0f4fa;border:1px solid #ccd2dc;border-radius:6px;padding:.6em .8em;margin:1em 0}}
  .live input{{padding:.45em;font-size:1em;border:1px solid #8993a4;border-radius:4px;width:min(24em,60%)}}
+ .tier{{font-size:.7em;font-weight:600;color:#555;border:1px solid #999;border-radius:999px;padding:0 .5em}}
+ .similar{{color:#555}}
 </style>
 <h1>급여기준 이력: {html.escape(' '.join(terms))}</h1>
 <div class="live"><form action="{SITE_URL}" method="get">
@@ -75,9 +82,16 @@ def build_html_report(terms: list[str], records: list[dict],
 <button>최신 데이터에서 검색</button></form>
 <p style='margin:.4em 0 0'>이 보고서는 생성 시점의 자료입니다. <a href="{SITE_URL}?q={urllib.parse.quote(' '.join(terms))}">웹 검색 서비스에서 최신 이력 보기</a></p></div>"""]
 
-    for items in group_criteria(criteria, search_phrase(terms)):
+    noted = False
+    for group in criterion_groups:
+        items = group.records
         newest = items[0]
-        parts.append(f"<h2>{highlight(newest['title'], terms)}</h2>")
+        label = TIER_LABELS.get(group.tier)
+        if label and not noted:
+            parts.append(f"<p class='similar'>{html.escape(SIMILAR_NOTE)}</p>")
+            noted = True
+        tier = f" <span class='tier'>{html.escape(label)}</span>" if label else ""
+        parts.append(f"<h2>{highlight(newest['title'], terms)}{tier}</h2>")
         if newest.get("class_header"):
             parts.append(f"<p><i>{html.escape(newest['class_header'])}</i></p>")
         if newest.get("series_label"):

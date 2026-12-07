@@ -7,11 +7,12 @@ from pathlib import Path
 from drug_criteria.contracts.paths import DATA
 from drug_criteria.contracts.site_series import attachment_label, book_page_label, notice_heading, series_evidence
 from drug_criteria.search.local import (
-    collapse_search_whitespace, date_label, group_criteria, group_documents, query, role_rank, search_phrase,
+    SIMILAR_NOTE, TIER_LABELS, CriterionGroup, checked_lookup, collapse_search_whitespace, date_label, group_documents, lookup_candidates, matches,
+    rank_criteria, role_rank, search_phrase,
 )
 from drug_criteria.site.presentation.search_report import action_label, build_html_report, revision_date, revision_header
 from drug_criteria.storage import search_records
-from drug_criteria.storage.search_records import SearchFallback
+from drug_criteria.storage.search_records import LookupProblem, SearchFallback
 
 
 _WARNINGS = {
@@ -25,6 +26,31 @@ _WARNINGS = {
         "`python ingest.py` 실행 후 `python build_site.py`를 실행하세요."
     ),
 }
+
+
+_LOOKUP_WARNINGS = {
+    LookupProblem.CHECKSUM: "경고: 유사 기준 자료의 체크섬이 게시 페이지와 달라 유사 기준을 표시하지 않습니다.",
+    LookupProblem.UNREADABLE: "경고: 유사 기준 자료를 읽을 수 없어 유사 기준을 표시하지 않습니다.",
+}
+
+
+def published_lookup(site: Path | None, index_hashes: dict[str, str] | None) -> dict | None:
+    value, problem = search_records.read_published_lookup(site)
+    if problem is not None:
+        print(_LOOKUP_WARNINGS[problem], file=sys.stderr)
+        return None
+    if value is None:
+        return None
+    try:
+        lookup = checked_lookup(value)
+    except ValueError:
+        print("경고: 유사 기준 자료 형식을 확인할 수 없어 유사 기준을 표시하지 않습니다.", file=sys.stderr)
+        return None
+    if index_hashes is None or lookup["index_sha256"] != index_hashes.get("search-index.json"):
+        print("경고: 유사 기준 자료가 검색에 사용한 색인과 같은 빌드가 아니어서 유사 기준을 표시하지 않습니다.",
+              file=sys.stderr)
+        return None
+    return lookup
 
 
 class SearchArgumentParser(argparse.ArgumentParser):
@@ -55,27 +81,44 @@ def main() -> None:
             published = search_records.read_published_indexes(args.site)
             if published is None:
                 raise RuntimeError("지정한 경로의 게시 색인을 읽을 수 없습니다.")
-            source, records = "게시 색인", published[0]
+            source, everything = "게시 색인", published[0]
+            index_hashes = published[1]
         else:
             snapshot = search_records.search_records()
             source = "게시 색인" if snapshot.published else "SQLite 검색 DB"
             if snapshot.fallback is not None:
                 print(_WARNINGS[snapshot.fallback], file=sys.stderr)
-            records = snapshot.records
-        records = query(terms, records)
+            everything = snapshot.records
+            index_hashes = snapshot.index_hashes
     except RuntimeError as exc:
         parser.exit(2, f"오류: {exc}\n")
-    criteria = [record for record in records if not record.get("role")]
+    lookup = published_lookup(args.site, index_hashes)
+    phrase = search_phrase(terms)
+    records = [record for record in everything if matches(record, phrase)]
+    by_key: dict[str, list[dict]] = {}
+    for record in everything:
+        if not record.get("role"):
+            by_key.setdefault(record["key"], []).append(record)
     documents = [record for record in records if record.get("role")]
-    criterion_groups = group_criteria(criteria, search_phrase(terms))
+    criterion_groups = rank_criteria([record for record in records if not record.get("role")], phrase,
+                                     lookup_candidates(lookup, phrase), lambda key: by_key.get(key, []))
+    direct = [group for group in criterion_groups if group.tier != "semantic"]
+    similar = len(criterion_groups) - len(direct)
+    criteria = [record for group in direct for record in group.records]
     document_groups = group_documents(documents)
 
     print(f"검색 출처: {source}")
     count_label = "수록 이력" if any(record.get("book_pages") for record in criteria) else "개정 이력"
-    print(f"검색어: {terms} — 급여기준 {len(criterion_groups)}개 · {count_label} {len(criteria)}건 · 관련 문서 {len(documents)}건")
-    for items in criterion_groups:
+    similar_label = f" · 유사 기준 {similar}개" if similar else ""
+    print(f"검색어: {terms} — 급여기준 {len(direct)}개 · {count_label} {len(criteria)}건{similar_label} · "
+          f"관련 문서 {len(documents)}건")
+    for position, group in enumerate(criterion_groups):
+        items = group.records
         newest = items[0]
-        print(f"\n== {newest['title'][:80]}")
+        label = f" · {TIER_LABELS[group.tier]}" if group.tier in TIER_LABELS else ""
+        if group.tier == "semantic" and position == len(direct):
+            print(f"\n{SIMILAR_NOTE}")
+        print(f"\n== {newest['title'][:80]}{label}")
         if newest.get("series_label"):
             print(f"  {newest['series_label']}")
         for record in items:
@@ -103,8 +146,14 @@ def main() -> None:
     out = DATA / f"report_{re.sub(r'[^A-Za-z0-9가-힣]+', '_', '_'.join(terms))[:50]}.html"
     try:
         latest = search_records.latest_notice()
-        report_records = search_records.restore_truncated_bodies(records)
-        out.write_text(build_html_report(terms, report_records, latest), encoding="utf-8")
+        restored = search_records.restore_truncated_bodies([*documents, *(record for group in criterion_groups
+                                                                           for record in group.records)])
+        report_groups, position = [], len(documents)
+        for group in criterion_groups:
+            report_groups.append(CriterionGroup(group.tier, restored[position:position + len(group.records)]))
+            position += len(group.records)
+        out.write_text(build_html_report(terms, restored[:len(documents)], latest, criterion_groups=report_groups),
+                       encoding="utf-8")
     except OSError:
         parser.exit(2, f"오류: HTML 보고서를 저장할 수 없습니다: {out}\n")
     print(f"\nHTML 보고서: {out}")

@@ -8,7 +8,7 @@ const script = fs.readFileSync(require.resolve('../drug_criteria/site/assets/sea
   .replace('__ACTION_LABELS__', '{}').replace('__ROLE_RANKS__', '{}')
   .replace('__PRODUCT_SUFFIXES__', '[]').replace('__MFDS_BUILD__', '"current"');
 
-function page(search = '', respond = () => [], coverage = {}, {filters = false, mobile = false} = {}) {
+function page(search = '', respond = () => [], coverage = {}, {filters = false, mobile = false, lookup = null} = {}) {
   const nodes = new Map(), calls = [], urls = [];
   const descendants = node => node.children.flatMap(child => typeof child === 'object' ? [child, ...descendants(child)] : []);
   const document = {
@@ -94,6 +94,7 @@ function page(search = '', respond = () => [], coverage = {}, {filters = false, 
   resources.append(nodes.get('#catalog-stats'));
   element('body').append(guidance, nodes.get('#intro'), main, resources);
   if (coverage.pin) nodes.set('meta[name="coverage-phase1"]', coverage.pin);
+  if (lookup) nodes.set('meta[name="search-lookup"]', lookup.pin);
   let resize;
   const observed = [];
   const location = new URL(search, "https://test.invalid/");
@@ -111,9 +112,10 @@ function page(search = '', respond = () => [], coverage = {}, {filters = false, 
     fetch: async (url, options) => {
       calls.push({ url, options });
       if (url === coverage.pin?.content) return coverage.fetch();
+      if (lookup && url.split('?')[0] === lookup.pin.content) return lookup.fetch(url, options);
       return { ok: true, json: async () => respond(url, options) };
     },
-    setTimeout, clearTimeout, matchMedia: query => ({ matches: query.includes('coarse') || (mobile && query.includes('max-width')) }), console,
+    setTimeout: (callback, delay, ...args) => setTimeout(callback, delay, ...args).unref(), clearTimeout, matchMedia: query => ({ matches: query.includes('coarse') || (mobile && query.includes('max-width')) }), console,
   });
   const run = code => vm.runInContext(code, context);
   if (coverage.useDateController) {
@@ -130,4 +132,29 @@ const criterion = {
   effective_date: '20260101', notice_number: '2026-1', sequence: '1',
 };
 
-module.exports = { page, settled, criterion };
+function lookupFixture(value) {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  const sha256 = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  const pending = [];
+  const fixture = {
+    pin: { content: 'search-lookup.json', dataset: { sha256 } },
+    hold: false,
+    stale: 0,
+    failures: 0,
+    fetch(url, options) {
+      if (fixture.failures > 0) {
+        fixture.failures--;
+        return Promise.resolve({ ok: false, status: 503 });
+      }
+      const served = fixture.stale > 0 && options?.cache !== 'reload' ? new TextEncoder().encode('{}') : bytes;
+      if (fixture.stale > 0 && options?.cache !== 'reload') fixture.stale--;
+      const response = { ok: true, arrayBuffer: async () => served.slice().buffer };
+      if (!fixture.hold) return Promise.resolve(response);
+      return new Promise(resolve => pending.push(() => resolve(response)));
+    },
+    release() { for (const resolve of pending.splice(0)) resolve(); },
+  };
+  return fixture;
+}
+
+module.exports = { page, settled, criterion, lookupFixture };

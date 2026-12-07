@@ -13,7 +13,7 @@ function officialHiraUrl(url){
   }
   return '';
 }
-function revisionNode(record,latest,primary=false,recent=null){
+function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
   const hira=Boolean(record.hira_url);
   const revision=el('div',undefined,primary?'criterion-revision is-primary':'criterion-revision');
   const head=el('h4',undefined,'revision');
@@ -49,11 +49,13 @@ function revisionNode(record,latest,primary=false,recent=null){
     if(url){
       const link=el('a',label);
       link.href=url;link.target='_blank';link.rel='noopener';source.append(link);
+      if(tierLabel)link.setAttribute('aria-label',`${label} ${tierLabel}`);
     }else source.append(label);
   }else{
     const sourceName=record.series?'보건복지부 보험급여 고시 원문':'보건복지부 고시 원문';
     const link=noticeLink(record.sequence,filterHost&&primary?criterionNoticeHeading(record)||sourceName:sourceName);
     if(record.source_url)link.href=record.source_url;
+    if(tierLabel)link.setAttribute('aria-label',`${link.textContent} ${tierLabel}`);
     source.append(link);
   }
   const credit=el('p',undefined,'meta hira-credit');
@@ -122,10 +124,12 @@ function criterionNode(items){
     if(index)title.append(el('wbr'));
     title.append(part);
   }
+  if(TIER_LABELS[items.tier])title.append(' ',el('span',TIER_LABELS[items.tier],'match-tier'));
   article.append(heading);
   const partsByRevision=new Map();
   const drawRevision=(record,primary=false)=>{
-    const revision=revisionNode(record,primary&&latest===record,primary,primary&&latest!==record?latest:null);
+    const tierLabel=primary&&!newest.page_path?TIER_LABELS[items.tier]||'':'';
+    const revision=revisionNode(record,primary&&latest===record,primary,primary&&latest!==record?latest:null,tierLabel);
     partsByRevision.set(revisionKey(record),revision);
     return revision;
   };
@@ -151,25 +155,32 @@ function criterionNode(items){
     },'older');
     article.append(earlier);
   }
-  criterionParts.set(article,{items,latest,heading,earlier,partsByRevision});
+  criterionParts.set(article,{items,tier:items.tier,latest,heading,earlier,partsByRevision});
   return article;
 }
 function filteredCriteria(terms){
   const records=matching(data.criteria.rows,terms);
-  return groupCriteria(records.filter(record=>matchesFilters(criterionFacets(record))),terms);
+  return groupCriteria(records.filter(record=>matchesFilters(criterionFacets(record))),terms,
+    criteriaCandidates(terms),criterionRecordsOf);
 }
 function countsComplete(){
-  return data.criteria.state==='ready'&&data.documents.state==='ready'&&
+  return data.criteria.state==='ready'&&data.documents.state==='ready'&&lookupSettled()&&
     ['ready','short','none'].includes(view.products.state)&&(!coveragePin||data.coverage.state==='ready');
 }
-function criteriaCount(count){
-  if(filterHost&&count&&!countsComplete())return '급여기준';
-  if(!count)return coveragePin&&data.coverage.state!=='ready'?'현재 검색 자료에서 일치하는 급여기준 없음':'일치하는 급여기준 없음';
-  return `급여기준 ${count.toLocaleString()}개${coveragePin&&data.coverage.state!=='ready'?' (현재 검색 자료)':''}`;
+function criteriaCount(groups){
+  const similar=groups.filter(items=>items.tier==='semantic').length,count=groups.length-similar;
+  if(filterHost&&groups.length&&!countsComplete())return '급여기준';
+  const extra=similar?` · 유사 기준 ${similar.toLocaleString()}개`:'';
+  if(!count)return (coveragePin&&data.coverage.state!=='ready'?'현재 검색 자료에서 일치하는 급여기준 없음':'일치하는 급여기준 없음')+extra;
+  return `급여기준 ${count.toLocaleString()}개${coveragePin&&data.coverage.state!=='ready'?' (현재 검색 자료)':''}${extra}`;
+}
+function similarNote(list){
+  if(!list.note){list.note=el('p',SIMILAR_NOTE,'meta similar-note');list.note.id='similar-criteria'}
+  return list.note;
 }
 function criteriaNode(groups){
   const section=el('section',undefined,'block criteria');section.id='sec-criteria';
-  const heading=el('h2',criteriaCount(groups.length));heading.tabIndex=-1;
+  const heading=el('h2',criteriaCount(groups));heading.tabIndex=-1;
   section.append(heading);
   if(!groups.length){
     const note=el('p','급여 적용 여부는 ','meta');
@@ -233,17 +244,18 @@ function reconcileCriteria(list,groups){
   const shown=groups.slice(0,list.visible),keys=new Set(shown.map(([row])=>row.key));
   const matchingKeys=new Set(groups.map(([row])=>row.key));
   section.className=groups.length===1?'block criteria single-criterion':'block criteria';
-  const label=criteriaCount(groups.length);
+  const label=criteriaCount(groups);
   if(heading.textContent!==label)heading.textContent=label;
   let focusTarget=focusedIndex>=0?focused:focusedEntry?heading:null;
   for(const [key,article] of cards){
     if(!keys.has(key))article.remove();
     if(!matchingKeys.has(key))cards.delete(key);
   }
-  for(const [index,items] of shown.entries()){
+  const nodes=[];
+  for(const items of shown){
     const key=items[0].key,old=cards.get(key),parts=old&&criterionParts.get(old);
     let article=old;
-    if(!parts||old.parentElement!==section||parts.latest!==data.criteria.latest.get(key)||parts.items.length!==items.length||
+    if(!parts||old.parentElement!==section||parts.tier!==items.tier||parts.latest!==data.criteria.latest.get(key)||parts.items.length!==items.length||
       items.some((record,i)=>record!==parts.items[i])){
       article=criterionNode(items);
       if(old){
@@ -252,8 +264,13 @@ function reconcileCriteria(list,groups){
       }
       cards.set(key,article);
     }
+    if(items.tier==='semantic'&&!nodes.includes(list.note))nodes.push(similarNote(list));
+    nodes.push(article);
+  }
+  if(list.note&&!nodes.includes(list.note))list.note.remove();
+  for(const [index,node] of nodes.entries()){
     const position=section.children[index+1];
-    if(position!==article)section.insertBefore(article,position||more);
+    if(position!==node)section.insertBefore(node,position||more);
   }
   const left=groups.length-shown.length;
   more.hidden=!left;
@@ -295,12 +312,14 @@ function applyCriteria(){
       classDisplay:member.path_display.join(' › '),coverageMember:member});
     if(!baseCriteria.has(record))baseCriteria.set(record,searchableCriterion(record));
     return baseCriteria.get(record);
-  }),latest=new Map(),revisionsOf=new Map();
+  }),latest=new Map(),revisionsOf=new Map(),byKey=new Map();
   for(const record of rows){
     const current=latest.get(record.key);if(!current||byNewest(record,current)<0)latest.set(record.key,record);
     revisionsOf.set(record.key,(revisionsOf.get(record.key)||0)+1);
+    if(!byKey.has(record.key))byKey.set(record.key,[]);
+    byKey.get(record.key).push(record);
   }
-  Object.assign(data.criteria,{rows,latest,revisionsOf,revisions:rows.length,state:'ready'});
+  Object.assign(data.criteria,{rows,latest,revisionsOf,byKey,revisions:rows.length,state:'ready'});
   catalogStats.textContent=`수록 이력 ${rows.length.toLocaleString()}건`;
   updateCriteria();
 }

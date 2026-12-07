@@ -175,3 +175,4 @@ details[open]>summary::after{transform:translateY(-30%) rotate(225deg)}
   .filter-apply{margin-inline-end:.45rem}
   .criterion-facts{grid-template-columns:minmax(0,1fr);gap:.15rem}
 }
+.match-tier{display:inline-block;margin-inline-start:.5rem;padding:0 .5rem;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:.875rem;font-weight:600;line-height:1.5;vertical-align:.15em;white-space:nowrap}

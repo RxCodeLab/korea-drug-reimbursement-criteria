@@ -478,3 +478,137 @@ test('normalized product matches agree across full and shard indexes', async () 
   assert.deepEqual(keys(sharded.index, sharded.matches), expected);
   assert.equal(core.materializeMfds(sharded.index, 0, 0).detail_version, '1');
 });
+
+const lookupFixture = require('./fixtures/lookup_tiers.json');
+const lookupRows = lookupFixture.rows.map(core.searchableCriterion);
+const tieredGroups = (query, lookup = lookupFixture.lookup) => {
+  const terms = core.searchTerms(query);
+  const matches = lookupRows.filter(row => terms.some(term => row.searchFields.some(field => field.includes(term))));
+  return core.groupCriteria(matches, terms, core.lookupCandidates(lookup && core.checkedLookup(lookup), terms),
+    key => lookupRows.filter(row => row.key === key));
+};
+
+test('one ranked list keeps code, title or alias, phrase, relation and 유사 기준 tiers in order', () => {
+  for (const [query, expected] of lookupFixture.queries) {
+    assert.deepStrictEqual(tieredGroups(query).map(group => [group.tier, group[0].key]), expected, query);
+  }
+  const similar = tieredGroups('당뇨병').find(group => group[0].key === 'similar-b');
+  assert.deepStrictEqual(similar.map(row => row.sequence), ['108', '098']);
+  assert.strictEqual(core.TIER_LABELS[similar.tier], '유사 기준');
+});
+
+test('a criterion appears once, in its highest tier, and exact hits never fall below 유사 기준', () => {
+  const groups = tieredGroups('당뇨병');
+  const keys = groups.map(group => group[0].key);
+  assert.strictEqual(new Set(keys).size, keys.length);
+  assert.strictEqual(groups.find(group => group[0].key === 'title-hit').tier, 'exact_title_alias');
+  assert.strictEqual(groups.find(group => group[0].key === 'code-hit').tier, 'exact_code');
+  assert.strictEqual(groups.find(group => group[0].key === 'phrase-body').tier, 'whole_phrase');
+  const order = groups.map(group => core.MATCH_TIERS.indexOf(group.tier));
+  assert.deepStrictEqual(order, [...order].sort((a, b) => a - b));
+  assert.deepStrictEqual(tieredGroups('당뇨병', null).map(group => group.tier),
+    ['exact_title_alias', 'exact_title_alias', 'whole_phrase', 'whole_phrase', 'whole_phrase']);
+});
+
+const scoringContract = require('../drug_criteria/contracts/lookup_scoring.json');
+const lookupOf = fields => ({version: 3, index_sha256: '0'.repeat(64), scoring: scoringContract, codes: {}, relations: {},
+  aliases: {}, title_terms: {}, terms: {}, forms: {}, formless: [], generic: [], ...fields});
+
+test('the 유사 기준 tier is capped and ordered by lookup score, then newest date, then target order', () => {
+  const targets = Array.from({length: 12}, (_, i) => [`k${i}`, i % 2 ? '20260101' : '20250101']);
+  const lookup = lookupOf({targets, terms: {가나: [1000, targets.map((_, i) => i)], 다라: [1000, [11, 1]]}});
+  const rows = targets.map(([key, date]) => core.searchableCriterion({
+    key, title: key, body: '', action: '변경', class_header: '', effective_date: date, notice_number: '', sequence: key,
+  }));
+  const single = core.lookupCandidates(core.checkedLookup(lookup), core.searchTerms('가나'));
+  assert.deepStrictEqual(single.semantic.slice(0, 3), ['k0', 'k1', 'k2']);
+  const groups = core.groupCriteria([], core.searchTerms('가나'), single, key => rows.filter(row => row.key === key));
+  assert.strictEqual(groups.length, core.LOOKUP_LIMIT);
+  const byDate = lookupOf({targets, terms: {가나: [1000, [0, 1]], 다라: [1000, [1, 0]]}});
+  assert.deepStrictEqual(core.lookupCandidates(byDate, core.searchTerms('가나 다라')).semantic, ['k1', 'k0']);
+  const byTarget = lookupOf({targets, terms: {가나: [1000, [2, 0]], 다라: [1000, [0, 2]]}});
+  assert.deepStrictEqual(core.lookupCandidates(byTarget, core.searchTerms('가나 다라')).semantic, ['k0', 'k2']);
+});
+
+test('유사 기준 needs evidence for two thirds of the query weight, and title words only reorder', () => {
+  const targets = [['a', '20250101'], ['b', '20250101'], ['c', '20250101']];
+  const lookup = lookupOf({targets, title_terms: {급여: [800, [2, 1]]}, generic: ['급여'],
+    terms: {골다공증: [3000, [0, 2]], 골밀도: [1000, [1, 0]]}});
+  const candidates = words => core.lookupCandidates(lookup, core.searchTerms(words)).semantic;
+  assert.deepStrictEqual(candidates('골다공증 골밀도'), ['a', 'c']);
+  assert.deepStrictEqual(candidates('골다공증 급여'), ['c', 'a']);
+  assert.deepStrictEqual(candidates('급여'), []);
+  assert.deepStrictEqual(candidates('골밀도 급여'), ['b', 'a']);
+  assert.deepStrictEqual(candidates('골다공증 치료제'), candidates('골다공증'));
+  assert.deepStrictEqual(candidates('골다공증 약제'), candidates('골다공증'));
+});
+
+test('a whole-token dosage form keeps drug targets only: that form first, then formless drugs; compounds are content words', () => {
+  const targets = [['inj', '20250101'], ['oral', '20260101'], ['none', '20240101'], ['act', '20260101']];
+  const lookup = lookupOf({targets, forms: {injection: [0], oral: [1]}, formless: [2],
+    terms: {골다공증: [3000, [3, 1, 2, 0]]}});
+  const candidates = words => core.lookupCandidates(lookup, core.searchTerms(words)).semantic;
+  assert.deepStrictEqual(candidates('골다공증'), ['act', 'oral', 'none', 'inj']);
+  assert.deepStrictEqual(candidates('골다공증 주사'), ['inj', 'none']);
+  assert.deepStrictEqual(candidates('골다공증 주사를'), ['inj', 'none']);
+  assert.deepStrictEqual(candidates('골다공증 피하주사'), ['inj', 'none']);
+  assert.deepStrictEqual(candidates('골다공증 주사제로'), ['inj', 'none']);
+  assert.deepStrictEqual(candidates('먹는 골다공증 약'), ['oral', 'none']);
+  assert.deepStrictEqual(candidates('골다공증 캡슐내시경'), ['act', 'oral', 'none', 'inj']);
+  assert.deepStrictEqual(candidates('골다공증 주사침'), ['act', 'oral', 'none', 'inj']);
+  assert.deepStrictEqual(candidates('주사'), []);
+});
+
+test('listed class words must be shown or give no rows, other words never act as class words, and unknown Korean words match the terms that contain them', () => {
+  const targets = [['a', '20250101'], ['b', '20250101'], ['c', '20250101']];
+  const lookup = lookupOf({targets, generic: ['치료'],
+    terms: {건선: [3000, [0, 1, 2]], 생물학적제제: [1500, [1]], 항암제: [2500, [2, 0]], 항암화학요법: [2800, [0]],
+      b형간염: [3000, [1]], 치료제: [3000, [0]], 실제: [500, [0, 1]]}});
+  const candidates = words => core.lookupCandidates(lookup, core.searchTerms(words)).semantic;
+  assert.deepStrictEqual(candidates('건선 생물학적제제'), ['b']);
+  assert.deepStrictEqual(candidates('건선 생물학적제제를'), ['b']);
+  assert.deepStrictEqual(candidates('건선 표적치료제'), []);
+  assert.deepStrictEqual(candidates('건선 치료제'), ['a', 'b', 'c']);
+  assert.deepStrictEqual(candidates('제2형 건선'), ['a', 'b', 'c']);
+  assert.deepStrictEqual(candidates('건선 제가 제도'), ['a', 'b', 'c']);
+  assert.deepStrictEqual(candidates('건선 실제'), ['a', 'b', 'c']);
+  assert.deepStrictEqual(candidates('건선 치료'), ['a', 'b', 'c']);
+  assert.deepStrictEqual(candidates('항암 건선'), ['a', 'c']);
+  assert.deepStrictEqual(candidates('B형'), ['b']);
+});
+
+test('scores match the golden file Python generates from the shared scoring contract', () => {
+  const golden = require('./fixtures/lookup_golden.json');
+  assert.deepStrictEqual(golden.cases[0].lookup.scoring, scoringContract);
+  assert.deepStrictEqual(lookupFixture.lookup.scoring, scoringContract);
+  assert.notStrictEqual(golden.cases[1].lookup.scoring.terms.bigrams, scoringContract.terms.bigrams);
+  for (const {lookup: raw, expected: cases} of golden.cases) {
+    const lookup = core.checkedLookup(raw), key = target => lookup.targets[target][0];
+    for (const expected of cases) {
+      const words = core.lookupWords(expected.query).slice(0, lookup.scoring.terms.words);
+      assert.deepStrictEqual({
+        query: expected.query,
+        aliases: core.aliasScores(lookup, words).map(([target, score]) => [key(target), score]),
+        terms: core.termScores(lookup, words).map(([target, score]) => [key(target), score]),
+        candidates: core.lookupCandidates(lookup, [expected.query]).semantic,
+      }, expected);
+    }
+  }
+});
+
+test('the lookup is checked before use and its words fold like the build', () => {
+  assert.deepStrictEqual(core.lookupWords('Ｅliquis 5㎎, 엘리퀴스 B형간염 ab형'), ['eliquis', '5mg', '엘리퀴스', 'b형간염', 'ab', '형']);
+  const valid = lookupFixture.lookup;
+  for (const broken of [
+    {...valid, version: 1}, {...valid, targets: [['a', '2026-01-01']]}, {...valid, aliases: {a: [99]}},
+    {...valid, terms: {a: [0, [0]]}}, {...valid, terms: {a: [1.5, [0]]}}, {...valid, codes: []},
+    {...valid, title_terms: {a: [0]}}, {...valid, index_sha256: 'x'}, {...valid, scoring: {...valid.scoring, order: ['date']}},
+    {...valid, scoring: {...valid.scoring, terms: {...valid.scoring.terms, offset: 0}}},
+    {...valid, scoring: {...valid.scoring, terms: {...valid.scoring.terms, expand_length: 0}}},
+    {...valid, scoring: {...valid.scoring, forms: {injection: {query: [], title: [], brand_suffix: []}}}},
+    {...valid, scoring: {...valid.scoring, classes: {ending: ''}}},
+    {...valid, forms: {injection: [99]}}, {...valid, forms: {unknown: [0]}}, {...valid, formless: undefined},
+    {...valid, generic: [1]}, {...valid, targets: [['a', 20260101]]},
+  ]) assert.throws(() => core.checkedLookup(broken), /유사 기준 자료 형식/);
+  assert.strictEqual(core.checkedLookup(valid), valid);
+});

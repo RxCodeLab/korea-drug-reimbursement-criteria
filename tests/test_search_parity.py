@@ -327,8 +327,8 @@ console.log(JSON.stringify({results, products: manufacturerMatches.map(([_, row]
     browser = browser_output["results"]
     assert browser_output["products"] == [202600001]
     assert search.query(["시험제약"]) == []
-    assert browser[0]["criteria"] == [[["alias", "501"]], [["alpha", "501"], ["alpha", "502"]],
-                          [["beta", "501"]], [["recent", "505"]]]
+    assert browser[0]["criteria"] == [[["alpha", "501"], ["alpha", "502"]], [["beta", "501"]],
+                                      [["alias", "501"]], [["recent", "505"]]]
     assert browser[1]["criteria"] and browser[2]["criteria"]
     assert browser[-4]["criteria"][0][0][0] == "hira_onc:onc-test"
     assert bool(browser[-3]["criteria"]) == body_mode
@@ -367,9 +367,185 @@ console.log(JSON.stringify({results, products: manufacturerMatches.map(([_, row]
     assert console.splitlines()[0] == "검색 출처: 게시 색인"
     assert "급여기준 4개 · 개정 이력 5건 · 관련 문서 1건" in console
     assert [line[3:] for line in console.splitlines() if line.startswith("== ")] == [
-        "Dapagliflozin 경구제 (품명: 포시가정)", "Dapagliflozin\t경구제", "Dapagliflozin\t경구제", "최근 항목",
+        "Dapagliflozin\t경구제", "Dapagliflozin\t경구제", "Dapagliflozin 경구제 (품명: 포시가정)", "최근 항목",
     ]
 
     database.unlink(missing_ok=True)
     assert search.query(["다파글리플로진"])
     assert not database.exists()
+
+
+LOOKUP_FIXTURE = Path(__file__).with_name("fixtures") / "lookup_tiers.json"
+SCORING_CONTRACT = Path(search.__file__).parents[1] / "contracts" / "lookup_scoring.json"
+
+
+def write_lookup(public, lookup, *, digest=None):
+    content = json.dumps(lookup, ensure_ascii=False).encode()
+    digest = digest or sha256(content).hexdigest()
+    (public / "search-lookup.json").write_bytes(content)
+    (public / "index.html").write_text(
+        f'<meta name="search-lookup" content="search-lookup.json" data-sha256="{digest}">', encoding="utf-8")
+    return {"content": "search-lookup.json", "dataset": {"sha256": digest}}
+
+
+def lookup_site(tmp_path, *, bound=True):
+    fixture = json.loads(LOOKUP_FIXTURE.read_text(encoding="utf-8"))
+    index = json.dumps(fixture["rows"], ensure_ascii=False).encode()
+    (tmp_path / "search-index.json").write_bytes(index)
+    (tmp_path / "documents-index.json").write_text("[]", encoding="utf-8")
+    fixture["lookup"]["index_sha256"] = sha256(index).hexdigest() if bound else "f" * 64
+    return fixture, write_lookup(tmp_path, fixture["lookup"])
+
+
+def browser_lookup_groups(public, pin, queries):
+    result = subprocess.run(
+        ["node", "-e", """
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const [helpers, publicDir, pinJson, queriesJson] = process.argv.slice(1);
+const {page, settled} = require(helpers);
+const pin = JSON.parse(pinJson);
+const lookup = {pin, fetch: async () => ({ok: true, arrayBuffer: async () => new Uint8Array(readFileSync(join(publicDir, pin.content))).buffer})};
+const respond = url => url === 'search-index.json' ? JSON.parse(readFileSync(join(publicDir, url))) : [];
+(async () => {
+  const output = [];
+  for (const query of JSON.parse(queriesJson)) {
+    const {run} = page('?q=' + encodeURIComponent(query), respond, {}, {lookup});
+    for (let attempt = 0; attempt < 200 && !run("data.criteria.state==='ready'&&data.lookup.state==='ready'"); attempt++) {
+      await settled();
+    }
+    if (run("data.lookup.state") !== 'ready') throw new Error('유사 기준 자료를 읽을 수 없습니다.');
+    output.push(JSON.parse(run("JSON.stringify(view.criteria.map(group=>[group.tier,group[0].key]))")));
+  }
+  console.log(JSON.stringify(output));
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""", str(Path(__file__).with_name("search-ui-helpers.js")), str(public), json.dumps(pin), json.dumps(queries)],
+        check=True, capture_output=True, text=True,
+    )
+    return json.loads(result.stdout)
+
+
+def cli_lookup_groups(public, query):
+    records, _ = search_records.read_published_indexes(public)
+    value, problem = search_records.read_published_lookup(public)
+    assert problem is None
+    lookup = search.checked_lookup(value)
+    phrase = search.search_phrase([query])
+    by_key = {}
+    for record in records:
+        by_key.setdefault(record["key"], []).append(record)
+    hits = [record for record in records if search.matches(record, phrase)]
+    groups = search.rank_criteria(hits, phrase, search.lookup_candidates(lookup, phrase), lambda key: by_key.get(key, []))
+    return [[group.tier, group.records[0]["key"]] for group in groups]
+
+
+def run_cli(monkeypatch, capsys, public, query, *, site=True):
+    monkeypatch.setattr(command, "DATA", public)
+    monkeypatch.setattr(search_records, "DB_PATH", public / "criteria.db")
+    monkeypatch.setattr("sys.argv", ["search.py", *(["--site", str(public)] if site else []), "--no-open", query])
+    command.main()
+    return capsys.readouterr()
+
+
+def test_lookup_tiers_match_in_browser_and_cli(tmp_path, monkeypatch, capsys):
+    fixture, pin = lookup_site(tmp_path)
+    queries = [query for query, _ in fixture["queries"]]
+    expected = [groups for _, groups in fixture["queries"]]
+    assert any(tier == "semantic" for groups in expected for tier, _ in groups)
+    assert browser_lookup_groups(tmp_path, pin, queries) == expected
+    assert [cli_lookup_groups(tmp_path, query) for query in queries] == expected
+
+    titles = {row["key"]: row["title"] for row in fixture["rows"]}
+    for query, groups in fixture["queries"]:
+        output = run_cli(monkeypatch, capsys, tmp_path, query)
+        lines = output.out.splitlines()
+        assert [line[3:] for line in lines if line.startswith("== ")] == [
+            titles[key] + (" · 유사 기준" if tier == "semantic" else "") for tier, key in groups]
+        similar = sum(tier == "semantic" for tier, _ in groups)
+        header = next(line for line in lines if line.startswith("검색어:"))
+        assert f"급여기준 {len(groups) - similar}개" in header
+        assert ("유사 기준" in header) == bool(similar)
+        assert lines.count(search.SIMILAR_NOTE) == bool(similar)
+        report = next(tmp_path.glob("report_*.html")).read_text(encoding="utf-8")
+        for path in tmp_path.glob("report_*.html"):
+            path.unlink()
+        assert report.count("<span class='tier'>유사 기준</span>") == similar
+        assert report.count(search.SIMILAR_NOTE) == bool(similar)
+        if similar:
+            first_similar = titles[next(key for tier, key in groups if tier == "semantic")]
+            assert report.index(search.SIMILAR_NOTE) < report.index(first_similar)
+
+
+def test_lookup_words_and_tier_order_are_shared(tmp_path):
+    texts = ["Ｅliquis 5㎎, 엘리퀴스", "당뇨 SGLT2 병용 급여", "엔트레스토 박출률 40% 심부전", "Ⅱ형 ＤＭ", "İstanbul ß",
+             "B형간염 C형 ab형 2형"]
+    result = subprocess.run(
+        ["node", "-e", """
+const core = require(process.argv[1]);
+console.log(JSON.stringify({words: JSON.parse(process.argv[2]).map(core.lookupWords), tiers: core.MATCH_TIERS,
+  label: core.TIER_LABELS.semantic, note: core.SIMILAR_NOTE, limit: core.LOOKUP_LIMIT}));
+""", str(ASSETS / "search-core.js"), json.dumps(texts)], check=True, capture_output=True, text=True,
+    )
+    browser = json.loads(result.stdout)
+    assert browser == {"words": [search.lookup_words(text) for text in texts], "tiers": list(search.MATCH_TIERS),
+                       "label": search.TIER_LABELS["semantic"], "note": search.SIMILAR_NOTE,
+                       "limit": search.LOOKUP_LIMIT}
+
+
+def test_python_rejects_the_same_malformed_lookups_as_the_browser():
+    valid = json.loads(LOOKUP_FIXTURE.read_text(encoding="utf-8"))["lookup"]
+    scoring = valid["scoring"]
+    assert search.checked_lookup(valid) is valid
+    for broken in (
+        {**valid, "version": 2}, {**valid, "targets": [["a", "2026-01-01"]]}, {**valid, "targets": [["a", 20260101]]},
+        {**valid, "forms": {"injection": [99]}}, {**valid, "forms": {"unknown": [0]}}, {**valid, "generic": [1]},
+        {key: value for key, value in valid.items() if key != "formless"},
+        {**valid, "scoring": {**scoring, "terms": {**scoring["terms"], "expand_length": 0}}},
+        {**valid, "scoring": {**scoring, "forms": {"injection": {"query": [], "title": [], "brand_suffix": []}}}},
+        {**valid, "scoring": {**scoring, "classes": {"ending": ""}}},
+    ):
+        with pytest.raises(ValueError, match="유사 기준 자료 형식"):
+            search.checked_lookup(broken)
+
+
+def test_lookup_scores_match_the_golden_file_and_the_contract():
+    from tests import lookup_golden
+
+    contract = json.loads(SCORING_CONTRACT.read_text(encoding="utf-8"))
+    assert lookup_golden.GOLDEN_PATH.read_text(encoding="utf-8") == lookup_golden.content()
+    assert json.loads(lookup_golden.content())["cases"][0]["lookup"]["scoring"] == contract
+    assert json.loads(LOOKUP_FIXTURE.read_text(encoding="utf-8"))["lookup"]["scoring"] == contract
+
+
+DIRECT_ONLY = ["Metformin 경구제", "당뇨병", "당뇨병용제 병용", "기준 본문", "기타 기준"]
+
+
+@pytest.mark.parametrize("case, warning", (
+    ("unpinned", None),
+    ("malformed", "유사 기준 자료 형식을 확인할 수 없어"),
+    ("checksum", "유사 기준 자료의 체크섬이 게시 페이지와 달라"),
+    ("unbound", "검색에 사용한 색인과 같은 빌드가 아니어서"),
+))
+def test_cli_without_a_usable_lookup_keeps_direct_tiers(tmp_path, monkeypatch, capsys, case, warning):
+    fixture, _ = lookup_site(tmp_path, bound=case != "unbound")
+    if case == "unpinned":
+        (tmp_path / "index.html").write_text("<title>검색</title>", encoding="utf-8")
+    elif case == "malformed":
+        write_lookup(tmp_path, {"version": 2})
+    elif case == "checksum":
+        write_lookup(tmp_path, fixture["lookup"], digest="0" * 64)
+    output = run_cli(monkeypatch, capsys, tmp_path, "당뇨병")
+    assert [line[3:] for line in output.out.splitlines() if line.startswith("== ")] == DIRECT_ONLY
+    assert output.err.count("경고:") == (warning is not None)
+    if warning:
+        assert warning in output.err
+
+
+def test_cli_never_pairs_the_public_lookup_with_database_records(tmp_path, monkeypatch, capsys):
+    fixture, _ = lookup_site(tmp_path)
+    monkeypatch.setattr(search_records, "PUBLIC", tmp_path)
+    monkeypatch.setattr(search_records, "search_records",
+                        lambda: search_records.SearchSnapshot(fixture["rows"], published=False))
+    output = run_cli(monkeypatch, capsys, tmp_path, "당뇨병", site=False)
+    assert [line[3:] for line in output.out.splitlines() if line.startswith("== ")] == DIRECT_ONLY
+    assert "검색에 사용한 색인과 같은 빌드가 아니어서" in output.err

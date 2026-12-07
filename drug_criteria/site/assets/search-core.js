@@ -86,10 +86,178 @@ const criterionRank=(record,terms)=>{
   }
   return 0;
 };
-function groupCriteria(records,terms=[]){
-  const groups=groupsBy(records,'key').map(items=>items.sort(byNewest));
-  const ranks=new Map(groups.map(items=>[items,items.reduce((rank,record)=>Math.max(rank,criterionRank(record,terms)),0)]));
-  return groups.sort((a,b)=>ranks.get(b)-ranks.get(a)||byNewest(a[0],b[0]));
+const MATCH_TIERS=['exact_code','exact_title_alias','whole_phrase','related','semantic'];
+const TIER_LABELS={semantic:'유사 기준'};
+const SIMILAR_NOTE='입력한 문구가 그대로 들어 있지 않지만 관련 있을 수 있는 기준입니다.';
+const LOOKUP_LIMIT=10,LOOKUP_VERSION=3,LOOKUP_ORDER=['score','date','target'];
+const aliasNames=record=>String(record.aliases||'').split(/[\n,]/).map(normalizeSearchText).filter(Boolean);
+const exactTitleOrAlias=(record,terms)=>{const title=normalizeSearchText(record.title);return terms.some(term=>title===term||aliasNames(record).includes(term))};
+const lookupWords=text=>String(text).normalize('NFKC').toLowerCase().match(/[a-z][가-힣]+|[가-힣]+|[a-z0-9]+/g)||[];
+const isIndexList=(value,size)=>Array.isArray(value)&&value.every(index=>Number.isInteger(index)&&index>=0&&index<size);
+const isPlainObject=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const positiveCounts=(value,names)=>isPlainObject(value)&&Object.keys(value).length===names.length&&
+  names.every(name=>Number.isInteger(value[name])&&value[name]>0);
+const isStrings=value=>Array.isArray(value)&&value.every(part=>typeof part==='string'&&part.length>0);
+const validForms=forms=>isPlainObject(forms)&&Object.values(forms).every(rule=>isPlainObject(rule)&&
+  Object.keys(rule).sort().join()==='brand_suffix,query,title'&&isStrings(rule.query)&&rule.query.length>0&&
+  isStrings(rule.title)&&isStrings(rule.brand_suffix));
+function validScoring(scoring){
+  if(!isPlainObject(scoring)||Object.keys(scoring).sort().join()!=='aliases,classes,forms,order,terms')return false;
+  const terms=scoring.terms,counted=['expand_length','offset','scale','words'];
+  const classes=scoring.classes;
+  return positiveCounts(scoring.aliases,['exact','prefix','prefix_length','scale','targets'])&&validForms(scoring.forms)&&
+    isPlainObject(classes)&&Object.keys(classes).sort().join()==='ignored,particles,words'&&
+    ['ignored','particles','words'].every(name=>isStrings(classes[name]))&&
+    Array.isArray(scoring.order)&&scoring.order.join()===LOOKUP_ORDER.join()&&
+    isPlainObject(terms)&&Object.keys(terms).sort().join()==='bigrams,coverage,expand_length,offset,scale,words'&&
+    typeof terms.bigrams==='boolean'&&positiveCounts(Object.fromEntries(counted.map(name=>[name,terms[name]])),counted)&&
+    Array.isArray(terms.coverage)&&terms.coverage.length===2&&terms.coverage.every(part=>Number.isInteger(part)&&part>0);
+}
+function checkedLookup(lookup){
+  if(!isPlainObject(lookup)||lookup.version!==LOOKUP_VERSION||!Array.isArray(lookup.targets))throw new Error('유사 기준 자료 형식을 확인할 수 없습니다.');
+  const size=lookup.targets.length;
+  const valid=lookup.targets.every(target=>Array.isArray(target)&&target.length===2&&typeof target[0]==='string'&&typeof target[1]==='string'&&/^(\d{8})?$/.test(target[1]))&&
+    typeof lookup.index_sha256==='string'&&/^[0-9a-f]{64}$/.test(lookup.index_sha256)&&validScoring(lookup.scoring)&&
+    ['codes','relations','aliases'].every(name=>isPlainObject(lookup[name])&&Object.values(lookup[name]).every(list=>isIndexList(list,size)))&&
+    ['terms','title_terms'].every(name=>isPlainObject(lookup[name])&&Object.values(lookup[name]).every(entry=>Array.isArray(entry)&&entry.length===2&&
+      Number.isInteger(entry[0])&&entry[0]>0&&isIndexList(entry[1],size)))&&
+    isPlainObject(lookup.forms)&&Object.keys(lookup.forms).every(name=>own(lookup.scoring.forms,name))&&
+    Object.values(lookup.forms).every(list=>isIndexList(list,size))&&isIndexList(lookup.formless,size)&&isStrings(lookup.generic);
+  if(!valid)throw new Error('유사 기준 자료 형식을 확인할 수 없습니다.');
+  return lookup;
+}
+const own=(object,key)=>Object.prototype.hasOwnProperty.call(object,key);
+const compareScores=(a,b)=>{
+  for(let i=0;i<a.length;i++)if(a[i]!==b[i])return b[i]-a[i];
+  return 0;
+};
+function rankedScores(lookup,scores){
+  return [...scores].sort((a,b)=>compareScores(a[1],b[1])||lookup.targets[b[0]][1].localeCompare(lookup.targets[a[0]][1])||a[0]-b[0]);
+}
+function aliasScores(lookup,words){
+  const rule=lookup.scoring.aliases,scores=new Map();
+  const prefixes=words.filter(word=>/^[가-힣]+$/.test(word)&&word.length>=rule.prefix_length);
+  for(const [alias,targets] of Object.entries(lookup.aliases)){
+    if(!targets.length||targets.length>rule.targets)continue;
+    const parts=alias.split(' ');
+    const exact=words.some((_,i)=>parts.every((part,j)=>words[i+j]===part));
+    const prefix=!exact&&parts.length===1&&prefixes.some(word=>parts[0].startsWith(word));
+    if(!exact&&!prefix)continue;
+    const score=Math.floor(rule[exact?'exact':'prefix']*rule.scale/targets.length);
+    for(const target of targets)if(!scores.has(target)||scores.get(target)[0]<score)scores.set(target,[score]);
+  }
+  return rankedScores(lookup,scores);
+}
+const formBases=(scoring,word)=>new Set([word,...scoring.classes.particles
+  .filter(particle=>word.endsWith(particle)&&word.length>particle.length).map(particle=>word.slice(0,-particle.length))]);
+function queryForms(scoring,words){
+  const forms=new Set(),formWords=new Set();
+  for(const word of words){
+    const bases=formBases(scoring,word);
+    for(const [name,rule] of Object.entries(scoring.forms))
+      if(rule.query.some(base=>bases.has(base))){forms.add(name);formWords.add(word)}
+  }
+  return [forms,formWords];
+}
+function classStem(scoring,word){
+  const rule=scoring.classes,names=new Set([...rule.words,...rule.ignored]);
+  if(names.has(word))return word;
+  for(const particle of rule.particles)
+    if(word.endsWith(particle)&&names.has(word.slice(0,-particle.length)))return word.slice(0,-particle.length);
+  return word;
+}
+const classWord=(scoring,word)=>scoring.classes.words.includes(word);
+function expandedTerms(lookup,word){
+  if(!/[가-힣]/.test(word)||word.length<lookup.scoring.terms.expand_length)return [];
+  if(lookup.generic.some(generic=>generic.includes(word)))return null;
+  return Object.keys(lookup.terms).filter(term=>!term.includes(' ')&&term.includes(word)).sort();
+}
+function termScores(lookup,allWords){
+  const rule=lookup.scoring.terms,terms=lookup.terms;
+  const [forms,formWords]=queryForms(lookup.scoring,allWords);
+  const ignored=new Set(lookup.scoring.classes.ignored);
+  const words=allWords.filter(word=>!formWords.has(word)).map(word=>classStem(lookup.scoring,word)).filter(word=>!ignored.has(word));
+  const unique=[...new Set(words)];
+  const bigrams=rule.bigrams?words.slice(1).map((word,i)=>words[i]+' '+word):[];
+  const scores=new Map(),evidence=new Map(),required=[];
+  let total=0;
+  for(const key of new Set([...unique,...bigrams])){
+    let sources;
+    if(own(terms,key))sources=[key];
+    else if(key.includes(' ')||own(lookup.title_terms,key))continue;
+    else{
+      sources=expandedTerms(lookup,key);
+      if(sources&&!sources.length&&classWord(lookup.scoring,key))return [];
+      if(!sources||!sources.length)continue;
+    }
+    const best=new Map();
+    for(const source of sources){
+      const [weight,posting]=terms[source];
+      for(const [position,target] of posting.entries())
+        best.set(target,Math.max(best.get(target)||0,Math.floor(weight*rule.scale/(rule.offset+position))));
+    }
+    for(const [target,score] of best)scores.set(target,(scores.get(target)||0)+score);
+    if(!key.includes(' ')){
+      const weight=Math.min(...sources.map(source=>terms[source][0]));
+      total+=weight;
+      for(const target of best.keys())evidence.set(target,(evidence.get(target)||0)+weight);
+      if(classWord(lookup.scoring,key))required.push(new Set(best.keys()));
+    }
+  }
+  const [needed,of]=rule.coverage,passing=new Map();
+  for(const [target,score] of scores)
+    if(total&&(evidence.get(target)||0)*of>=total*needed&&required.every(shown=>shown.has(target)))passing.set(target,score);
+  for(const word of unique){
+    if(!own(lookup.title_terms,word))continue;
+    const [weight,targets]=lookup.title_terms[word];
+    for(const target of targets)if(passing.has(target))passing.set(target,passing.get(target)+Math.floor(weight*rule.scale/rule.offset));
+  }
+  const shown=new Map([...passing.keys()].map(target=>[target,new Set()]));
+  for(const [name,targets] of Object.entries(lookup.forms))for(const target of targets)if(shown.has(target))shown.get(target).add(name);
+  const ranked=[],formless=new Set(lookup.formless);
+  for(const [target,score] of passing){
+    const matching=[...shown.get(target)].some(name=>forms.has(name));
+    if(!forms.size||matching||formless.has(target))ranked.push([target,[matching?1:0,score]]);
+  }
+  return rankedScores(lookup,ranked);
+}
+function lookupCandidates(lookup,terms){
+  const empty={codes:[],relations:[],semantic:[]};
+  if(!lookup||!terms.length)return empty;
+  const phrase=terms[0],words=lookupWords(phrase).slice(0,lookup.scoring.terms.words),key=index=>lookup.targets[index][0];
+  const exact=name=>own(lookup[name],phrase)?lookup[name][phrase].map(key):[];
+  const ranked=[...aliasScores(lookup,words),...termScores(lookup,words)].map(([target])=>key(target));
+  return {codes:exact('codes'),relations:exact('relations'),semantic:[...new Set(ranked)]};
+}
+function groupCriteria(records,terms=[],candidates={codes:[],relations:[],semantic:[]},recordsOf=()=>[]){
+  const groups=new Map(groupsBy(records,'key').map(items=>[items[0].key,items.sort(byNewest)]));
+  const direct=new Set(groups.keys()),codes=new Set(candidates.codes);
+  const tierOf=(key,items)=>codes.has(key)?'exact_code':!direct.has(key)?'related':
+    items.some(record=>exactTitleOrAlias(record,terms))?'exact_title_alias':'whole_phrase';
+  for(const key of [...candidates.codes,...candidates.relations]){
+    if(groups.has(key))continue;
+    const items=recordsOf(key);
+    if(items.length)groups.set(key,[...items].sort(byNewest));
+  }
+  const ranks=new Map();
+  for(const [key,items] of groups){
+    items.tier=tierOf(key,items);
+    ranks.set(items,items.tier==='whole_phrase'?items.reduce((rank,record)=>Math.max(rank,criterionRank(record,terms)),0):0);
+  }
+  const ordered=[...groups.values()].sort((a,b)=>MATCH_TIERS.indexOf(a.tier)-MATCH_TIERS.indexOf(b.tier)||
+    ranks.get(b)-ranks.get(a)||byNewest(a[0],b[0]));
+  const similar=[];
+  for(const key of candidates.semantic){
+    if(similar.length>=LOOKUP_LIMIT)break;
+    if(groups.has(key))continue;
+    const items=recordsOf(key);
+    if(!items.length)continue;
+    const group=[...items].sort(byNewest);
+    group.tier='semantic';
+    groups.set(key,group);
+    similar.push(group);
+  }
+  return [...ordered,...similar];
 }
 // Kept column-oriented as shipped (build_site.encode_mfds_index): building ~40k row objects is too slow on
 // mobile. Use materializeMfds for rows being drawn.
@@ -271,6 +439,6 @@ function numberedLines(text){
     return(next===2&&!space?'':'\n')+number+'. ';
   }).replace(/^\n/,'');
 }
-return {productBase,productBaseLabel,baseProductRows,groupRepresentative,shortProductName,numberedLines,MFDS_DETAIL_URL,GRAM_BUCKETS,searchTerms,NOTICE_TERM,FULL_INDEX_BLOCKS,MIN_PRODUCT_TERM,productTerms,gramsOf,gramBucket,candidateBlocks,mergeBlocks,productResults,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeading,baseName,brandName,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,ingredientParts,ingredientLabel,indicationGroups};
+return {MATCH_TIERS,TIER_LABELS,SIMILAR_NOTE,LOOKUP_LIMIT,lookupWords,checkedLookup,lookupCandidates,aliasScores,termScores,exactTitleOrAlias,productBase,productBaseLabel,baseProductRows,groupRepresentative,shortProductName,numberedLines,MFDS_DETAIL_URL,GRAM_BUCKETS,searchTerms,NOTICE_TERM,FULL_INDEX_BLOCKS,MIN_PRODUCT_TERM,productTerms,gramsOf,gramBucket,candidateBlocks,mergeBlocks,productResults,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeading,baseName,brandName,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,ingredientParts,ingredientLabel,indicationGroups};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SearchCore;

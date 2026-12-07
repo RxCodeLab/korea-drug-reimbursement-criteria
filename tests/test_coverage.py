@@ -19,7 +19,9 @@ from drug_criteria.site.home import render_index_page
 from drug_criteria.site.inputs import SiteInputs
 from drug_criteria.site.urls import page_slugs
 from drug_criteria.verify.book_text import BookText, record_texts, source_texts
-from drug_criteria.verify.coverage import BENEFIT_SUCCESSIONS, BOOKS, assemble_coverage, load_registry, validate_staged
+from drug_criteria.verify.coverage import (
+    BENEFIT_SUCCESSIONS, BOOKS, LOOKUP_GZIP_LIMIT, assemble_coverage, check_lookup_size, load_registry, validate_staged,
+)
 from drug_criteria.verify.series import series_document
 from tests.site_test_support import normalized_document
 
@@ -139,7 +141,7 @@ def series_inputs():
 
 def stage_fixture(staged, content, books, inputs):
     inputs = replace(inputs, coverage=content)
-    approved = approved_output(inputs, books, semantic=False)
+    approved = approved_output(inputs, books)
     build_output(staged, inputs)
     return approved
 
@@ -546,7 +548,7 @@ def test_staged_gate_checks_book_text_when_both_output_passes_agree(tmp_path, se
 
 
 @pytest.mark.parametrize(("path", "encode"), [
-    ("semantic/index.json", lambda text: json.dumps({"items": [{"title": text}]})),
+    ("search-lookup.json", lambda text: json.dumps({"terms": {text: [1, [0]]}}, ensure_ascii=False)),
     ("sitemap.xml", lambda text: f"<root>{text}</root>"),
     ("assets/review.js", lambda text: 'const text = "' + "".join(f"\\u{ord(char):04x}" for char in text) + '";'),
     ("notes.txt", lambda text: text),
@@ -634,3 +636,31 @@ def test_short_book_detail_keeps_only_the_approved_link_and_visible_date_evidenc
         assert row["title"] not in detail.split("<summary>", 1)[1].split("</summary>", 1)[0]
         assert row["source_url"] in detail
         assert all(marker not in detail for marker in sentinels)
+
+
+def _lookup_bytes(size):
+    import secrets
+
+    return json.dumps({"terms": {secrets.token_hex(size // 2): [1, [0]]}}).encode()
+
+
+def test_build_validation_fails_closed_when_the_lookup_exceeds_its_gzip_limit(tmp_path, series_inputs):
+    content, books, inputs, _ = series_inputs
+    inputs = replace(inputs, coverage=content)
+    for name, size, passes in (("small", 1_000, True), ("large", 1_000_000, False)):
+        data = _lookup_bytes(size)
+        staged = tmp_path / name
+        approved = approved_output(inputs, books, lookup=lambda *args: data)
+        build_output(staged, inputs, lookup=lambda *args: data)
+        if passes:
+            validate_staged(staged, content, books, approved, restricted=BookText())
+        else:
+            with pytest.raises(ValueError, match="한도 400,000바이트"):
+                validate_staged(staged, content, books, approved, restricted=BookText())
+
+
+def test_lookup_gzip_limit_is_400000_bytes():
+    assert LOOKUP_GZIP_LIMIT == 400_000
+    check_lookup_size(b"{}")
+    with pytest.raises(ValueError, match="한도"):
+        check_lookup_size(_lookup_bytes(1_000_000))

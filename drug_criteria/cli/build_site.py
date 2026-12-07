@@ -90,6 +90,13 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
             series_documents.extend(additions)
         inputs = load_site_inputs(data_root, publication=publication, include_hira=include_hira,
                                   series_documents=series_documents, series_notes=series_notes)
+        lookup = None
+        if semantic_cache is not None:
+            from drug_criteria.site.semantic.publication import approved_criterion_spans, lookup_builder
+
+            as_of = today_kst()
+            approved_spans = approved_criterion_spans(inputs, as_of) if phase1 else None
+            lookup = lookup_builder(semantic_cache, semantic_threads, as_of, approved_spans)
         if phase1:
             coverage, books = assemble_coverage(publication, series_documents, series_notes, page_slugs,
                                                 mfds_count=len(inputs.mfds_items or ()))
@@ -100,27 +107,10 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
             restricted.allow(book_metadata_texts(books))
             restricted.allow(record_texts([item for _, item in inputs.mfds_items or ()]))
             inputs = replace(inputs, coverage=coverage)
-            approved = approved_output(inputs, books, semantic=semantic_cache is not None)
-        semantic_manifest = None
-        if semantic_cache is None:
-            counts = build_output(staged, inputs)
-        else:
-            from drug_criteria.site.semantic.publication import approved_criterion_spans, approved_semantic_assets, build_semantic
-
-            as_of = today_kst()
-            approved_spans = approved_criterion_spans(inputs, as_of) if phase1 else None
-            if phase1:
-                approved.update(approved_semantic_assets())
-
-            def semantic_builder(public, groups, catalog):
-                nonlocal semantic_manifest
-                semantic_manifest = build_semantic(
-                    public, groups, catalog, semantic_cache, semantic_threads, approved_spans=approved_spans, as_of=as_of)
-
-            counts = build_output(staged, inputs, semantic_builder=semantic_builder)
+            approved = approved_output(inputs, books, lookup=lookup)
+        counts = build_output(staged, inputs) if lookup is None else build_output(staged, inputs, lookup=lookup)
         if phase1:
-            validate_staged(staged, coverage, books, approved, restricted=restricted,
-                            semantic_manifest=semantic_manifest)
+            validate_staged(staged, coverage, books, approved, restricted=restricted)
         stamp = None
         if (replace_output and paired and snapshot == database_snapshot(database)
                 and matches_ingest_run(database, normalized, snapshot)):
@@ -158,8 +148,9 @@ def main() -> None:
     parser.add_argument("--data-dir", type=Path, default=DATA, help="읽을 게시 입력 디렉터리")
     parser.add_argument("--output", type=Path, help="새 로컬 출력 디렉터리")
     parser.add_argument("--include-hira", action="store_true", help="HIRA 스냅샷이 없으면 빌드를 중단")
-    parser.add_argument("--semantic-cache", type=Path, help="의미 검색을 게시하고 이 경로에 추론 캐시를 저장")
-    parser.add_argument("--semantic-threads", type=int, default=4, help="문서 임베딩에 사용할 CPU 스레드 수")
+    parser.add_argument("--semantic-cache", type=Path,
+                        help="이 경로의 고정 임베딩 모델로 유사 기준 조회를 만들고 추론 캐시를 저장")
+    parser.add_argument("--semantic-threads", type=int, default=4, help="임베딩 추론에 사용할 CPU 스레드 수")
     parser.add_argument("--require-series", action="store_true", help="보험급여·항암요법·심사지침 원장 필수")
     parser.add_argument("--hira-book-mode", choices=("links", "body"), default="links",
                         help="심평원 책자 게시 방식 (기본값: links)")

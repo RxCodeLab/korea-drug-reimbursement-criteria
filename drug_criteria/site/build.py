@@ -19,7 +19,10 @@ from drug_criteria.site.presentation.tables import browser_entry_fields
 from drug_criteria.site.urls import SITE_URL, crawler_files, page_redirects, page_slugs
 
 
-def project_output(inputs: SiteInputs, emit, *, semantic: bool, books=None):
+LOOKUP_PATH = "search-lookup.json"
+
+
+def project_output(inputs: SiteInputs, emit, *, lookup=None, books=None):
     criteria_documents = [*inputs.documents, *inputs.hira_documents]
     mfds_rows, mfds_build = project_mfds(inputs.mfds_items, lambda path, content: emit(f"mfds/{path}", content))
 
@@ -40,8 +43,13 @@ def project_output(inputs: SiteInputs, emit, *, semantic: bool, books=None):
     for record in index:
         if record["key"] in new_paths:
             record["page_path"] = new_paths[record["key"]]
-    emit("search-index.json", criteria_index_bytes(index))
+    criteria_bytes = criteria_index_bytes(index)
+    emit("search-index.json", criteria_bytes)
     emit("documents-index.json", document_index_bytes(index))
+    lookup_bytes = (lookup(drug_groups, catalog, index, sha256(criteria_bytes).hexdigest())
+                    if lookup is not None else None)
+    if lookup_bytes is not None:
+        emit(LOOKUP_PATH, lookup_bytes)
     coverage = json.loads(inputs.coverage) if inputs.coverage is not None else None
     if coverage is not None:
         emit("coverage/phase1.json", inputs.coverage)
@@ -65,25 +73,25 @@ def project_output(inputs: SiteInputs, emit, *, semantic: bool, books=None):
         emit("coverage/index.html", coverage_page(coverage).encode())
     if books is None:
         home = render_index_page(catalog, footer, inputs.documents, latest_notice, mfds_build,
-                                 series_notes=inputs.series_notes, semantic=semantic,
+                                 series_notes=inputs.series_notes, lookup_bytes=lookup_bytes,
                                  coverage=coverage, coverage_bytes=inputs.coverage)
         emit("index.html", (home + "\n").encode())
     else:
-        emit("index.html", approved_home(inputs, books, mfds_build, semantic=semantic))
+        emit("index.html", approved_home(inputs, books, mfds_build, lookup_bytes=lookup_bytes))
     return (len(index), len(mfds_rows), len(catalog), len(names)), drug_groups, catalog
 
 
-def approved_output(inputs: SiteInputs, books: dict, *, semantic: bool) -> dict[str, str]:
+def approved_output(inputs: SiteInputs, books: dict, *, lookup=None) -> dict[str, str]:
     manifest = {path: sha256(source.read_bytes()).hexdigest() for path, source in static_files(SITE_FILES)}
 
     def approve(path, content):
         manifest[path] = sha256(content).hexdigest()
 
-    project_output(inputs, approve, semantic=semantic, books=books)
+    project_output(inputs, approve, lookup=lookup, books=books)
     return manifest
 
 
-def build_output(public: Path, inputs: SiteInputs, *, semantic_builder=None) -> tuple[int, int, int, int]:
+def build_output(public: Path, inputs: SiteInputs, *, lookup=None) -> tuple[int, int, int, int]:
     public.mkdir()
     copy_static_files(SITE_FILES, public=public)
     (public / "mfds" / "blocks").mkdir(parents=True, exist_ok=True)
@@ -95,9 +103,7 @@ def build_output(public: Path, inputs: SiteInputs, *, semantic_builder=None) -> 
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
 
-    counts, drug_groups, catalog = project_output(inputs, write, semantic=semantic_builder is not None)
-    if semantic_builder is not None:
-        semantic_builder(public, drug_groups, catalog)
+    counts, _, _ = project_output(inputs, write, lookup=lookup)
     return counts
 
 
@@ -118,7 +124,7 @@ def approved_book_pages(books: dict, inputs: SiteInputs) -> dict[str, str]:
     return pages
 
 
-def approved_home(inputs: SiteInputs, books: dict, mfds_build: str, *, semantic: bool) -> bytes:
+def approved_home(inputs: SiteInputs, books: dict, mfds_build: str, *, lookup_bytes: bytes | None = None) -> bytes:
     drug_documents = [*inputs.documents, *inputs.hira_documents]
     newest = {}
     for document in drug_documents:
@@ -149,6 +155,6 @@ def approved_home(inputs: SiteInputs, books: dict, mfds_build: str, *, semantic:
     catalog.sort(key=lambda row: row["title"].casefold())
     footer = latest_notice_label(inputs.documents) + last_success_label(inputs.last_success_date)
     home = render_index_page(catalog, footer, inputs.documents, latest_notice_date(inputs.documents), mfds_build,
-                             series_notes=inputs.series_notes, semantic=semantic,
+                             series_notes=inputs.series_notes, lookup_bytes=lookup_bytes,
                              coverage=json.loads(inputs.coverage), coverage_bytes=inputs.coverage)
     return (home + "\n").encode()

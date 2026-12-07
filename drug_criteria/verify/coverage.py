@@ -1,3 +1,4 @@
+import gzip
 import json
 import re
 from collections import Counter
@@ -17,6 +18,7 @@ from drug_criteria.verify.series import (
 )
 
 
+LOOKUP_GZIP_LIMIT = 400_000
 REGISTRY = DATA / "coverage" / "registry.json"
 HISTORY_CONFLICTS = REGISTRY.with_name("history_conflicts.json")
 BENEFIT_SUCCESSIONS = REGISTRY.with_name("benefit_successions.json")
@@ -396,28 +398,6 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
     return canonical_json(view), books
 
 
-def validate_semantic(staged, approved_manifest) -> None:
-    folder = staged / "semantic"
-    if approved_manifest is None and not folder.exists():
-        return
-    message = "의미 검색 색인이 허용된 약제 급여기준 범위와 다릅니다."
-    content = (folder / "index.json").read_bytes()
-    if content != approved_manifest:
-        raise ValueError(message)
-    manifest = json.loads(content)
-    binary = folder / "index.bin"
-    if (file_sha256(binary) != manifest["binary_sha256"]
-            or binary.stat().st_size != manifest["chunks"] * manifest["dimensions"]):
-        raise ValueError(message)
-    offset = 0
-    for row in manifest["items"]:
-        if row["chunk_start"] != offset or row["chunk_count"] < 0:
-            raise ValueError(message)
-        offset += row["chunk_count"]
-    if offset != manifest["chunks"]:
-        raise ValueError(message)
-
-
 def book_metadata_texts(books):
     pages = Counter(row["page_path"] for row, _ in books.values())
     for row, _ in books.values():
@@ -428,16 +408,24 @@ def book_metadata_texts(books):
         yield f'{row["series_label"]} · {row["title"]} · 수록 이력 {pages[row["page_path"]]}건'
 
 
-def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, str], *,
-                    restricted, semantic_manifest=None) -> None:
-    semantic_paths = {"semantic/index.json", "semantic/index.bin"} if semantic_manifest is not None else set()
+def lookup_gzip_size(data: bytes) -> int:
+    return len(gzip.compress(data, compresslevel=9, mtime=0))
+
+
+def check_lookup_size(data: bytes) -> None:
+    size = lookup_gzip_size(data)
+    if size > LOOKUP_GZIP_LIMIT:
+        raise ValueError(f"유사 기준 조회 자료가 압축 후 {size:,}바이트로 한도 {LOOKUP_GZIP_LIMIT:,}바이트를 넘습니다.")
+
+
+def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, str], *, restricted) -> None:
     actual = set()
     for path in staged.rglob("*"):
         if path.is_symlink() or not (path.is_file() or path.is_dir()):
             raise ValueError("게시 파일 목록에 허용되지 않은 경로가 있습니다.")
         if path.is_file():
             actual.add(path.relative_to(staged).as_posix())
-    if actual != approved.keys() | semantic_paths:
+    if actual != approved.keys():
         raise ValueError("게시 파일 목록이 허용된 경로와 일치하지 않습니다.")
     restricted.validate(staged, actual)
     for path, digest in approved.items():
@@ -445,8 +433,14 @@ def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, st
             raise ValueError(f"게시 파일 내용이 검증한 입력과 일치하지 않습니다 ({path}).")
     digest = sha256(coverage).hexdigest()
     pin = f'<meta name="coverage-phase1" content="coverage/phase1.json" data-sha256="{digest}">'
-    if pin not in (staged / "index.html").read_text(encoding="utf-8"):
+    home = (staged / "index.html").read_text(encoding="utf-8")
+    if pin not in home:
         raise ValueError("홈의 수록 범위 지문이 일치하지 않습니다.")
+    lookup = approved.get("search-lookup.json")
+    if lookup and f'<meta name="search-lookup" content="search-lookup.json" data-sha256="{lookup}">' not in home:
+        raise ValueError("홈의 유사 기준 조회 지문이 일치하지 않습니다.")
+    if lookup:
+        check_lookup_size((staged / "search-lookup.json").read_bytes())
     view = json.loads(coverage)
     rows = json.loads((staged / "search-index.json").read_bytes())
     projected_books = [row for row in rows if row.get("series") in BOOKS]
@@ -473,4 +467,3 @@ def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, st
                    for series, (family, _, _, _, _) in BOOKS.items()})
     if any(source["published_count"] != counts[source["id"]] for source in view["sources"] if source["id"] in counts):
         raise ValueError("수록 범위 등록부의 게시 집계와 검색 색인의 수가 다릅니다.")
-    validate_semantic(staged, semantic_manifest)

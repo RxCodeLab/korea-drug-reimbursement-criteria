@@ -41,9 +41,6 @@ function updateRows(container,rows,entries){
 const resultCountLabel=(label,n,unit)=>`${label} ${n.toLocaleString()}${unit} 보기`;
 const documentsLabel='관련 고시문 및 첨부자료';
 function setStatus(links=[],empty=false){
-  if(view?.query&&document.getElementById('semantic-results')){
-    links=[...links,['semantic-heading',()=>jump('의미 검색으로 이동','semantic-heading')]];
-  }
   updateRows(counts,countRows,links);
   const failures=sourceFailures();
   const criteriaFailure=failures.find(failure=>failure.id==='criteria');
@@ -98,6 +95,8 @@ function sourceFailures(){
     retry:()=>showProducts(current,productTerms([current.query]))});
   if(data.coverage.state==='failed')failures.push({id:'coverage',label:'수록 범위 자료',
     message:'수록 범위 자료를 불러오지 못했습니다.',retry:loadCoverage});
+  if(current&&data.lookup.state==='failed')failures.push({id:'lookup',label:'유사 기준 자료',
+    message:'유사 기준 자료를 불러오지 못했습니다.',retry:()=>loadLookup(true)});
   if(current&&data.documents.state==='failed')failures.push({id:'docs',label:'관련 문서 검색 자료',
     message:'관련 문서 검색 자료를 불러오지 못했습니다.',retry:retryDocuments});
   return failures;
@@ -110,6 +109,7 @@ function stateNotes(empty,localFailures){
   if(view&&PRODUCT_NOTES[view.products.state])message(`products:${view.products.state}`,PRODUCT_NOTES[view.products.state]);
   if(view&&data.documents.state==='idle')message('documents-idle','관련 문서 검색 자료를 기다리는 중…');
   if(view&&data.documents.state==='loading')message('documents-loading','관련 문서 검색 자료를 불러오는 중…');
+  if(view&&data.lookup.state==='loading')message('lookup-loading','유사 기준 자료를 불러오는 중…');
   for(const failure of localFailures){
     if(failure.id==='mfds'){
       notes.push(['failed:mfds',()=>{
@@ -175,6 +175,7 @@ function render(){
   if(products.length)showProducts(view,products);
   else renderStatus();
   ensureDocuments();
+  if(data.lookup.state==='idle')loadLookup();
 }
 function renderStatus(){
   updateFilters?.();
@@ -184,7 +185,7 @@ function renderStatus(){
   if(productsSection)productsSection.hidden=!showProductsSection;
   if(view.documentsSection)view.documentsSection.hidden=!showDocumentsSection;
   const productCount=showProductsSection&&view.products.state==='ready'?view.products.matches.length:0;
-  const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&['ready','short','none'].includes(view.products.state);
+  const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&lookupSettled()&&['ready','short','none'].includes(view.products.state);
   const documentCount=showDocumentsSection?view.documents.length:0;
   const coveragePending=coveragePin&&['idle','loading'].includes(data.coverage.state);
   const provisional=coveragePin&&data.coverage.state!=='ready';
@@ -198,9 +199,10 @@ function renderStatus(){
     ?`${documentsLabel} ${documentCount.toLocaleString()}건`:documentsLabel;
   const heading=document.getElementById('sec-criteria')?.firstElementChild;
   if(heading){
-    const label=criteriaCount(view.criteria.length);
+    const label=criteriaCount(view.criteria);
     if(heading.textContent!==label)heading.textContent=label;
   }
+  const similar=view.criteria.filter(items=>items.tier==='semantic'),direct=view.criteria.filter(items=>items.tier!=='semantic');
   const documentsOnly=complete&&!provisional&&documentCount>0&&!view.criteria.length&&!productCount;
   const count=(n,label,unit,id,destinationLabel)=>{
     if(!n)return null;
@@ -214,8 +216,9 @@ function renderStatus(){
   const {productName,productSummaryCount}=view.products;
   const productLabel=productName&&(productSummaryCount===1?`${productName} 허가 정보`:`일치 품목 ${productSummaryCount.toLocaleString()}개 허가 정보`);
   const links=[
-    count(view.criteria.length,'급여기준','개','sec-criteria',
-      provisional?criteriaCount(view.criteria.length):null),
+    count(direct.length,'급여기준','개','sec-criteria',
+      provisional?criteriaCount(direct):null),
+    count(similar.length,'유사 기준','개',view.criteriaList?.note?.parentElement?'similar-criteria':'sec-criteria'),
     count(productCount,'식약처 허가 품목','개',productName?'mfds-product':'sec-mfds',productLabel),
     data.criteria.state!=='failed'&&count(documentCount,'관련 고시·첨부','건','sec-docs'),
   ].filter(Boolean);

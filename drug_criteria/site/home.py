@@ -21,29 +21,20 @@ __HEAD_META__
 <style>
 __BASE_CSS__
 __SEARCH_CSS__
-</style>__COVERAGE_STYLE____SEMANTIC_STYLE__</head><body>
+</style>__COVERAGE_STYLE__</head><body>
 <h1>__MAIN_TITLE__</h1>
 <div class="bar"><div class="bar-input" role="search" aria-label="급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="__PLACEHOLDER__" aria-label="검색어" aria-describedby="search-scope query-help" enterkeyhint="search">__SCOPE__<p id="query-help">검색어의 시행일 형식 <span>YYYY-MM-DD</span></p>__DATE_CONTROL__</div><nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
 __INTRO__
 <div id="search-recovery" aria-live="polite"></div>
 <main><div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
 <section id="search-filters" aria-label="검색 결과 필터" hidden></section>
-<div id="results"></div>__SEMANTIC_SECTION__<div id="section-recovery"></div></main>
+<div id="results"></div><div id="section-recovery"></div></main>
 <aside id="search-resources">__DRUG_CATALOG____SERIES_CATALOG__<p id="catalog-stats" class="meta"></p></aside>
 <footer>__FOOTER_LABEL__<a href="https://github.com/RxCodeLab/korea-drug-reimbursement-criteria">데이터 수집·검증 과정 보기</a></footer>
 __COVERAGE_SCRIPT__<script>
 __SEARCH_JS__
 </script></body></html>'''
 
-SEMANTIC_SECTION = '''
-<section id="semantic-results" class="block" aria-labelledby="semantic-heading" hidden>
-  <h2 id="semantic-heading">현재 시행 중인 급여기준 의미 검색</h2>
-  <p id="semantic-help">처음 실행하면 모델과 검색 색인 등 약 159 MB를 내려받습니다.</p>
-  <button id="semantic-start" class="retry" type="button" aria-describedby="semantic-help">모델 내려받고 의미 검색</button>
-  <p id="semantic-status" class="meta" role="status"></p>
-  <ol id="semantic-list"></ol>
-</section>
-'''
 
 def class_sort_key(class_no: str) -> tuple:
     return (0, 0) if not class_no.isdigit() else (1, int(class_no))
@@ -148,7 +139,7 @@ def index_head(latest_notice: str) -> str:
 
 def render_index_page(catalog: list[dict], footer_label: str, documents: list[dict] | None = None,
                       latest_notice: str = "", mfds_build: str = "", *, product_suffixes: tuple[str, ...] = PRODUCT_STRIPPED,
-                      semantic: bool = False, series_notes: dict[str, dict] | None = None,
+                      lookup_bytes: bytes | None = None, series_notes: dict[str, dict] | None = None,
                       coverage: dict | None = None, coverage_bytes: bytes | None = None) -> str:
     notes = series_notes or {}
     role_ranks = {role: rank for rank, role in enumerate(ROLE_ORDER)}
@@ -159,6 +150,9 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
         digest = sha256(coverage_bytes).hexdigest()
         head += f'\n<meta name="coverage-phase1" content="coverage/phase1.json" data-sha256="{digest}">'
         scope = scope_markup(coverage)
+    if lookup_bytes is not None:
+        digest = sha256(lookup_bytes).hexdigest()
+        head += f'\n<meta name="search-lookup" content="search-lookup.json" data-sha256="{digest}">'
     return (
         HTML.replace("__HEAD_META__", head)
         .replace("__SCOPE__", scope)
@@ -170,9 +164,7 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
         .replace("__BASE_CSS__", compact_css("site.css"))
         .replace("__SEARCH_CSS__", (ASSETS / "search.css").read_text(encoding="utf-8").rstrip("\n"))
         .replace("__INTRO__", intro_html(documents or []))
-        .replace("__SEMANTIC_STYLE__", '<link rel="stylesheet" href="semantic/published.css">' if semantic else "")
-        .replace("__SEMANTIC_SECTION__", SEMANTIC_SECTION if semantic else "")
-        .replace("__SEARCH_JS__", search_script(semantic=semantic))
+        .replace("__SEARCH_JS__", search_script())
         .replace("__ACTION_LABELS__", json.dumps(ACTION_LABELS, ensure_ascii=False, separators=(",", ":")))
         .replace("__ROLE_RANKS__", json.dumps(role_ranks, ensure_ascii=False, separators=(",", ":")))
         .replace("__MFDS_BUILD__", json.dumps(mfds_build))

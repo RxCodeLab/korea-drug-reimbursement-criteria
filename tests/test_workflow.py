@@ -763,7 +763,7 @@ def test_secret_audit_rejects_decoded_mfds_key_across_chunks(tmp_path, artifact,
     "data/collection.json",
     "data/criteria.db",
     "public/nested/page.html",
-    "public/semantic/index.bin",
+    "public/search-lookup.json",
 ])
 def test_secret_audit_rejects_leaks_from_publication_paths(tmp_path, relative_path, benefit_candidate):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)

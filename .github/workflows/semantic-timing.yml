@@ -47,6 +47,7 @@ jobs:
       - name: Build with an empty cache
         run: |
           test ! -e "$RUNNER_TEMP/timing-cache"
+          python -c 'import os, pathlib; from drug_criteria.site.semantic.publication import fetch_model; fetch_model(pathlib.Path(os.environ["RUNNER_TEMP"]) / "timing-cache")'
           start=$(date +%s%3N)
           python -m drug_criteria.cli.build_site --include-hira \
             --output "$RUNNER_TEMP/timing-cold" --semantic-cache "$RUNNER_TEMP/timing-cache" |
@@ -60,9 +61,7 @@ jobs:
       - name: Save fixed assets
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          path: |
-            ${{ runner.temp }}/timing-cache/models
-            ${{ runner.temp }}/timing-cache/runtime
+          path: ${{ runner.temp }}/timing-cache/models
           key: ${{ env.TIMING_CACHE_KEY }}-assets
       - name: Save vectors
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -79,9 +78,7 @@ jobs:
       - name: Restore fixed assets
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          path: |
-            ${{ runner.temp }}/timing-cache/models
-            ${{ runner.temp }}/timing-cache/runtime
+          path: ${{ runner.temp }}/timing-cache/models
           key: ${{ env.TIMING_CACHE_KEY }}-assets
           fail-on-cache-miss: true
       - name: Restore vectors
@@ -101,4 +98,12 @@ jobs:
           echo "- 복원 캐시 빌드 $(( $(date +%s%3N) - start )) ms" >> "$GITHUB_STEP_SUMMARY"
           grep -E '신규 추론 0개$' "$RUNNER_TEMP/timing-warm.log" |
             sed "s/^/  - /" >> "$GITHUB_STEP_SUMMARY"
-          cmp "$RUNNER_TEMP"/timing-{cold,warm}/semantic/index.bin
+          python - "$RUNNER_TEMP"/timing-{cold,warm}/search-lookup.json <<'PY'
+          import json
+          import sys
+          cold, warm = (json.loads(open(path, encoding="utf-8").read()) for path in sys.argv[1:])
+          for lookup in (cold, warm):
+              lookup.pop("as_of")
+          if cold != warm:
+              raise SystemExit("::error::캐시 복원 전후의 유사 기준 조회 자료가 다릅니다.")
+          PY

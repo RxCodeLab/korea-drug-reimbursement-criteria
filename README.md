@@ -25,7 +25,7 @@ dapagliflozin
 고시 제2026-117호
 ```
 
-입력한 문구를 그대로 포함한 항목을 찾습니다. 제목이나 성분명이 맞는 급여기준이 먼저 나옵니다. 같은 기준의 개정은 최신 시행일부터 보여 줍니다. 의미 검색을 실행하면 입력한 표현과 관련 있는 시행 중 약제 기준도 찾아볼 수 있습니다.
+입력한 문구를 그대로 포함한 항목을 찾습니다. 제목이나 성분명이 맞는 급여기준이 먼저 나옵니다. 같은 기준의 개정은 최신 시행일부터 보여 줍니다. 입력한 표현과 관련 있는 현재 급여기준(약제, 행위·치료재료, 항암요법, 심사지침)은 '유사 기준' 표시를 달고 같은 목록 아래쪽에 이어집니다. 품명이 일치하거나 입력한 낱말이 기준의 제목·본문에 충분히 들어 있을 때만 나옵니다. '주사', '경구제'처럼 제형을 적으면 그 제형에 맞는 기준만 나옵니다.
 
 ## 약제별 페이지
 
@@ -92,4 +92,4 @@ python -m drug_criteria.cli.search 다파글리플로진 --no-open
 
 ## English
 
-Search Korea's National Health Insurance reimbursement criteria by criterion name, ingredient, product name, effective date or notice number. The site carries the Ministry of Health and Welfare's notices, which Article 7 of the Copyright Act leaves unprotected, and Q&A that the ministry published with its notices, which Article 24-2(1) allows to be reused unless one of its exceptions applies. Drug criteria taken from HIRA's reimbursement database show the ministry notice number that HIRA cites for each. HIRA's oncology regimen and claims review handbooks are listed by title, with links to the matching page of the PDF on HIRA's website. The handbooks themselves are under KOGL Type 4. MFDS-approved indications and their revision history are included too, and semantic search finds current drug criteria related to the wording of a query.
+Search Korea's National Health Insurance reimbursement criteria by criterion name, ingredient, product name, effective date or notice number. The site carries the Ministry of Health and Welfare's notices, which Article 7 of the Copyright Act leaves unprotected, and Q&A that the ministry published with its notices, which Article 24-2(1) allows to be reused unless one of its exceptions applies. Drug criteria taken from HIRA's reimbursement database show the ministry notice number that HIRA cites for each. HIRA's oncology regimen and claims review handbooks are listed by title, with links to the matching page of the PDF on HIRA's website. The handbooks themselves are under KOGL Type 4. MFDS-approved indications and their revision history are included too, and current criteria (drugs, procedures and materials, oncology regimens, claims review guidance) related to the wording of a query appear lower in the same result list, marked 유사 기준. They appear only when a product name matches or enough of the query's words occur in the criterion's title or text. A query that names a dosage form (주사, 경구제) lists only criteria for that form.

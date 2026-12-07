@@ -15,6 +15,7 @@ from drug_criteria.storage.fingerprints import file_sha256, matches_ingest_run
 
 PUBLIC = BASE / "public"
 _COVERAGE_PATH = "coverage/phase1.json"
+_LOOKUP_PATH = "search-lookup.json"
 
 
 class SearchFallback(Enum):
@@ -23,33 +24,65 @@ class SearchFallback(Enum):
     INGEST_REQUIRED = "ingest_required"
 
 
+class LookupProblem(Enum):
+    CHECKSUM = "checksum"
+    UNREADABLE = "unreadable"
+
+
 @dataclass(frozen=True)
 class SearchSnapshot:
     records: list[dict]
     published: bool
     fallback: SearchFallback | None = None
+    index_hashes: dict[str, str] | None = None
 
 
-class _CoveragePinParser(HTMLParser):
-    def __init__(self) -> None:
+class _PinParser(HTMLParser):
+    def __init__(self, name: str) -> None:
         super().__init__()
+        self.name = name
         self.pin: dict[str, str | None] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "meta" and self.pin is None:
             attributes = dict(reversed(attrs))
-            if attributes.get("name") == "coverage-phase1":
+            if attributes.get("name") == self.name:
                 self.pin = attributes
+
+
+def _pinned_bytes(public: Path, name: str, path: str) -> bytes | None:
+    parser = _PinParser(name)
+    parser.feed((public / "index.html").read_text(encoding="utf-8"))
+    if parser.pin is None or parser.pin.get("content") != path:
+        return None
+    content = (public / path).read_bytes()
+    return content if parser.pin.get("data-sha256") == hashlib.sha256(content).hexdigest() else None
+
+
+def read_published_lookup(public: Path | None = None) -> tuple[object | None, LookupProblem | None]:
+    public = PUBLIC if public is None else public
+    parser = _PinParser("search-lookup")
+    try:
+        parser.feed((public / "index.html").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, None
+    if parser.pin is None:
+        return None, None
+    try:
+        if parser.pin.get("content") != _LOOKUP_PATH:
+            return None, LookupProblem.UNREADABLE
+        content = (public / _LOOKUP_PATH).read_bytes()
+        if parser.pin.get("data-sha256") != hashlib.sha256(content).hexdigest():
+            return None, LookupProblem.CHECKSUM
+        return json.loads(content), None
+    except (OSError, ValueError):
+        return None, LookupProblem.UNREADABLE
 
 
 def _coverage_classes(public: Path) -> dict[tuple[str, str], str]:
     try:
         content = (public / _COVERAGE_PATH).read_bytes()
-        parser = _CoveragePinParser()
-        parser.feed((public / "index.html").read_text(encoding="utf-8"))
-        if parser.pin is None or parser.pin.get("content") != _COVERAGE_PATH:
-            return {}
-        if parser.pin.get("data-sha256") != hashlib.sha256(content).hexdigest():
+        if _pinned_bytes(public, "coverage-phase1", _COVERAGE_PATH) != content:
             return {}
         view = json.loads(content)
         if not isinstance(view, dict) or view.get("schema_version") != 1:
@@ -156,14 +189,15 @@ def search_records() -> SearchSnapshot:
         try:
             database_hash = file_sha256(DB_PATH)
         except FileNotFoundError:
-            return SearchSnapshot(records, published=True)
+            return SearchSnapshot(records, published=True, index_hashes=index_hashes)
         if indexes_match_database(database_hash, index_hashes):
             with closing(sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True)) as con:
                 con.execute("SELECT 1 FROM versions LIMIT 1").fetchone()
-            return SearchSnapshot(records, published=True)
+            return SearchSnapshot(records, published=True, index_hashes=index_hashes)
         database_records = read_database()
     except (OSError, sqlite3.DatabaseError, RuntimeError):
-        return SearchSnapshot(records, published=True, fallback=SearchFallback.DATABASE_UNREADABLE)
+        return SearchSnapshot(records, published=True, fallback=SearchFallback.DATABASE_UNREADABLE,
+                              index_hashes=index_hashes)
     fallback = (
         SearchFallback.INDEX_UNPAIRED
         if matches_ingest_run(DB_PATH, DB_PATH.parent / "normalized", database_hash)

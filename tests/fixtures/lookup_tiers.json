@@ -1,0 +1,603 @@
+{
+ "rows": [
+  {
+   "key": "code-hit",
+   "title": "기타 기준",
+   "body": "당뇨병 관련 문구",
+   "action": "변경",
+   "class_header": "[999] 기타",
+   "effective_date": "20200101",
+   "notice_number": "2020-1",
+   "sequence": "101"
+  },
+  {
+   "key": "title-hit",
+   "title": "당뇨병",
+   "body": "급여 기준",
+   "action": "변경",
+   "class_header": "[999] 기타",
+   "effective_date": "20210101",
+   "notice_number": "2021-1",
+   "sequence": "102",
+   "page_path": "criteria/title-hit.html"
+  },
+  {
+   "key": "alias-hit",
+   "title": "Metformin 경구제",
+   "body": "급여 기준",
+   "action": "변경",
+   "class_header": "[999] 기타",
+   "effective_date": "20250101",
+   "notice_number": "2025-1",
+   "sequence": "103",
+   "aliases": "메트포르민\n당뇨병, 다이아벡스"
+  },
+  {
+   "key": "phrase-body",
+   "title": "기준 본문",
+   "body": "당뇨병 환자에게 투여",
+   "action": "변경",
+   "class_header": "[999] 기타",
+   "effective_date": "20220101",
+   "notice_number": "2022-1",
+   "sequence": "104"
+  },
+  {
+   "key": "phrase-title",
+   "title": "당뇨병용제 병용",
+   "body": "급여 기준",
+   "action": "변경",
+   "class_header": "[999] 기타",
+   "effective_date": "20190101",
+   "notice_number": "2019-1",
+   "sequence": "105"
+  },
+  {
+   "key": "related-hit",
+   "title": "인슐린",
+   "body": "급여 기준",
+   "action": "변경",
+   "class_header": "[999] 기타",
+   "effective_date": "20240101",
+   "notice_number": "2024-1",
+   "sequence": "106"
+  },
+  {
+   "key": "similar-a",
+   "title": "혈당강하제",
+   "body": "급여 기준",
+   "action": "변경",
+   "class_header": "[999] 기타",
+   "effective_date": "20180101",
+   "notice_number": "2018-1",
+   "sequence": "107",
+   "page_path": "criteria/similar-a.html"
+  },
+  {
+   "key": "similar-b",
+   "title": "SGLT2 억제제",
+   "body": "급여 기준",
+   "action": "변경",
+   "class_header": "[999] 기타",
+   "effective_date": "20260101",
+   "notice_number": "2026-1",
+   "sequence": "108",
+   "page_path": "criteria/similar-b.html"
+  },
+  {
+   "key": "similar-b",
+   "title": "SGLT2 억제제",
+   "body": "이전 기준",
+   "action": "변경",
+   "class_header": "[999] 기타",
+   "effective_date": "20160101",
+   "notice_number": "2016-1",
+   "sequence": "098",
+   "page_path": "criteria/similar-b.html"
+  },
+  {
+   "key": "alias-token",
+   "title": "Sitagliptin 경구제",
+   "body": "급여 기준",
+   "action": "변경",
+   "class_header": "[999] 기타",
+   "effective_date": "20170101",
+   "notice_number": "2017-1",
+   "sequence": "109",
+   "aliases": "시타글립틴\n자누비아"
+  },
+  {
+   "key": "alias-prefix",
+   "title": "Sevelamer 경구제",
+   "body": "급여 기준",
+   "action": "변경",
+   "class_header": "[999] 기타",
+   "effective_date": "20150101",
+   "notice_number": "2015-1",
+   "sequence": "110",
+   "aliases": "세벨라머\n렌벨라정"
+  }
+ ],
+ "lookup": {
+  "version": 3,
+  "as_of": "20261207",
+  "model": "fixture",
+  "commit": "fixture",
+  "onnx_sha256": "fixture",
+  "index_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "scoring": {
+   "aliases": {
+    "exact": 2,
+    "prefix": 1,
+    "prefix_length": 3,
+    "scale": 60,
+    "targets": 4
+   },
+   "classes": {
+    "ignored": [
+     "복합제",
+     "약",
+     "약물",
+     "약제",
+     "제제",
+     "처방",
+     "치료약",
+     "치료제"
+    ],
+    "particles": [
+     "가",
+     "과",
+     "는",
+     "도",
+     "로",
+     "를",
+     "에",
+     "와",
+     "으로",
+     "은",
+     "을",
+     "의",
+     "이"
+    ],
+    "words": [
+     "간장용제",
+     "강심제",
+     "고지혈증치료제",
+     "고혈압치료제",
+     "골격근이완제",
+     "골다공증치료제",
+     "국소마취제",
+     "국소지혈제",
+     "남성호르몬제",
+     "당뇨병용제",
+     "동맥경화용제",
+     "마약성진통제",
+     "면역억제제",
+     "부신호르몬제",
+     "부정맥용제",
+     "생물학적제제",
+     "성장호르몬제",
+     "소염제",
+     "소화성궤양용제",
+     "안과용제",
+     "억제제",
+     "에이즈치료제",
+     "인공누액제",
+     "전신마취제",
+     "정신신경용제",
+     "조영제",
+     "종양치료제",
+     "지혈제",
+     "진통보조제",
+     "진통제",
+     "진해거담제",
+     "최면진정제",
+     "통풍치료제",
+     "표적치료제",
+     "항결핵제",
+     "항구토제",
+     "항균제",
+     "항바이러스제",
+     "항생제",
+     "항악성종양제",
+     "항암면역요법제",
+     "항암제",
+     "항원충제",
+     "항응고제",
+     "항전간제",
+     "항진균제",
+     "항혈소판제",
+     "항혈전제",
+     "항히스타민제",
+     "해독제",
+     "혈관확장제",
+     "혈압강하제",
+     "혈액응고저지제",
+     "호르몬제",
+     "화학요법제",
+     "황체호르몬제"
+    ]
+   },
+   "forms": {
+    "eye": {
+     "query": [
+      "안약",
+      "점안",
+      "점안액",
+      "점안제"
+     ],
+     "title": [
+      "점안"
+     ],
+     "brand_suffix": []
+    },
+    "implant": {
+     "query": [
+      "이식제"
+     ],
+     "title": [
+      "이식제"
+     ],
+     "brand_suffix": []
+    },
+    "inhaled": {
+     "query": [
+      "흡입기",
+      "흡입약",
+      "흡입용",
+      "흡입제"
+     ],
+     "title": [
+      "흡입"
+     ],
+     "brand_suffix": []
+    },
+    "injection": {
+     "query": [
+      "관절강내주사",
+      "관절강내주사용",
+      "관절강내주사제",
+      "근육내주사",
+      "근육내주사용",
+      "근육내주사제",
+      "근육주사",
+      "근육주사용",
+      "근육주사제",
+      "유리체강내주사",
+      "유리체강내주사용",
+      "유리체강내주사제",
+      "정맥내주사",
+      "정맥내주사용",
+      "정맥내주사제",
+      "정맥주사",
+      "정맥주사용",
+      "정맥주사제",
+      "주사",
+      "주사액",
+      "주사약",
+      "주사용",
+      "주사제",
+      "피내주사",
+      "피내주사용",
+      "피내주사제",
+      "피하주사",
+      "피하주사용",
+      "피하주사제"
+     ],
+     "title": [
+      "주사",
+      "시린지",
+      "인젝터"
+     ],
+     "brand_suffix": [
+      "주"
+     ]
+    },
+    "oral": {
+     "query": [
+      "경구",
+      "경구약",
+      "경구용",
+      "경구제",
+      "먹는",
+      "먹는약",
+      "먹어",
+      "먹어야",
+      "먹으면",
+      "먹으려면",
+      "먹을",
+      "시럽",
+      "시럽제",
+      "알약",
+      "정제",
+      "캡슐",
+      "캡슐제"
+     ],
+     "title": [
+      "경구",
+      "캡슐",
+      "캅셀",
+      "시럽",
+      "내복",
+      "현탁",
+      "츄어블",
+      "정제"
+     ],
+     "brand_suffix": [
+      "정"
+     ]
+    },
+    "patch": {
+     "query": [
+      "붙이는",
+      "붙이면",
+      "첩부",
+      "첩부제",
+      "패취",
+      "패치",
+      "패치제"
+     ],
+     "title": [
+      "패치",
+      "패취",
+      "첩부"
+     ],
+     "brand_suffix": []
+    },
+    "rectal": {
+     "query": [
+      "좌약",
+      "좌제"
+     ],
+     "title": [
+      "좌약",
+      "좌제",
+      "관장"
+     ],
+     "brand_suffix": []
+    },
+    "topical": {
+     "query": [
+      "바르는",
+      "바르면",
+      "연고",
+      "외용",
+      "외용제",
+      "크림"
+     ],
+     "title": [
+      "외용",
+      "연고",
+      "크림",
+      "도포",
+      "로션",
+      "가글"
+     ],
+     "brand_suffix": []
+    }
+   },
+   "order": [
+    "score",
+    "date",
+    "target"
+   ],
+   "terms": {
+    "bigrams": false,
+    "coverage": [
+     2,
+     3
+    ],
+    "expand_length": 2,
+    "offset": 5,
+    "scale": 1000,
+    "words": 64
+   }
+  },
+  "targets": [
+   [
+    "code-hit",
+    "20200101"
+   ],
+   [
+    "title-hit",
+    "20210101"
+   ],
+   [
+    "alias-hit",
+    "20250101"
+   ],
+   [
+    "phrase-body",
+    "20220101"
+   ],
+   [
+    "phrase-title",
+    "20190101"
+   ],
+   [
+    "related-hit",
+    "20240101"
+   ],
+   [
+    "similar-a",
+    "20180101"
+   ],
+   [
+    "similar-b",
+    "20260101"
+   ],
+   [
+    "alias-token",
+    "20170101"
+   ],
+   [
+    "alias-prefix",
+    "20150101"
+   ]
+  ],
+  "codes": {
+   "당뇨병": [
+    0
+   ]
+  },
+  "relations": {
+   "당뇨병": [
+    5,
+    1
+   ]
+  },
+  "aliases": {
+   "자누비아": [
+    8
+   ],
+   "렌벨라정": [
+    9
+   ]
+  },
+  "title_terms": {},
+  "terms": {
+   "당뇨병": [
+    1200,
+    [
+     6,
+     7,
+     3,
+     2
+    ]
+   ],
+   "급여": [
+    300,
+    [
+     7
+    ]
+   ],
+   "혈당": [
+    1200,
+    [
+     6
+    ]
+   ]
+  },
+  "forms": {
+   "injection": [
+    7
+   ]
+  },
+  "formless": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   8,
+   9
+  ],
+  "generic": [
+   "기준"
+  ]
+ },
+ "queries": [
+  [
+   "당뇨병",
+   [
+    [
+     "exact_code",
+     "code-hit"
+    ],
+    [
+     "exact_title_alias",
+     "alias-hit"
+    ],
+    [
+     "exact_title_alias",
+     "title-hit"
+    ],
+    [
+     "whole_phrase",
+     "phrase-title"
+    ],
+    [
+     "whole_phrase",
+     "phrase-body"
+    ],
+    [
+     "related",
+     "related-hit"
+    ],
+    [
+     "semantic",
+     "similar-a"
+    ],
+    [
+     "semantic",
+     "similar-b"
+    ]
+   ]
+  ],
+  [
+   "자누비아 렌벨라 당뇨병 급여",
+   [
+    [
+     "semantic",
+     "alias-token"
+    ],
+    [
+     "semantic",
+     "alias-prefix"
+    ],
+    [
+     "semantic",
+     "similar-b"
+    ],
+    [
+     "semantic",
+     "similar-a"
+    ],
+    [
+     "semantic",
+     "phrase-body"
+    ],
+    [
+     "semantic",
+     "alias-hit"
+    ]
+   ]
+  ],
+  [
+   "당뇨병 혈당",
+   [
+    [
+     "semantic",
+     "similar-a"
+    ]
+   ]
+  ],
+  [
+   "당뇨병 주사",
+   [
+    [
+     "semantic",
+     "similar-b"
+    ],
+    [
+     "semantic",
+     "similar-a"
+    ],
+    [
+     "semantic",
+     "phrase-body"
+    ],
+    [
+     "semantic",
+     "alias-hit"
+    ]
+   ]
+  ],
+  [
+   "무관한 검색어",
+   []
+  ]
+ ]
+}
