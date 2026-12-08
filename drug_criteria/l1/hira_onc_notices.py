@@ -322,10 +322,17 @@ def backward_match_with(corpus, item, limit, rules):
     return result
 
 
+def disease_fits(row, wanted):
+    values = [identity_disease(value) for group in row.cells for header, value in group
+              if header in DISEASE_HEADERS and value]
+    return not wanted or not values or any(value in wanted or wanted in value for value in values)
+
+
 def introduction(corpus, item, matched):
     stage = item_stage(item)
+    wanted = field_identity(item.get("table_fields"))["row_disease"]
     staged = [(index, row, position) for index, row, position in matched["keyed"]
-              if row.stage is None or stage is None or row.stage == stage]
+              if (row.stage is None or stage is None or row.stage == stage) and disease_fits(row, wanted)]
     for number, (index, row, position) in enumerate(staged):
         notice = corpus.chain[index]
         if row.side in OPERATIVE:
@@ -348,7 +355,8 @@ def earlier_introduction(corpus, item, matched, notice, revision, used):
                if corpus.chain[number]["notice_no"] != BASELINE_NOTICE]
     if (len(dates) != 1 or dates[0] >= revision["valid_from"]
             or {number for number, *_ in matched["keyed"]} != {index}
-            or sum(other.side in OPERATIVE for _, other, _ in matched["keyed"]) != 1
+            or sum(other.side in OPERATIVE and disease_fits(other, field_identity(item.get("table_fields"))["row_disease"])
+                   for _, other, _ in matched["keyed"]) != 1
             or any(number in corpus.gaps or corpus.mentions(number, matched["family"], matched["regimen"])
                    for number in between)):
         return None
@@ -767,6 +775,12 @@ def unresolved_locators(corpus, editions, wordings=None):
         for event in edition["events"]:
             sentence = (event.get("disposition") or {}).get("evidence")
             listing = (event.get("first_listing") or {}).get("evidence")
+            if listing:
+                cited = next((notice for notice in corpus.notices if notice["id"] == listing["edition_id"]), None)
+                if cited is None or (corpus.effective(cited) or cited["effective_dates"]) != [
+                        event["first_listing"]["date"]]:
+                    found.append((listing["edition_id"], listing["attachment"], listing["table"], listing["row"],
+                                  "listing_date", event["id"]))
             for locator in event_locators(event):
                 count = corpus.locator_count(locator)
                 if count != 1:
@@ -841,7 +855,14 @@ def build(raw_dir, items_path, *, as_of):
                 claims[(matched["latest"], position)].append(item_id)
     for item_id, rows in sorted(history.items()):
         first = rows[0]
-        flagged = any(row["source"].get("partial") or warned(item_id, row) or open_refs(item_id, row) for row in rows)
+        flags = [index for index, row in enumerate(rows)
+                 if row["source"].get("partial") or warned(item_id, row) or open_refs(item_id, row)]
+        tail = None
+        if flags and flags[-1] + 1 < len(rows) and rows[flags[-1] + 1]["action"] == "변경" and all(
+                rows[index]["source"].get("partial") and not warned(item_id, rows[index])
+                and not open_refs(item_id, rows[index]) for index in flags):
+            tail = rows[flags[-1] + 1:]
+        flagged = bool(flags) and tail is None
         if flagged:
             outcomes[item_id] = {"status": "unverified", "reason": "ledger_flags", "events": 0}
             if rows[-1]["action"] == "삭제":
@@ -849,7 +870,7 @@ def build(raw_dir, items_path, *, as_of):
                 outcomes[item_id].update(status="deleted_only", events=2)
             continue
         planned, formatted = [], []
-        if first["action"] == "baseline":
+        if first["action"] == "baseline" and tail is None:
             matched = matches.get(item_id)
             if matched is None:
                 outcomes[item_id] = {"status": "unverified", "reason": "ledger_flags"}
@@ -898,7 +919,7 @@ def build(raw_dir, items_path, *, as_of):
                     formatted = matched.get("formatting_rules") or []
             if reason:
                 outcomes[item_id] = {"status": "unproved", "reason": reason}
-        for revision in rows[1:] if first["action"] == "baseline" else rows:
+        for revision in tail if tail is not None else rows[1:] if first["action"] == "baseline" else rows:
             notice = by_no[revision["source"]["notice_no"]]
             attachment, locator = l1_locator(notice, revision["source"]["locator"], corpus)
             used[notice["id"]][int(attachment["ordinal"])] = attachment
@@ -909,6 +930,13 @@ def build(raw_dir, items_path, *, as_of):
                 listing = earlier_introduction(corpus, first, matches.get(item_id), notice, revision, used)
             if operation == "new" and revision["action"] == "신설":
                 listing = {"date": revision["valid_from"], "evidence": locator}
+            opened = (earlier_introduction(corpus, first, matches.get(item_id), notice, revision, used)
+                      if operation == "delete" and not planned and first["action"] == "baseline" else None)
+            if opened is not None:
+                planned.append({"notice": opened["evidence"]["edition_id"], "operation": "new",
+                                "effective": opened["date"], "row_date": False, "locator": opened["evidence"],
+                                "text": first["text"], "first_listing": opened,
+                                "row_disease": field_identity(first.get("table_fields"))["row_disease"]})
             if operation == "delete" and not planned:
                 planned = deletion_only(by_no, used, revision, corpus)
                 outcomes.setdefault(item_id, {})["deleted_only"] = True
@@ -984,6 +1012,9 @@ def build(raw_dir, items_path, *, as_of):
             entry = {"id": f"{event['notice']}:{item_id}:{event['operation']}:{number}", "key": regimen_key(item_id),
                      "operation": event["operation"], "evidence": event["locator"]}
             regimen = {"name": "regimen", "value": names[item_id], "evidence": event["locator"]}
+            printed = corpus.serial(event["locator"]) if "table" in event["locator"] else None
+            if not event.get("row_serial") and printed and printed.isdigit():
+                event["row_serial"] = printed
             identity = [{"name": name, "value": event[name], "evidence": event["locator"]}
                         for name in ("row_serial", "row_disease") if event.get(name)]
             identity.append({"name": "row_section", "value": sections[section_of(item_id)],

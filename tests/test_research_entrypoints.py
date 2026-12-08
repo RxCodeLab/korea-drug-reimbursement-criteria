@@ -151,6 +151,14 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
     collect(cache.Cache(raw, offline=True, publication=True))
     assert requests == []
     assert json.loads((raw / "listings.json").read_text())["onc_board_checked_on"] == "20261206"
+    monkeypatch.setattr(fetch_hira, "today_kst", lambda: "20261208")
+    collect(cache.Cache(raw))
+    assert requests == []
+    assert json.loads((raw / "listings.json").read_text())["onc_board_checked_on"] == "20261206"
+    monkeypatch.setattr(cache, "http_get", lambda address, **options: None if options.get("conditional") else response(
+        address, **options))
+    collect(cache.Cache(raw, publication=True))
+    assert json.loads((raw / "listings.json").read_text())["onc_board_checked_on"] == "20261208"
 
     output = tmp_path / "items"
     hira_guideline.run(raw, output)

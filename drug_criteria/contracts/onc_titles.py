@@ -307,7 +307,7 @@ def latin_words(text):
 
 
 def dropped_words(head, title):
-    if ACRONYM.match(title) and name_key(title) in title_names()[0]:
+    if ACRONYM.match(title) and acronym(title):
         return []
     text = MARKER.split(head, maxsplit=1)[0]
     text = re.split(r"\s*※", text, maxsplit=1)[0]

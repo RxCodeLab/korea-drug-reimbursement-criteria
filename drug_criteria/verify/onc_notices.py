@@ -146,6 +146,22 @@ def notice_history(data, origins, as_of, path=None):
     as_of = min(as_of, previous_day(ledger.covered_until))
     checked, caps = proof_horizon(data, as_of)
     editions = {edition.id: edition for edition in ledger.editions}
+    board = data / "raw_hira" / "onc.json"
+    addenda = ({row["id"]: row.get("effective_dates") or [] for row in json.loads(board.read_text(encoding="utf-8"))}
+               if board.is_file() else {})
+    for edition in ledger.editions:
+        for event in edition.events:
+            if event.first_listing is not None:
+                cited = event.first_listing.evidence.edition_id
+                if addenda.get(cited, [editions[cited].effective_date]) != [event.first_listing.date]:
+                    raise ValueError(f"항암요법 공고 원장의 최초 수록일이 인용 공고의 시행일과 다릅니다 ({event.id})")
+    removed = {(event.key.value, event.effective_date or edition.effective_date)
+               for edition in ledger.editions for event in edition.events if event.operation == "delete"}
+    items = data / "items" / "hira_onc.jsonl"
+    for line in items.read_text(encoding="utf-8").splitlines() if items.is_file() else ():
+        row = json.loads(line) if line else {}
+        if row.get("action") == "삭제" and row["valid_from"] <= as_of and (row["item_id"], row["valid_from"]) not in removed:
+            raise ValueError(f"항암요법 공고 원장에 대사된 삭제가 없습니다 ({row['item_id']} {row['valid_from']})")
     events = {event.id: event for edition in ledger.editions for event in edition.events}
     steps = defaultdict(list)
     operations = defaultdict(list)

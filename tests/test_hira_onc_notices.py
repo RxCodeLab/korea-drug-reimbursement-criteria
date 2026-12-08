@@ -181,6 +181,34 @@ def test_restated_wording_keeps_the_earlier_notice_and_a_deletion_names_the_dele
             for step in current["D"]["history"]] == [("20251201", "삭제", "2014-238", BOARD.format(2))]
 
 
+def test_first_listing_date_must_be_the_cited_notice_date_and_proved_deletions_must_stay(tmp_path):
+    value = synthetic_ledger()
+    write_ledger(tmp_path, value)
+    (tmp_path / "items").mkdir()
+    deletion = {"item_id": "B", "action": "삭제", "valid_from": "20251201"}
+    (tmp_path / "items" / "hira_onc.jsonl").write_text(json.dumps(deletion, ensure_ascii=False), encoding="utf-8")
+    origins = {(BOARD.format(number), DIGEST, None) for number in range(1, 5)}
+    assert notice_history(tmp_path, origins, "20261208")["B"]["valid_to"] == "20251201"
+    early = synthetic_ledger()
+    early["editions"][1]["events"][0]["first_listing"]["date"] = "20060108"
+    write_ledger(tmp_path, early)
+    with pytest.raises(ValueError, match="최초 수록일"):
+        notice_history(tmp_path, origins, "20261208")
+    (tmp_path / "raw_hira").mkdir()
+    (tmp_path / "raw_hira" / "onc.json").write_text(json.dumps([{"id": "1", "effective_dates": ["20060110"]}]),
+                                                    encoding="utf-8")
+    write_ledger(tmp_path, value)
+    with pytest.raises(ValueError, match="최초 수록일"):
+        notice_history(tmp_path, origins, "20261208")
+    (tmp_path / "raw_hira" / "onc.json").unlink()
+    kept = synthetic_ledger()
+    kept["editions"][2]["events"] = [event for event in kept["editions"][2]["events"]
+                                     if event["key"]["value"] != "B"]
+    write_ledger(tmp_path, kept)
+    with pytest.raises(ValueError, match="삭제가 없습니다"):
+        notice_history(tmp_path, origins, "20261208")
+
+
 def test_lookup_uses_the_same_collected_and_reconciled_horizon_as_the_site(tmp_path):
     import subprocess
     import sys
@@ -491,6 +519,11 @@ def test_dropped_words_hold_no_ingredient_name_and_a_dropped_drug_fails_the_titl
         piece for piece in original(text).split(" + ") if piece != "thiotepa"))
     with pytest.raises(ValueError, match="thiotepa"):
         series.checked_title(head)
+    assert onc_titles.dropped_words(head, "Methotrexate") == ["thiotepa", "cytarabine"]
+    monkeypatch.setattr(series, "regimen_title", lambda text: "Methotrexate")
+    with pytest.raises(ValueError, match="thiotepa"):
+        series.checked_title(head)
+    assert onc_titles.dropped_words("vincristine + doxorubicin + ifosfamide + actinomycin D", "VAIA") == []
 
 
 def test_title_vocabulary_regenerates_from_mfds_ingredient_names():
@@ -812,8 +845,12 @@ CARE_DATES = {
     "Ⅰ/39/３": [("20060109", "시행 중"), ("20120430", "시행 중"), ("20120501", "해당일 확인 불가"),
                 ("20131001", "해당일 확인 불가"), ("20141130", "해당일 확인 불가"), ("20141201", "시행 중")],
     "Ⅰ/40/28": [("20261031", "시행 중"), ("20261101", "종료"), ("20261208", "종료"), ("20261209", "해당일 확인 불가")],
-    "Ⅰ/40/16": [("20251231", "해당일 확인 불가"), ("20260101", "종료"), ("20261208", "종료"),
-                ("20261209", "해당일 확인 불가")],
+    "Ⅰ/40/16": [("20250604", "시행 전"), ("20250605", "시행 중"), ("20251231", "시행 중"), ("20260101", "종료"),
+                ("20261208", "종료"), ("20261209", "해당일 확인 불가")],
+    "Ⅰ/40/19": [("20250604", "시행 전"), ("20250605", "시행 중"), ("20251231", "시행 중"), ("20260101", "종료")],
+    "Ⅰ/40/21": [("20250831", "시행 전"), ("20250901", "시행 중"), ("20261001", "시행 중")],
+    "Ⅰ/28/대상·단계 명시/18": [("20261130", "해당일 확인 불가"), ("20261201", "시행 중"), ("20261207", "시행 중")],
+    "Ⅰ/35/대상·단계 명시/18": [("20261130", "해당일 확인 불가"), ("20261201", "시행 중"), ("20261207", "시행 중")],
     "Ⅰ/39/20": [("20210430", "해당일 확인 불가"), ("20210501", "종료"), ("20210606", "종료"), ("20210607", "시행 중")],
     "Ⅰ/39/20+6adb2d111f": [("20210430", "해당일 확인 불가"), ("20210501", "종료"), ("20210606", "종료"),
                            ("20210607", "시행 중")],
@@ -897,7 +934,7 @@ def test_notice_ledger_rebuilds_from_hashed_attachments_with_checkpoints(tmp_pat
         member = notice_member(dated_record(current[item]))
         assert member_state(member, removed) == "종료"
         assert member_state(member, before) == ("해당일 확인 불가" if current[item].get("deleted_only") else "시행 중")
-    assert len(deletions) == 16 and sum(bool(current[item].get("deleted_only")) for item in deletions) == 8
+    assert len(deletions) == 16 and sum(bool(current[item].get("deleted_only")) for item in deletions) == 6
     for item, states in CARE_DATES.items():
         member = notice_member(dated_record(current[item]))
         assert [(day, member_state(member, day)) for day, _ in states] == states, item
@@ -976,9 +1013,25 @@ def test_notice_ledger_rebuilds_from_hashed_attachments_with_checkpoints(tmp_pat
     fedratinib = {**ruxolitinib_pv["evidence"], "table": "table-4/3/0", "row": 1}
     ruxolitinib_pv["evidence"] = ruxolitinib_pv["first_listing"]["evidence"] = fedratinib
     assert {issue[4] for issue in unresolved_locators(corpus, [{**may, "events": [ruxolitinib_pv]}])} == {"regimen"}
+    april = editions["45653"]
+    quizartinib = deepcopy(next(event for event in april["events"] if event["key"]["value"] == "Ⅰ/40/53+9ffb0b28a2"))
+    assert unresolved_locators(corpus, [{**april, "events": [quizartinib]}]) == []
+    quizartinib["first_listing"]["date"] = "20260331"
+    assert "listing_date" in {issue[4] for issue in unresolved_locators(corpus, [{**april, "events": [quizartinib]}])}
+    sarcoma = editions["45646"]
+    events = {event["key"]["value"]: event for event in sarcoma["events"]}
+    for item, partner in (("Ⅰ/19/8", "Ⅰ/19/33"), ("Ⅰ/22/3", "Ⅰ/22/11")):
+        moved = deepcopy(events[item])
+        assert unresolved_locators(corpus, [{**sarcoma, "events": [moved]}]) == []
+        moved["evidence"] = deepcopy(events[partner]["evidence"])
+        assert {issue[4] for issue in unresolved_locators(corpus, [{**sarcoma, "events": [moved]}])} == {"serial"}
     revision = editions["45507"]
     events = {event["key"]["value"]: event for event in revision["events"]}
     brain = deepcopy(events["Ⅰ/20/16"])
     assert unresolved_locators(corpus, [{**revision, "events": [brain]}]) == []
     brain["evidence"] = deepcopy(events["Ⅰ/23/1"]["evidence"])
+    assert {issue[4] for issue in unresolved_locators(corpus, [{**revision, "events": [brain]}])} == {"serial"}
+    for field in brain["patch"]:
+        if field["name"] == "row_serial":
+            field["value"] = "1"
     assert {issue[4] for issue in unresolved_locators(corpus, [{**revision, "events": [brain]}])} == {"section"}

@@ -427,7 +427,7 @@ def test_hira_guideline_rejects_duplicate_rows_and_refetches(monkeypatch):
 
 
 def test_old_dated_new_hira_notice_downloads_mandatory_full_text(tmp_path, monkeypatch):
-    reader = Mock(root=tmp_path, publication=True)
+    reader = Mock(root=tmp_path, publication=True, served={})
     head = {"id": "first", "notice_no": "2025-1", "title": "공고", "posted": "20250925"}
     known = dict(head, id="known", posted="20191201")
     unseen = dict(known, id="unseen")

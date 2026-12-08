@@ -186,6 +186,7 @@ class Cache:
         self.offline = offline
         self.publication = publication
         self.next_request = 0
+        self.served = {}
         today = date.fromisoformat(today_kst())
         self.attachments = AttachmentRefresh(today)
         self.cutoff = today.replace(year=today.year - 2,
@@ -205,6 +206,7 @@ class Cache:
         path = self.root / name
         charset_path = path.with_suffix(path.suffix + ".charset.json")
         receipt_path = path.with_suffix(path.suffix + ".cache.json")
+        self.served[name] = "cache"
         if not self.publication and path.exists():
             return path.read_bytes()
 
@@ -269,6 +271,7 @@ class Cache:
                     raise rejected from None
                 raise
             if response is None and conditional:
+                self.served[name] = "revalidated"
                 return body
             if isinstance(response, tuple):
                 incoming, encoding, *validators = response
@@ -298,6 +301,7 @@ class Cache:
             charset_path.unlink(missing_ok=True)
         if self.publication:
             write_checked_json(receipt_path, metadata)
+        self.served[name] = "network"
         return incoming
 
     @staticmethod

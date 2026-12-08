@@ -51,10 +51,13 @@ def collect(cache):
     manifests = {"onc": [], "guideline": [], "guideline_amendment": []}
     previous = {folder: previous_notices(cache, folder) for folder in manifests}
     required = {folder: rows.keys() - REVIEWED_NOTICE_WITHDRAWALS[folder] for folder, rows in previous.items()}
-    board_checked = previous_board_check(cache) if cache.offline else today_kst()
+    started = today_kst()
     _, onc_rows = checked_board(cache, "onc", lambda page: url(
         ONC, pgmid=ONC_MENU, pageUnit=30, pageIndex=page, pageIndex2=page
     ), required_ids=required["onc"])
+    pages = [served for name, served in cache.served.items() if name.startswith("onc/list-")]
+    board_checked = (started if pages and all(served in {"network", "revalidated"} for served in pages)
+                     else previous_board_check(cache))
     guide_rows = collect_guideline_list(cache, required_ids=required["guideline"])
     _, amendment_rows = checked_board(cache, "guideline_amendment", lambda page: guideline_address(
         tabGbn="99", pageUnit=30, pageIndex=page, pageIndex2=page,
