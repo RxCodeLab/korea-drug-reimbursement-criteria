@@ -4,13 +4,17 @@ import sys
 import webbrowser
 from pathlib import Path
 
+from drug_criteria.contracts.hira_products import PRODUCT_CARD_PREVIEW, product_route
 from drug_criteria.contracts.paths import DATA
 from drug_criteria.contracts.site_series import attachment_label, book_page_label, notice_heading, series_evidence
 from drug_criteria.search.local import (
     SIMILAR_NOTE, TIER_LABELS, CriterionGroup, checked_lookup, collapse_search_whitespace, date_label, group_documents, lookup_candidates, matches,
     rank_criteria, role_rank, search_phrase,
 )
-from drug_criteria.site.presentation.search_report import action_label, build_html_report, revision_date, revision_header
+from drug_criteria.contracts.criterion_codes import code_key, criterion_code_postings
+from drug_criteria.search.products import product_groups, product_results
+from drug_criteria.search.query_shape import brand_query, criteria_phrase, product_query, products_first, query_shape, title_names_brand
+from drug_criteria.site.presentation.search_report import action_label, build_html_report, product_facts, revision_date, revision_header
 from drug_criteria.storage import search_records
 from drug_criteria.storage.search_records import LookupProblem, SearchFallback
 
@@ -94,14 +98,34 @@ def main() -> None:
         parser.exit(2, f"오류: {exc}\n")
     lookup = published_lookup(args.site, index_hashes)
     phrase = search_phrase(terms)
-    records = [record for record in everything if matches(record, phrase)]
+    key, _ = product_query(phrase)
+    products_index, product_problem = search_records.read_published_products(
+        args.site, key=key, route=product_route(key, code_key(phrase)))
+    if product_problem is not None or (products_index is not None and (
+            not isinstance(products_index, dict) or products_index.get("version") != 1)):
+        print("경고: 약가기준 품목 자료를 확인할 수 없습니다.", file=sys.stderr)
+        products_index = None
+    aliases = products_index["aliases"] if products_index else {}
+    effective = criteria_phrase(phrase, aliases, lookup)
+    brand = brand_query(products_index, phrase)
+    posted_codes = criterion_code_postings(everything)
     by_key: dict[str, list[dict]] = {}
     for record in everything:
         if not record.get("role"):
             by_key.setdefault(record["key"], []).append(record)
-    documents = [record for record in records if record.get("role")]
-    criterion_groups = rank_criteria([record for record in records if not record.get("role")], phrase,
-                                     lookup_candidates(lookup, phrase), lambda key: by_key.get(key, []))
+    documents = [record for record in everything if record.get("role") and matches(record, effective)]
+    criterion_groups = rank_criteria(
+        [record for record in everything if not record.get("role")
+         and (matches(record, effective) or brand and title_names_brand(record["title"], brand[0]))],
+        effective, lookup_candidates(lookup, effective, posted_codes.get(code_key(effective), ())),
+        lambda key: by_key.get(key, []), brand=brand)
+    products = product_results(products_index, phrase)
+    grouped_products = product_groups(products)
+    lead_products = products_first(query_shape(phrase, aliases,
+                                               {code.lower() for row in products
+                                                for code in (row["insurance_code"], row["ingredient_code"])},
+                                               posted_codes.keys() | (lookup["codes"].keys() if lookup else set())),
+                                   any(group.tier == "exact_code" for group in criterion_groups))
     direct = [group for group in criterion_groups if group.tier != "semantic"]
     similar = len(criterion_groups) - len(direct)
     criteria = [record for group in direct for record in group.records]
@@ -111,7 +135,9 @@ def main() -> None:
     count_label = "수록 이력" if any(record.get("book_pages") for record in criteria) else "개정 이력"
     similar_label = f" · 유사 기준 {similar}개" if similar else ""
     print(f"검색어: {terms} — 급여기준 {len(direct)}개 · {count_label} {len(criteria)}건{similar_label} · "
-          f"관련 문서 {len(documents)}건")
+          f"관련 문서 {len(documents)}건" + (f" · 약가기준 품목 {len(products)}개" if products else ""))
+    if lead_products:
+        print_products(grouped_products[:1])
     for position, group in enumerate(criterion_groups):
         items = group.records
         newest = items[0]
@@ -134,6 +160,7 @@ def main() -> None:
                 print("  " + " · ".join(filter(None, facts)))
             else:
                 print(f"  {revision_header(record['effective_date'], record['notice_number'])} · {label}")
+    print_products(grouped_products[1:] if lead_products else grouped_products)
     if documents:
         print(f"\n관련 고시문 및 첨부자료 {len(documents)}건")
         for items in document_groups:
@@ -152,8 +179,8 @@ def main() -> None:
         for group in criterion_groups:
             report_groups.append(CriterionGroup(group.tier, restored[position:position + len(group.records)]))
             position += len(group.records)
-        out.write_text(build_html_report(terms, restored[:len(documents)], latest, criterion_groups=report_groups),
-                       encoding="utf-8")
+        out.write_text(build_html_report(terms, restored[:len(documents)], latest, criterion_groups=report_groups,
+                                         products=grouped_products, lead_products=lead_products), encoding="utf-8")
     except OSError:
         parser.exit(2, f"오류: HTML 보고서를 저장할 수 없습니다: {out}\n")
     print(f"\nHTML 보고서: {out}")
@@ -162,6 +189,20 @@ def main() -> None:
             webbrowser.open(out.as_uri())
         except Exception:
             pass
+
+
+def print_products(groups: list[tuple[str, list[dict]]]) -> None:
+    for ingredient, products in groups:
+        if len(products) == 1:
+            heading = f"{products[0]['name']} · {products[0]['insurance_code']}"
+        else:
+            label = products[0]["ingredient_name"] or ingredient.partition(":")[2] or ingredient
+            heading = f"{label} · {len(products):,}개 품목"
+        print(f"\n== {heading} · 약가기준")
+        for product in products[:PRODUCT_CARD_PREVIEW]:
+            print(f"  {product['name']} · " + " · ".join(product_facts(product)))
+            if product.get("criterion_title"):
+                print(f"  급여기준 {product['criterion_title']} · {product['criterion_path']}")
 
 
 if __name__ == "__main__":

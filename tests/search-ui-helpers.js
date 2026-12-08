@@ -8,7 +8,7 @@ const script = fs.readFileSync(require.resolve('../drug_criteria/site/assets/sea
   .replace('__ACTION_LABELS__', '{}').replace('__ROLE_RANKS__', '{}')
   .replace('__PRODUCT_SUFFIXES__', '[]').replace('__MFDS_BUILD__', '"current"');
 
-function page(search = '', respond = () => [], coverage = {}, {filters = false, mobile = false, lookup = null} = {}) {
+function page(search = '', respond = () => [], coverage = {}, {filters = false, mobile = false, lookup = null, products = null} = {}) {
   const nodes = new Map(), calls = [], urls = [];
   const descendants = node => node.children.flatMap(child => typeof child === 'object' ? [child, ...descendants(child)] : []);
   const document = {
@@ -26,6 +26,7 @@ function page(search = '', respond = () => [], coverage = {}, {filters = false, 
       tagName: tag.toUpperCase(), children: [], hidden: false, style: {}, value: '', dataset: {},
       get childElementCount() { return this.children.length; },
       get firstElementChild() { return this.children[0]; },
+      get nextElementSibling() { return this.parentElement?.children[this.parentElement.children.indexOf(this) + 1]; },
       get textContent() { return this.children.map(child => typeof child === 'object' ? child.textContent : child).join(''); },
       set textContent(text) { this.replaceChildren(); if (text) this.children.push(text); },
       append(...children) { for (const child of children) this.insertBefore(child, null); },
@@ -95,6 +96,7 @@ function page(search = '', respond = () => [], coverage = {}, {filters = false, 
   element('body').append(guidance, nodes.get('#intro'), main, resources);
   if (coverage.pin) nodes.set('meta[name="coverage-phase1"]', coverage.pin);
   if (lookup) nodes.set('meta[name="search-lookup"]', lookup.pin);
+  if (products) nodes.set('meta[name="search-products"]', products.pin);
   let resize;
   const observed = [];
   const location = new URL(search, "https://test.invalid/");
@@ -113,6 +115,7 @@ function page(search = '', respond = () => [], coverage = {}, {filters = false, 
       calls.push({ url, options });
       if (url === coverage.pin?.content) return coverage.fetch();
       if (lookup && url.split('?')[0] === lookup.pin.content) return lookup.fetch(url, options);
+      if (products && (url.split('?')[0] === products.pin.content || (products.shards && url.startsWith('search-products/')))) return products.fetch(url, options);
       return { ok: true, json: async () => respond(url, options) };
     },
     setTimeout: (callback, delay, ...args) => setTimeout(callback, delay, ...args).unref(), clearTimeout, matchMedia: query => ({ matches: query.includes('coarse') || (mobile && query.includes('max-width')) }), console,

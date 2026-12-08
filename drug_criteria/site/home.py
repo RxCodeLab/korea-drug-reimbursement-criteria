@@ -5,6 +5,7 @@ import json
 from hashlib import sha256
 from html import escape as html_escape
 
+from drug_criteria.contracts.hira_products import PRODUCT_INDEX_FILE, SOURCE_CREDIT, SOURCE_PAGE
 from drug_criteria.contracts.criteria_constants import ACTION_LABELS, FORM_SUFFIX, ROLE_ORDER
 from drug_criteria.contracts.site_series import SERIES_LABELS
 from drug_criteria.search.names import PRODUCT_STRIPPED, iso_date, title_head
@@ -29,7 +30,7 @@ __INTRO__
 <main><div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
 <section id="search-filters" aria-label="검색 결과 필터" hidden></section>
 <div id="results"></div><div id="section-recovery"></div></main>
-<aside id="search-resources">__DRUG_CATALOG____SERIES_CATALOG__<p id="catalog-stats" class="meta"></p></aside>
+<aside id="search-resources">__DRUG_CATALOG____SERIES_CATALOG____HIRA_PRODUCT_SOURCE__<p id="catalog-stats" class="meta"></p></aside>
 <footer>__FOOTER_LABEL__<a href="https://github.com/RxCodeLab/korea-reimbursement-criteria">데이터 수집·검증 과정 보기</a></footer>
 __COVERAGE_SCRIPT__<script>
 __SEARCH_JS__
@@ -140,7 +141,7 @@ def index_head(latest_notice: str) -> str:
 def render_index_page(catalog: list[dict], footer_label: str, documents: list[dict] | None = None,
                       latest_notice: str = "", mfds_build: str = "", *, product_suffixes: tuple[str, ...] = PRODUCT_STRIPPED,
                       lookup_bytes: bytes | None = None, series_notes: dict[str, dict] | None = None,
-                      coverage: dict | None = None, coverage_bytes: bytes | None = None) -> str:
+                      coverage: dict | None = None, coverage_bytes: bytes | None = None, product_digest: str = "") -> str:
     notes = series_notes or {}
     role_ranks = {role: rank for rank, role in enumerate(ROLE_ORDER)}
     head = index_head(latest_notice)
@@ -153,9 +154,13 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
     if lookup_bytes is not None:
         digest = sha256(lookup_bytes).hexdigest()
         head += f'\n<meta name="search-lookup" content="search-lookup.json" data-sha256="{digest}">'
+    if product_digest:
+        head += f'\n<meta name="search-products" content="{PRODUCT_INDEX_FILE}" data-sha256="{product_digest}">'
     return (
         HTML.replace("__HEAD_META__", head)
         .replace("__SCOPE__", scope)
+        .replace("__HIRA_PRODUCT_SOURCE__", (f'<p class="meta">약가기준 출처 <a href="{SOURCE_PAGE}">'
+                                             f'{SOURCE_CREDIT}</a></p>') if product_digest else "")
         .replace("__DATE_CONTROL__", DATE_CONTROL if coverage is not None else "")
         .replace("__COVERAGE_STYLE__", coverage_style() if coverage is not None else "")
         .replace("__COVERAGE_SCRIPT__", date_script() if coverage is not None else "")

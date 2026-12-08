@@ -4,9 +4,12 @@ from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote, unquote
 
+from drug_criteria.contracts.hira_products import PRODUCT_INDEX_FILE
 from drug_criteria.search.indexes import build_index, criteria_index_bytes, document_index_bytes
 from drug_criteria.search.mfds_indexes import product_summary, project_mfds
 from drug_criteria.search.names import criteria_names
+from drug_criteria.search.products import product_index
+from drug_criteria.search.product_shards import product_shards
 from drug_criteria.site.annex import annex_pages
 from drug_criteria.site.assets import SITE_FILES, copy_static_files, static_files
 from drug_criteria.site.coverage import coverage_page
@@ -43,13 +46,20 @@ def project_output(inputs: SiteInputs, emit, *, lookup=None, books=None):
     for record in index:
         if record["key"] in new_paths:
             record["page_path"] = new_paths[record["key"]]
-    criteria_bytes = criteria_index_bytes(index)
+    product_codes = {row["insurance_code"].lower() for row in inputs.hira_products}
+    criteria_bytes = criteria_index_bytes(index, product_codes)
     emit("search-index.json", criteria_bytes)
     emit("documents-index.json", document_index_bytes(index))
-    lookup_bytes = (lookup(drug_groups, catalog, index, sha256(criteria_bytes).hexdigest())
-                    if lookup is not None else None)
+    index_digest = sha256(criteria_bytes).hexdigest()
+    lookup_bytes = lookup(drug_groups, catalog, index, index_digest) if lookup is not None else None
     if lookup_bytes is not None:
         emit(LOOKUP_PATH, lookup_bytes)
+    product_digest = ""
+    if inputs.hira_products or inputs.mfds_items:
+        products = product_index(inputs.hira_products, [item for _, item in inputs.mfds_items or ()], index, catalog)
+        product_bytes = product_shards(products, emit)
+        product_digest = sha256(product_bytes).hexdigest()
+        emit(PRODUCT_INDEX_FILE, product_bytes)
     coverage = json.loads(inputs.coverage) if inputs.coverage is not None else None
     if coverage is not None:
         emit("coverage/phase1.json", inputs.coverage)
@@ -73,11 +83,11 @@ def project_output(inputs: SiteInputs, emit, *, lookup=None, books=None):
         emit("coverage/index.html", coverage_page(coverage).encode())
     if books is None:
         home = render_index_page(catalog, footer, inputs.documents, latest_notice, mfds_build,
-                                 series_notes=inputs.series_notes, lookup_bytes=lookup_bytes,
+                                 series_notes=inputs.series_notes, lookup_bytes=lookup_bytes, product_digest=product_digest,
                                  coverage=coverage, coverage_bytes=inputs.coverage)
         emit("index.html", (home + "\n").encode())
     else:
-        emit("index.html", approved_home(inputs, books, mfds_build, lookup_bytes=lookup_bytes))
+        emit("index.html", approved_home(inputs, books, mfds_build, lookup_bytes=lookup_bytes, product_digest=product_digest))
     return (len(index), len(mfds_rows), len(catalog), len(names)), drug_groups, catalog
 
 
@@ -124,7 +134,8 @@ def approved_book_pages(books: dict, inputs: SiteInputs) -> dict[str, str]:
     return pages
 
 
-def approved_home(inputs: SiteInputs, books: dict, mfds_build: str, *, lookup_bytes: bytes | None = None) -> bytes:
+def approved_home(inputs: SiteInputs, books: dict, mfds_build: str, *,
+                  lookup_bytes: bytes | None = None, product_digest: str = "") -> bytes:
     drug_documents = [*inputs.documents, *inputs.hira_documents]
     newest = {}
     for document in drug_documents:
@@ -155,6 +166,6 @@ def approved_home(inputs: SiteInputs, books: dict, mfds_build: str, *, lookup_by
     catalog.sort(key=lambda row: row["title"].casefold())
     footer = latest_notice_label(inputs.documents) + last_success_label(inputs.last_success_date)
     home = render_index_page(catalog, footer, inputs.documents, latest_notice_date(inputs.documents), mfds_build,
-                             series_notes=inputs.series_notes, lookup_bytes=lookup_bytes,
+                             series_notes=inputs.series_notes, lookup_bytes=lookup_bytes, product_digest=product_digest,
                              coverage=json.loads(inputs.coverage), coverage_bytes=inputs.coverage)
     return (home + "\n").encode()

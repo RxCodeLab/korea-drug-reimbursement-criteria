@@ -2,8 +2,10 @@ import json
 import re
 from hashlib import blake2b
 from html import unescape
+from itertools import chain
 from unicodedata import normalize
 
+from drug_criteria.contracts.lookup_scoring import unpack_terms
 from drug_criteria.contracts.table_records import walk_tables
 
 
@@ -94,7 +96,12 @@ class BookText:
                 text = data.decode("utf-8")
             except UnicodeDecodeError as error:
                 raise ValueError(f"{name}:{error.start}") from None
-            for start, fragment in text_views(text, path.suffix):
+            views = text_views(text, path.suffix)
+            if name == "search-lookup.json":
+                terms = json.loads(text).get("terms")
+                if isinstance(terms, list):
+                    views = chain(views, ((0, term) for term in unpack_terms(terms)))
+            for start, fragment in views:
                 hit = next(matching_shingles(normalized(fragment), self.prefixes, self.fingerprints), None)
                 if hit is not None:
                     offset = start

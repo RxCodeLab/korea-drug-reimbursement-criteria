@@ -4,6 +4,7 @@ from pathlib import Path
 
 from drug_criteria.contracts.publication import HiraPublicationError, PublicationInputError, PublicationRecords, hira_document
 from drug_criteria.storage.class_names import CLASS_NAMES_PATH, resolve_class_headings
+from drug_criteria.storage.hira_products import read_products
 from drug_criteria.storage.hira_snapshot import digest, read_snapshot
 from drug_criteria.storage.mfds_public import iter_mfds_records
 
@@ -19,6 +20,7 @@ class SiteInputs:
     series_documents: list[dict] = field(default_factory=list)
     series_notes: dict[str, dict] = field(default_factory=dict)
     coverage: bytes | None = None
+    hira_products: list[dict] = field(default_factory=list)
 
 
 def read_last_success_date(path: Path) -> str:
@@ -50,7 +52,7 @@ def load_site_inputs(data_root: Path, *, publication: PublicationRecords | None 
         resolve_class_headings(publication.documents, names), redirects,
         read_last_success_date(data_root / "collection.json"),
         tuple(iter_mfds_records(items)) if items.is_dir() else None,
-        series_documents or [], series_notes or {},
+        series_documents or [], series_notes or {}, hira_products=read_products(data_root),
     )
 
 

@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from drug_criteria.contracts.lookup_scoring import SCORING
-from drug_criteria.search.local import LOOKUP_VERSION
+from drug_criteria.contracts.lookup_scoring import SCORING, unpack_terms
+from drug_criteria.search.local import LOOKUP_VERSION, checked_lookup
 from drug_criteria.search.semantic.build import SERIES, current_items
 from drug_criteria.storage.semantic import safe_url
 
@@ -236,7 +236,9 @@ def test_lookup_publication_pins_the_lookup_and_rejects_unapproved_text_before_e
     assert content["forms"] == {"oral": [0]} and content["formless"] == [] and isinstance(content["generic"], list)
     assert content["targets"] == [[group[0][0]["identity"], group[0][0]["effective_date"]]]
     assert content["codes"] == content["relations"] == {}
-    assert all(value == [1000, [0]] for value in content["terms"].values())
+    assert json.loads((allowed / "search-index.json").read_bytes())[0]["cited_codes"] == ["2024-1"]
+    assert isinstance(content["terms"], list)
+    assert all(value == [1000, [0]] for value in unpack_terms(content["terms"]).values())
     digest = file_sha256(allowed / LOOKUP_PATH)
     pin = f'<meta name="search-lookup" content="search-lookup.json" data-sha256="{digest}">'
     home = (allowed / "index.html").read_text(encoding="utf-8")
@@ -379,5 +381,6 @@ def test_lookup_targets_include_current_series_criteria(tmp_path, monkeypatch):
     ]
     content = json.loads(publication.build_lookup([], index, tmp_path, 1, "20261208", "0" * 64))
     assert content["targets"][:2] == [["act", "20250101"], ["onc", ""]] and len(content["targets"]) == 20
-    assert content["terms"]["수면다원검사"][1] == [0] and content["terms"]["비소세포폐암"][1] == [1]
+    terms = checked_lookup(content)["terms"]
+    assert terms["수면다원검사"][1] == [0] and terms["비소세포폐암"][1] == [1]
     assert content["forms"] == {} and content["formless"] == []

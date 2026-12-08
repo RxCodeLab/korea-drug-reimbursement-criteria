@@ -92,8 +92,10 @@ function documentsNode(documents,terms){
 function refreshDocuments(){
   const terms=queryTerms();
   if(!view||view.query!==terms.join(' ')){render();return}
-  view.documents=matching(data.documents.rows,terms);
-  view.documentsSection=documentsNode(view.documents,terms);
+  const effective=effectiveSearchTerms(terms);
+  view.documentTerms=effective.join(' ');
+  view.documents=matching(data.documents.rows,effective);
+  view.documentsSection=documentsNode(view.documents,effective);
   placeSection('sec-docs',view.documentsSection);
 }
 function ensureDocuments(){

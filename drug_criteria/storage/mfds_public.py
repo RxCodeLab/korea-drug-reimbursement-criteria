@@ -20,7 +20,7 @@ def has_clean_current_text(record: dict) -> bool:
 MFDS_PUBLIC_ITEM_FIELDS = (
     "schema_version", "complete", "item_seq", "item_name", "entp_name", "permit_date",
     "cancel_date", "status", "main_item_ingr", "main_item_ingr_eng", "edi_code", "atc_code",
-    "source_url", "history_fetched_at",
+    "source_url", "history_fetched_at", "class_no",
 )
 MFDS_PUBLIC_REVISION_FIELDS = (
     "revision_id", "content_sha256", "ee_text", "ee_doc_id", "first_observed_at",

@@ -107,11 +107,12 @@ jobs:
       mfds_fetch: ${{ steps.fetch_mfds.outcome }}
       benefit_fetch: ${{ steps.fetch_benefit.outcome }}
       hira_fetch: ${{ steps.fetch_hira.outcome }}
+      hira_products_fetch: ${{ steps.fetch_hira_products.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || 'refs/heads/main' }}
-          fetch-depth: ${{ github.event_name == 'push' && 1 || 0 }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Install rhwp
         shell: bash
@@ -307,22 +308,55 @@ jobs:
         id: fetch_hira
         continue-on-error: true
         run: python -m drug_criteria.cli.fetch_hira --publication
+      - name: Fetch HIRA product prices
+        if: github.event_name != 'push'
+        id: fetch_hira_products
+        continue-on-error: true
+        env:
+          HIRA_DATA_GO_KEY: ${{ secrets.HIRA_DATA_GO_KEY }}
+        run: python -m drug_criteria.cli.fetch_hira_products
       - name: Require successful collection
-        if: github.event_name != 'push' && (steps.fetch_law.outcome != 'success' || steps.fetch_mfds.outcome != 'success' || steps.fetch_benefit.outcome != 'success' || steps.fetch_hira.outcome != 'success')
+        if: github.event_name != 'push' && (steps.fetch_law.outcome != 'success' || steps.fetch_mfds.outcome != 'success' || steps.fetch_benefit.outcome != 'success' || steps.fetch_hira.outcome != 'success' || steps.fetch_hira_products.outcome != 'success')
         run: exit 1
       - name: Require restored HIRA publication cache
         if: github.event_name == 'push'
+        env:
+          PREVIOUS_PUBLISHED_COMMIT: ${{ github.event.before }}
         run: |
           python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
           from pathlib import Path
+          from drug_criteria.contracts.hira_products import (
+              CATALOGUE_BASELINE_COUNT, CATALOGUE_SCHEMA_VERSION, CATALOGUE_TRANSPORT, PROVENANCE_FILE,
+          )
           from drug_criteria.parsing.hira_guideline_pdf import GUIDELINE_BOOK
           from drug_criteria.parsing.hira_onc_history import COMPILATION
+          from drug_criteria.storage.hira_products import read_products
+
           required = ("onc.json", "guideline.json", "guideline_amendment.json", "listings.json", COMPILATION, GUIDELINE_BOOK)
           for name in required:
               path = Path("data/raw_hira") / name
               if not path.is_file() or not path.stat().st_size:
                   print(f"::error::심평원 게시 원본 캐시를 확인할 수 없습니다 ({name}). 예약 또는 수동 수집을 먼저 실행하세요.")
                   raise SystemExit(1)
+          try:
+              previous_count = CATALOGUE_BASELINE_COUNT
+              previous = os.environ.get("PREVIOUS_PUBLISHED_COMMIT", "")
+              if previous and previous != "0" * 40:
+                  if not re.fullmatch("[a-f0-9]{40}", previous):
+                      raise ValueError()
+                  path = f"data/{PROVENANCE_FILE}"
+                  if subprocess.check_output(["git", "ls-tree", previous, "--", path]):
+                      previous_receipt = json.loads(subprocess.check_output(["git", "show", f"{previous}:{path}"]))
+                      if (previous_receipt.get("schema_version") in (2, CATALOGUE_SCHEMA_VERSION)
+                              or previous_receipt.get("query") == CATALOGUE_TRANSPORT):
+                          previous_count = previous_receipt["totalCount"]
+              read_products(Path("data"), required=True, previous_count=previous_count)
+          except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
+              raise SystemExit("::error::약가기준 수집 자료와 매니페스트를 확인하세요.") from None
           PY
       - name: Normalize benefit and HIRA series
         run: |
@@ -341,7 +375,7 @@ jobs:
           python -m drug_criteria.cli.build_mfds_db --output data/mfds.db --current-full-verified \
             --release-notes "$RUNNER_TEMP/mfds-release.md"
       - name: Record last successful collection date
-        if: github.event_name != 'push' && steps.fetch_law.outcome == 'success' && steps.fetch_mfds.outcome == 'success' && steps.fetch_benefit.outcome == 'success' && steps.fetch_hira.outcome == 'success'
+        if: github.event_name != 'push' && steps.fetch_law.outcome == 'success' && steps.fetch_mfds.outcome == 'success' && steps.fetch_benefit.outcome == 'success' && steps.fetch_hira.outcome == 'success' && steps.fetch_hira_products.outcome == 'success'
         run: |
           python - <<'PY'
           import json
@@ -402,8 +436,10 @@ jobs:
           QA_REVIEW_PATH: ${{ github.event_name != 'push' && format('{0}/qa-review/qa-review.json', runner.temp) || '' }}
           LAW_OC: ${{ secrets.LAW_OC }}
           DATA_GO_KEY: ${{ secrets.DATA_GO_KEY }}
+          HIRA_DATA_GO_KEY: ${{ secrets.HIRA_DATA_GO_KEY }}
         run: |
           python - <<'PY'
+          import gzip
           import json
           import os
           import shutil
@@ -412,16 +448,24 @@ jobs:
           import urllib.parse
           from pathlib import Path
           from drug_criteria.sources.law.benefit import benefit_publication_paths, benefit_withdrawal_paths
-          secrets = [value for value in (os.environ.get("LAW_OC"), os.environ.get("DATA_GO_KEY")) if value]
-          key = os.environ.get("DATA_GO_KEY")
-          if key:
-              secrets.append(urllib.parse.unquote(key))
+          from drug_criteria.contracts.hira_products import PRODUCTS_FILE, PROVENANCE_FILE
+          from drug_criteria.storage.hira_products import product_snapshot_path
+          secrets = [value for name in ("LAW_OC", "DATA_GO_KEY", "HIRA_DATA_GO_KEY") if (value := os.environ.get(name))]
+          secrets.extend(urllib.parse.unquote(value) for value in list(secrets))
           forms = {form for value in secrets for form in (value, urllib.parse.quote(value, safe=""), urllib.parse.quote_plus(value))}
           encoded = [form.encode("utf-8") for form in forms]
           audit_roots = [Path("data/criteria.db"), Path("data/mfds.db"), Path("data/cautions/cautions.jsonl")]
           if runner_temp := os.environ.get("RUNNER_TEMP"):
               audit_roots.append(Path(runner_temp) / "semantic-cache/vectors.sqlite")
               audit_roots.append(Path(runner_temp) / "mfds-release.md")
+          audit_roots.extend(Path("data") / name for name in (PRODUCTS_FILE, PROVENANCE_FILE))
+          manifest = Path("data") / PROVENANCE_FILE
+          try:
+              product_snapshot = product_snapshot_path(Path("data"), json.loads(manifest.read_bytes()))
+          except (OSError, ValueError, TypeError, KeyError, AttributeError):
+              product_snapshot = None
+          if product_snapshot is not None:
+              audit_roots.append(product_snapshot)
           audit_roots.extend(Path("data/mfds").glob("*.json"))
           audit_roots.extend(Path("data/items").glob("*"))
           audit_roots.extend(Path("data/normalized_benefit").glob("*.json"))
@@ -442,7 +486,10 @@ jobs:
           tracked = {Path(os.fsdecode(name)) for name in git_paths.split(b"\0") if name}
           tracked.update(Path("data") / name for name in (
               "versions.json", "collection.json", "qa_pending.json", "versions_benefit.json", "lineage_benefit.json",
+              PROVENANCE_FILE,
           ))
+          if product_snapshot is not None:
+              tracked.add(product_snapshot)
           benefit_raw = Path("data/raw_benefit")
           versions_benefit = json.loads(Path("data/versions_benefit.json").read_text(encoding="utf-8"))
           benefit_paths = set(benefit_publication_paths(versions_benefit, benefit_raw))
@@ -453,6 +500,14 @@ jobs:
               versions_benefit, json.loads(Path("data/lineage_benefit.json").read_text(encoding="utf-8")),
               benefit_raw, benefit_paths, {Path(os.fsdecode(name)) for name in old_benefit_paths.split(b"\0") if name},
           )
+          if product_snapshot is not None and product_snapshot.parent.name == "hira_products":
+              prior_blobs = subprocess.check_output(
+                  ["git", "ls-files", "-z", "--cached", "--", "data/hira_products/*.json.gz",
+                   "data/hira_products/*.json", f"data/{PRODUCTS_FILE}"]
+              )
+              withdrawals = sorted(set(withdrawals) | {
+                  path for name in prior_blobs.split(b"\0") if name and (path := Path(os.fsdecode(name))) != product_snapshot
+              })
           tracked.update(benefit_paths)
           for path in raw_paths:
               if path.is_dir() and not path.is_symlink():
@@ -482,14 +537,18 @@ jobs:
               if not overlap or not path.is_file():
                   return False
               tail = b""
-              with path.open("rb") as source:
+              source_file = gzip.open(path, "rb") if path == product_snapshot and path.suffix == ".gz" else path.open("rb")
+              with source_file as source:
                   while chunk := source.read(1024 * 1024):
                       window = tail + chunk
                       if any(form in window for form in encoded):
                           return True
                       tail = window[-overlap:]
               return False
-          leaked = [path for path in paths if contains_secret(path)]
+          try:
+              leaked = [path for path in paths if contains_secret(path)]
+          except (OSError, EOFError):
+              sys.exit("::error::게시 자료의 비밀값 검사를 완료할 수 없습니다.")
           if leaked:
               print(f"::error::비밀값이 저장 자료에 남았습니다 ({len(leaked)}개 경로).")
               for path in leaked[:10]:
@@ -657,7 +716,7 @@ jobs:
 
   report-upstream:
     needs: build
-    if: always() && !cancelled() && github.event_name != 'push' && (needs.build.outputs.law_fetch == 'failure' || needs.build.outputs.mfds_fetch == 'failure' || needs.build.outputs.benefit_fetch == 'failure' || needs.build.outputs.hira_fetch == 'failure')
+    if: always() && !cancelled() && github.event_name != 'push' && (needs.build.outputs.law_fetch == 'failure' || needs.build.outputs.mfds_fetch == 'failure' || needs.build.outputs.benefit_fetch == 'failure' || needs.build.outputs.hira_fetch == 'failure' || needs.build.outputs.hira_products_fetch == 'failure')
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -670,6 +729,7 @@ jobs:
           MFDS_FETCH: ${{ needs.build.outputs.mfds_fetch }}
           BENEFIT_FETCH: ${{ needs.build.outputs.benefit_fetch }}
           HIRA_FETCH: ${{ needs.build.outputs.hira_fetch }}
+          HIRA_PRODUCTS_FETCH: ${{ needs.build.outputs.hira_products_fetch }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           today="$(TZ=Asia/Seoul date +%Y-%m-%d)"
@@ -681,6 +741,7 @@ jobs:
             "- 식약처 허가정보: $MFDS_FETCH" \
             "- 보건복지부 보험급여: $BENEFIT_FETCH" \
             "- 심평원 항암요법·심사지침: $HIRA_FETCH" \
+            "- 심평원 약가기준: $HIRA_PRODUCTS_FETCH" \
             "- 로그: $RUN_URL")"
           echo "::warning::상위 데이터 수집이 실패해 이번 실행의 자료 게시를 중단했습니다."
           { echo "## 상위 데이터 수집 실패"; echo; echo "$body"; } >> "$GITHUB_STEP_SUMMARY"

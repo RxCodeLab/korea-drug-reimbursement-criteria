@@ -3,10 +3,15 @@ import unicodedata
 from dataclasses import dataclass
 
 from drug_criteria.contracts.criteria_constants import ROLE_ORDER
+from drug_criteria.contracts.lookup_scoring import LOOKUP_VERSION, unpack_terms
 from drug_criteria.contracts.site_series import notice_heading
+from drug_criteria.contracts.criterion_codes import code_key
+from drug_criteria.search.query_shape import (
+    collapse_search_whitespace, compact_name, criterion_matches_brand, korean_phrase, normalize_search_text,
+    phrase_in, search_phrase,
+)
 
 
-_SEARCH_WHITESPACE = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
 _CLASS_NUMBER = re.compile(r"^\[[0-9]+\] *")
 _PARAGRAPH_NUMBER = r"(?:[（(]?[0-9]{1,2}[.)．）]|[①-⑳]) *"
 _SUBSECTION_NUMBER = r"[가나다라마바사아자차카타파하][.)．）] *"
@@ -75,7 +80,7 @@ def _scope_class_names(section: str) -> list[str]:
 
 
 def criterion_rank(record: dict, phrase: str) -> int:
-    if any(phrase in normalize_search_text(field or "") for field in (record["title"], record.get("aliases"))):
+    if any(phrase_in(field or "", phrase) for field in (record["title"], record.get("aliases"))):
         return 3
     class_name = _CLASS_NUMBER.sub("", normalize_search_text(record.get("class_header") or ""))
     if phrase in class_name or phrase in normalize_search_text(_class_display(record)):
@@ -95,7 +100,6 @@ MATCH_TIERS = ("exact_code", "exact_title_alias", "whole_phrase", "related", "se
 TIER_LABELS = {"semantic": "유사 기준"}
 LOOKUP_LIMIT = 10
 SIMILAR_NOTE = "입력한 문구가 그대로 들어 있지 않지만 관련 있을 수 있는 기준입니다."
-LOOKUP_VERSION = 3
 LOOKUP_ORDER = ("score", "date", "target")
 _LOOKUP_WORD = re.compile(r"[a-z][가-힣]+|[가-힣]+|[a-z0-9]+")
 _LOOKUP_DATE = re.compile(r"(?:[0-9]{8})?")
@@ -125,7 +129,8 @@ def alias_names(record: dict) -> list[str]:
 
 
 def exact_title_or_alias(record: dict, phrase: str) -> bool:
-    return normalize_search_text(record["title"]) == phrase or phrase in alias_names(record)
+    return any(name == phrase or (korean_phrase(phrase) and compact_name(name) == compact_name(phrase))
+               for name in (normalize_search_text(record["title"]), *alias_names(record)))
 
 
 def _index_list(value: object, size: int) -> bool:
@@ -170,6 +175,8 @@ def checked_lookup(lookup: object) -> dict:
     if (not isinstance(lookup, dict) or lookup.get("version") != LOOKUP_VERSION
             or not isinstance(lookup.get("targets"), list)):
         raise ValueError(message)
+    if isinstance(lookup.get("terms"), list):
+        lookup = {**lookup, "terms": unpack_terms(lookup["terms"])}
     size = len(lookup["targets"])
     valid = (
         all(isinstance(target, list) and len(target) == 2 and isinstance(target[0], str)
@@ -315,24 +322,27 @@ def term_scores(lookup: dict, words: list[str]) -> list[tuple[int, tuple[int, ..
     return _ranked(lookup, ranked)
 
 
-def lookup_candidates(lookup: dict | None, phrase: str) -> Candidates:
-    if not lookup or not phrase:
+def lookup_candidates(lookup: dict | None, phrase: str, exact_codes=()) -> Candidates:
+    if not phrase:
         return Candidates()
+    if not lookup:
+        return Candidates(codes=tuple(sorted(exact_codes)))
     words = lookup_words(phrase)[:lookup["scoring"]["terms"]["words"]]
 
     def keys(indexes):
         return tuple(lookup["targets"][index][0] for index in indexes)
 
     ranked = [target for target, _ in (*alias_scores(lookup, words), *term_scores(lookup, words))]
+    legacy_codes = keys(lookup["codes"].get(code_key(phrase) or phrase, ()))
     return Candidates(
-        codes=keys(lookup["codes"].get(phrase, ())),
+        codes=tuple(sorted(set(exact_codes).union(legacy_codes))),
         relations=keys(lookup["relations"].get(phrase, ())),
         semantic=tuple(dict.fromkeys(keys(ranked))),
     )
 
 
 def rank_criteria(records: list[dict], phrase: str = "", candidates: Candidates = Candidates(),
-                  records_of=lambda key: []) -> list[CriterionGroup]:
+                  records_of=lambda key: [], *, brand=None) -> list[CriterionGroup]:
     groups: dict[str, list[dict]] = {}
     for record in records:
         groups.setdefault(record["key"], []).append(record)
@@ -346,6 +356,8 @@ def rank_criteria(records: list[dict], phrase: str = "", candidates: Candidates 
             return "exact_code"
         if key not in direct:
             return "related"
+        if brand:
+            return "exact_title_alias" if criterion_matches_brand(items[0], brand) else "whole_phrase"
         return "exact_title_alias" if any(exact_title_or_alias(record, phrase) for record in items) else "whole_phrase"
 
     ranked = []
@@ -382,19 +394,6 @@ def group_documents(records: list[dict]) -> list[list[dict]]:
     return ordered
 
 
-def collapse_search_whitespace(text: str) -> str:
-    return _SEARCH_WHITESPACE.sub(" ", text).strip(" ")
-
-
-def normalize_search_text(text: str) -> str:
-    return collapse_search_whitespace(text.lower())
-
-
-def search_phrase(terms: list[str]) -> str:
-    phrase = normalize_search_text(" ".join(terms))
-    return phrase if any(unicodedata.category(char)[0] in "LN" for char in phrase) else ""
-
-
 def _class_display(record: dict) -> str:
     display = record.get("classDisplay")
     return display if isinstance(display, str) else ""
@@ -410,7 +409,8 @@ def phrase_fields(record: dict) -> tuple[str, ...]:
 
 
 def matches(record: dict, phrase: str) -> bool:
-    return any(phrase in normalize_search_text(field) for field in phrase_fields(record))
+    return (any(phrase in normalize_search_text(field) for field in phrase_fields(record))
+            or any(phrase_in(name, phrase) for name in (record["title"], record.get("aliases") or "")))
 
 
 def query(terms: list[str], records: list[dict] | None = None) -> list[dict]:

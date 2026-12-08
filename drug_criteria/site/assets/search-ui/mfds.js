@@ -236,19 +236,25 @@ function updateMfdsNotice(){
     if(!Object.keys(activeFilters).length&&data.criteria.state==='ready'&&!document.getElementById('sec-criteria'))root.prepend(criteriaNode([]));
     notice.replaceChildren('급여 적용 여부 확인 ',officialDrugNoticeLink());
   }
+  placeHiraProducts();
+}
+function mfdsSearchTerms(terms){
+  const aliases=data.hiraProducts.value?.aliases||{};
+  return productTerms(terms.map(term=>queryShape(term,aliases)==='product'?productQueryKey(term,aliases):term));
 }
 function showProducts(current,terms){
   if(view!==current)return;
-  current.products={state:'loading'};
+  const request={state:'loading',terms:terms.join(' ')};
+  current.products=request;
   renderStatus();
   productsFor(terms).then(result=>{
-    if(view!==current)return;
+    if(view!==current||current.products!==request)return;
     const {section,notice,productName,productSummaryCount}=result.matches.length?mfdsNode(result.index,result.matches,current.query):{};
-    current.products={state:'ready',...result,notice,productName,productSummaryCount};
+    current.products={state:'ready',terms:request.terms,...result,notice,productName,productSummaryCount};
     placeSection('sec-mfds',section,'sec-docs');
     updateMfdsNotice();
   },error=>{
-    if(view!==current)return;
+    if(view!==current||current.products!==request)return;
     current.products={state:error instanceof StaleBuild?'stale':'failed'};
     placeSection('sec-mfds',null);console.error(error);
   });

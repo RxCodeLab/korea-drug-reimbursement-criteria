@@ -337,7 +337,7 @@ def transport_error(error, message):
 
 
 def http_get(url: str, params: dict | None = None, retries: int = 3, *,
-             conditional=None, include_validators=False):
+             conditional=None, include_validators=False, timeout=None):
     if params:
         url = url + ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     last = None
@@ -345,7 +345,7 @@ def http_get(url: str, params: dict | None = None, retries: int = 3, *,
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": "https://www.law.go.kr/",
                                                         **(conditional or {})})
-            with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SECONDS) as r:
+            with urllib.request.urlopen(req, timeout=timeout if timeout is not None else HTTP_TIMEOUT_SECONDS) as r:
                 body = r.read()
                 return (body, response_validators(r.headers)) if include_validators else body
         except Exception as e:  # noqa: BLE001

@@ -1,4 +1,4 @@
-const {TIER_LABELS,SIMILAR_NOTE,lookupCandidates,checkedLookup,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeading,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,indicationGroups,baseProductRows,productTerms,productResults,searchTerms,groupRepresentative,shortProductName,numberedLines}=SearchCore;
+const {queryShape,productQuery,compactName,hiraProductRoute,hiraProductGroups,productQueryKey,criteriaPhrase,brandQuery,titleNamesBrand,phraseIn,productsFirst,checkedProducts,hiraProductResults,TIER_LABELS,SIMILAR_NOTE,lookupCandidates,criterionCodePostings,checkedLookup,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeading,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,indicationGroups,baseProductRows,productTerms,productResults,searchTerms,groupRepresentative,shortProductName,numberedLines}=SearchCore;
 const q=document.querySelector('#q'),bar=document.querySelector('.bar'),counts=document.querySelector('#result-counts'),status=document.querySelector('#status'),root=document.querySelector('#results'),intro=document.querySelector('#intro');
 const recovery=document.querySelector('#search-recovery'),sectionRecovery=document.querySelector('#section-recovery'),catalogStats=document.querySelector('#catalog-stats');
 const barInput=q.parentElement;
@@ -12,7 +12,7 @@ const pageTitle=document.title;
 const hiraBodyParts=new RegExp(`${noticeHeading.source}|${noticeLineBreak.source}(?:[ \t]*${noticeLineBreak.source})+`,'g');
 const countRows=new Map(),statusRows=new Map(),recoveryRows=new Map(),sectionRecoveryRows=new Map();
 if(status.firstElementChild)statusRows.set('criteria-loading',status.firstElementChild);
-const data={coverage:{state:'idle',members:null},lookup:{state:'idle',value:null},criteria:{rows:null,latest:new Map(),revisionsOf:new Map(),byKey:new Map(),state:'loading'},mfds:{full:null,promise:null,state:'idle'},documents:{rows:null,state:'idle'}};
+const data={hiraProducts:{state:'idle',value:null},coverage:{state:'idle',members:null},lookup:{state:'idle',value:null},criteria:{rows:null,latest:new Map(),revisionsOf:new Map(),byKey:new Map(),state:'loading'},mfds:{full:null,promise:null,state:'idle'},documents:{rows:null,state:'idle'}};
 let view=null;
 const filterHost=document.querySelector('#search-filters');
 let activeFilters=filterHost?filtersFromUrl():{};

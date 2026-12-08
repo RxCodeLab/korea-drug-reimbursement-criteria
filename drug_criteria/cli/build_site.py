@@ -99,7 +99,8 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
             lookup = lookup_builder(semantic_cache, semantic_threads, as_of, approved_spans)
         if phase1:
             coverage, books = assemble_coverage(publication, series_documents, series_notes, page_slugs,
-                                                mfds_count=len(inputs.mfds_items or ()))
+                                                mfds_count=len(inputs.mfds_items or ()),
+                                                product_codes={row["insurance_code"].lower() for row in inputs.hira_products})
             restricted.allow(source_texts(publication.documents))
             restricted.allow(source_texts(publication.hira_documents))
             restricted.allow(source_texts(doc for doc in series_documents

@@ -602,6 +602,7 @@ test('the lookup is checked before use and its words fold like the build', () =>
   for (const broken of [
     {...valid, version: 1}, {...valid, targets: [['a', '2026-01-01']]}, {...valid, aliases: {a: [99]}},
     {...valid, terms: {a: [0, [0]]}}, {...valid, terms: {a: [1.5, [0]]}}, {...valid, codes: []},
+    {...valid, terms: [[5, 'bad', 1, [0]]]}, {...valid, terms: [[0, 'a', 1, [9999]]]},
     {...valid, title_terms: {a: [0]}}, {...valid, index_sha256: 'x'}, {...valid, scoring: {...valid.scoring, order: ['date']}},
     {...valid, scoring: {...valid.scoring, terms: {...valid.scoring.terms, offset: 0}}},
     {...valid, scoring: {...valid.scoring, terms: {...valid.scoring.terms, expand_length: 0}}},
@@ -611,4 +612,116 @@ test('the lookup is checked before use and its words fold like the build', () =>
     {...valid, generic: [1]}, {...valid, targets: [['a', 20260101]]},
   ]) assert.throws(() => core.checkedLookup(broken), /유사 기준 자료 형식/);
   assert.strictEqual(core.checkedLookup(valid), valid);
+});
+
+test('prefix-packed lookup terms retain posting order and match legacy scores', () => {
+  const terms = {'신장': [3000, [0, 1]], '신장병': [2500, [1, 0]]};
+  const lookup = {...lookupFixture.lookup, terms};
+  const packed = {...lookup, terms: [[0, '신장', 3000, [0, 1]], [2, '병', 2500, [1, 0]]]};
+  const decoded = core.checkedLookup(packed);
+  assert.deepStrictEqual({...decoded.terms}, terms);
+  assert.deepStrictEqual(core.lookupCandidates(decoded, ['신장병']), core.lookupCandidates(lookup, ['신장병']));
+});
+
+const queryShapeGolden = require('./fixtures/query_shapes.json');
+test('query shape and block order match the shared golden cases', () => {
+  const core = require('../drug_criteria/site/assets/search-core.js');
+  for (const [query, expected, exactCriterion, leads] of queryShapeGolden.cases) {
+    const shape = core.queryShape(query, queryShapeGolden.names, new Set(queryShapeGolden.product_codes), queryShapeGolden.citations);
+    assert.equal(shape, expected, query);
+    assert.equal(core.productsFirst(shape, exactCriterion), leads, query);
+  }
+  assert.equal(core.productQueryKey('리피토 정', queryShapeGolden.names), '리피토');
+  const lookup = {terms: {'고지혈증치료제': [1, []]}, title_terms: {}};
+  assert.equal(core.criteriaPhrase('고지혈증 치료제', {}, lookup), '고지혈증치료제');
+  for (const query of ['키트루다', '펨브롤리주맙', 'pembrolizumab']) {
+    assert.equal(core.criteriaPhrase(query, queryShapeGolden.names, null), 'pembrolizumab');
+  }
+});
+
+test('printed Hangul procedure codes resolve the same exact criterion', () => {
+  const core = require('../drug_criteria/site/assets/search-core.js');
+  const {lookup} = require('./fixtures/lookup_tiers.json');
+  for (const phrase of queryShapeGolden.procedure_queries) {
+    const matches = core.lookupCandidates({...lookup, codes: {'나799': [0]}}, [phrase]);
+    assert.equal(matches.codes[0], lookup.targets[0][0], phrase);
+  }
+});
+
+test('strength suffixes preserve the brand route and promote the requested strength', () => {
+  const core = require('../drug_criteria/site/assets/search-core.js');
+  for (const [brand, name, low, high] of [['리피토', '리피토정', 10, 20], ['엔트레스토', '엔트레스토필름코팅정', 50, 100]]) {
+    const rows = [low, high].map((value, i) =>
+      [`07340034${i}`, `${name}${value}밀리그램`, '', '111501ATB', '급여', '100', '20260101', '전문', '정', '', 'oral/정']);
+    const index = {rows, aliases: {[brand]: ''}, names: {[brand]: rows.map(row => row[0])}, links: {}, criteria: {}};
+    assert.equal(core.hiraProductRoute(`${brand} ${high}mg`), core.hiraProductRoute(brand));
+    assert.deepEqual(core.hiraProductResults(index, `${brand} ${high}mg`).map(row => row[0]), ['073400341', '073400340']);
+  }
+});
+
+test('a deleted exact brand and strength stays visible and a unitless vector matches', () => {
+  const core = require('../drug_criteria/site/assets/search-core.js');
+  const index = {rows: [
+    ['650700840', '포시가정10밀리그램_(10mg/1정)', '', '111501ATB', '삭제'],
+    ['650700841', '포시가정5밀리그램_(5mg/1정)', '', '111501ATB', '급여'],
+    ['650700250', '심비코트터부헬러80/4.5마이크로그램', '', '543800CSI', '급여'],
+    ['650700251', '심비코트터부헬러160/4.5마이크로그램', '', '543800CSI', '급여'],
+  ], aliases: {'포시가정': '', '심비코트터부헬러': ''},
+  names: {'포시가정': ['650700840', '650700841'], '심비코트터부헬러': ['650700250', '650700251']}};
+  assert.equal(core.hiraProductResults(index, '포시가정 10 mg')[0][4], '삭제');
+  assert.equal(core.hiraProductResults(index, '포시가정')[0][4], '급여');
+  assert.equal(core.hiraProductResults(index, '심비코트터부헬러 160/4.5')[0][0], '650700251');
+});
+
+test('a Latin fee code needs an exact posting for the code shape', () => {
+  const core = require('../drug_criteria/site/assets/search-core.js');
+  assert.equal(core.queryShape('EZ942', {}, new Set(), {ez942: [0]}), 'code');
+  assert.equal(core.queryShape('EZ942'), 'general');
+  assert.equal(core.queryShape('999999'), 'general');
+  assert.equal(core.queryShape('B5801'), 'general');
+});
+
+
+test('HIRA product routes and ingredient groups match the shared golden cases', () => {
+  const core = require('../drug_criteria/site/assets/search-core.js');
+  for (const [query, route] of Object.entries(queryShapeGolden.routes)) {
+    assert.equal(core.hiraProductRoute(query), route);
+  }
+  for (const [query, names, expected] of queryShapeGolden.groups) {
+    const rows = names.map((name, id) => [String(id), '', '', '', '', '', '', '', '', name]);
+    assert.deepEqual(core.hiraProductGroups(rows).map(([key, group]) => [key, group.length]), expected);
+    assert.ok(core.productsFirst(core.queryShape(query, {[query.toLowerCase()]: query}), false));
+  }
+});
+
+test('brand criteria rank an official name or product class ahead of another class', () => {
+  const core = require('../drug_criteria/site/assets/search-core.js');
+  const index = {
+    aliases: {'써티칸': 'everolimus', '아피니토': 'everolimus'},
+    names: {'써티칸': ['653601521'], '아피니토': ['653601520']},
+    rows: [
+      ['653601521', '써티칸정0.5밀리그램', '', '', '급여', '', '', '', '', '', '', '142'],
+      ['653601520', '아피니토정5밀리그램', '', '', '급여', '', '', '', '', '', '', '421'],
+    ],
+  };
+  const records = [
+    {key: 'transplant', title: 'Everolimus 경구제 (품명: 써티칸정 등)', class_no: '142',
+      effective_date: '20230601', sequence: '1', aliases: '아피니토정', body: ''},
+    {key: 'oncology', title: 'Everolimus', series: 'hira_onc', effective_date: '20260101', sequence: '2', body: ''},
+  ].map(core.searchableCriterion);
+  for (const [term, preferred] of [['써티칸', 'transplant'], ['써티칸 0.5mg', 'transplant'], ['아피니토', 'oncology']]) {
+    const groups = core.groupCriteria(records, ['everolimus'], undefined, undefined, core.brandQuery(index, term));
+    assert.equal(groups[0][0].key, preferred, term);
+    assert.deepEqual(groups.map(group => group.tier), ['exact_title_alias', 'whole_phrase'], term);
+  }
+});
+
+test('published criterion codes work with the semantic lookup unavailable', () => {
+  const core = require('../drug_criteria/site/assets/search-core.js');
+  const rows = [{key: 'rule', cited_codes: ['2026-159', 'ez942']}, {key: 'rule', cited_codes: ['2026-159']}];
+  const postings = core.criterionCodePostings(rows);
+  for (const query of ['2026-159', '고시 제2026-159호', 'EZ942']) {
+    assert.deepEqual(core.lookupCandidates(null, [query], postings).codes, ['rule']);
+  }
+  assert.deepEqual(core.lookupCandidates(null, ['B5801'], postings).codes, []);
 });

@@ -13,7 +13,7 @@ from urllib.parse import quote
 from urllib.request import urlopen
 
 from drug_criteria.contracts.criterion_text import criterion_text
-from drug_criteria.contracts.lookup_scoring import SCORING
+from drug_criteria.contracts.lookup_scoring import SCORING, packed_terms
 from drug_criteria.infra.common import file_sha256
 from drug_criteria.search.local import LOOKUP_VERSION, lookup_words, query_forms
 from drug_criteria.search.semantic.build import (
@@ -375,7 +375,7 @@ def build_lookup(items, index, cache, threads, as_of, index_sha256, *, approved_
         "generic": sorted(generic),
         "forms": forms,
         "formless": formless,
-        "terms": term_postings(content, scores, documents, [date for _, date in targets], lengths),
+        "terms": packed_terms(term_postings(content, scores, documents, [date for _, date in targets], lengths)),
     }
     content_bytes = (json.dumps(lookup, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
     print(f"유사 기준 조회 대상 {len(targets)}개 · 용어 {len(lookup['terms'])}개 · 제목 용어 {len(title_terms)}개 · "

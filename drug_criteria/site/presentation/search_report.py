@@ -3,6 +3,7 @@ import re
 import urllib.parse
 
 from drug_criteria.contracts.criteria_constants import ACTION_LABELS
+from drug_criteria.contracts.hira_products import PRODUCT_CARD_PREVIEW, SOURCE_CREDIT, SOURCE_PAGE
 from drug_criteria.contracts.site_series import (
     attachment_label, book_page_label, notice_heading, series_evidence, series_revision_date,
 )
@@ -52,9 +53,44 @@ def report_body(record: dict, terms: list[str]) -> str:
     return highlight(record["body"], terms) + (_TRUNCATED if record.get("truncated") else "")
 
 
+def product_facts(product: dict) -> list[str]:
+    price = product["ceiling_price"]
+    unit = f' / {product["unit"]}' if price and product["unit"] else ""
+    amount = f"{int(price):,}원{unit}" if price.isdigit() else f"{price}원{unit}" if price else "자료 없음"
+    effective = product["effective_date"]
+    formatted = date_label(effective) if re.fullmatch(r"[0-9]{8}", effective) else effective
+    applied = f" (적용일 {formatted})" if formatted else ""
+    return [f'보험코드 {product["insurance_code"]}', f'급여구분 {product["coverage"] or "자료 없음"}',
+            f'상한금액 {amount}{applied}',
+            *([f'전문/일반 {product["prescription"]}'] if product["prescription"] else []),
+            *([f'업체 {product["manufacturer"]}'] if product["manufacturer"] else [])]
+
+
+def product_markup(groups: list[tuple[str, list[dict]]]) -> list[str]:
+    def row(product):
+        facts = html.escape(" · ".join(product_facts(product)))
+        text = f'<h4>{html.escape(product["name"])}</h4><p>{facts}</p>'
+        if product.get("criterion_path"):
+            path = html.escape(SITE_URL + product["criterion_path"], quote=True)
+            text += f'<p>급여기준 <a href="{path}">{html.escape(product["criterion_title"])}</a></p>'
+        return text
+
+    parts = []
+    for ingredient, products in groups:
+        label = products[0]["name"] if len(products) == 1 else ingredient
+        parts.extend([f"<h2>{html.escape(label)} · {len(products):,}개 품목</h2>",
+                      *(row(product) for product in products[:PRODUCT_CARD_PREVIEW])])
+        remaining = products[PRODUCT_CARD_PREVIEW:]
+        if remaining:
+            parts.append(f"<details><summary>나머지 {len(remaining):,}개 품목 보기</summary>"
+                         + "".join(map(row, remaining)) + "</details>")
+    return parts
+
+
 def build_html_report(terms: list[str], records: list[dict],
                       latest: tuple[str, str] | None = None, *,
-                      criterion_groups: list[CriterionGroup] | None = None) -> str:
+                      criterion_groups: list[CriterionGroup] | None = None,
+                      products: list[tuple[str, list[dict]]] | None = None, lead_products: bool = False) -> str:
     criteria = [record for record in records if not record.get("role")]
     documents = [record for record in records if record.get("role")]
     if criterion_groups is None:
@@ -82,6 +118,9 @@ def build_html_report(terms: list[str], records: list[dict],
 <button>최신 데이터에서 검색</button></form>
 <p style='margin:.4em 0 0'>이 보고서는 생성 시점의 자료입니다. <a href="{SITE_URL}?q={urllib.parse.quote(' '.join(terms))}">웹 검색 서비스에서 최신 이력 보기</a></p></div>"""]
 
+    products = products or []
+    if lead_products:
+        parts.extend(product_markup(products[:1]))
     noted = False
     for group in criterion_groups:
         items = group.records
@@ -127,6 +166,9 @@ def build_html_report(terms: list[str], records: list[dict],
                 parts.append(f"<details><summary>{summary}</summary>{link}{facts}{credit}"
                              f"<pre>{report_body(record, terms)}</pre></details>")
 
+    parts.extend(product_markup(products[1:] if lead_products else products))
+    if products:
+        parts.append(f'<p>약가기준 출처 <a href="{SOURCE_PAGE}">{SOURCE_CREDIT}</a></p>')
     if documents:
         parts.append(f"<h2>관련 고시문 및 첨부자료 {len(documents)}건</h2>")
         for items in group_documents(documents):

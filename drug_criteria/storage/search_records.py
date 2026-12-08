@@ -9,6 +9,7 @@ from pathlib import Path
 
 from drug_criteria.contracts.coverage_display import BENEFIT_SERIES
 from drug_criteria.contracts.criteria_constants import MAX_BODY_CHARS, ROLE_ORDER
+from drug_criteria.contracts.hira_products import PRODUCT_INDEX_FILE, product_shard_path
 from drug_criteria.contracts.paths import BASE, DB_PATH
 from drug_criteria.storage.fingerprints import file_sha256, matches_ingest_run
 
@@ -59,9 +60,9 @@ def _pinned_bytes(public: Path, name: str, path: str) -> bytes | None:
     return content if parser.pin.get("data-sha256") == hashlib.sha256(content).hexdigest() else None
 
 
-def read_published_lookup(public: Path | None = None) -> tuple[object | None, LookupProblem | None]:
+def _read_search_asset(public: Path | None, name: str, filename: str) -> tuple[object | None, LookupProblem | None]:
     public = PUBLIC if public is None else public
-    parser = _PinParser("search-lookup")
+    parser = _PinParser(name)
     try:
         parser.feed((public / "index.html").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -69,14 +70,56 @@ def read_published_lookup(public: Path | None = None) -> tuple[object | None, Lo
     if parser.pin is None:
         return None, None
     try:
-        if parser.pin.get("content") != _LOOKUP_PATH:
+        if parser.pin.get("content") != filename:
             return None, LookupProblem.UNREADABLE
-        content = (public / _LOOKUP_PATH).read_bytes()
+        content = (public / filename).read_bytes()
         if parser.pin.get("data-sha256") != hashlib.sha256(content).hexdigest():
             return None, LookupProblem.CHECKSUM
         return json.loads(content), None
     except (OSError, ValueError):
         return None, LookupProblem.UNREADABLE
+
+
+def read_published_lookup(public: Path | None = None) -> tuple[object | None, LookupProblem | None]:
+    return _read_search_asset(public, "search-lookup", _LOOKUP_PATH)
+
+
+def read_published_products(public: Path | None = None, *, key="", route="") -> tuple[object | None, LookupProblem | None]:
+    index, problem = _read_search_asset(public, "search-products", PRODUCT_INDEX_FILE)
+    if not isinstance(index, dict) or index.get("version") != 2:
+        return index, problem
+    public = PUBLIC if public is None else public
+
+    def read(shard, digest):
+        content = (public / product_shard_path(shard)).read_bytes()
+        if hashlib.sha256(content).hexdigest() != digest:
+            raise ProductChecksumError()
+        return json.loads(content)
+
+    try:
+        if not (digest := index["routes"].get(route)):
+            return None, None
+        result = read(route, digest)
+        if route.startswith("codes/"):
+            return {"version": 1, "aliases": {}, "names": {}, **result}, None
+        if key not in result["queries"]:
+            return None, None
+        canonical, base, group, codes = result["queries"][key]
+        data = read(f"groups/{group}", group) if group else {"rows": [], "links": {}, "criteria": {}}
+        wanted = set(codes)
+        return {
+            "version": 1, "aliases": {key: canonical, base: canonical}, "names": {base: codes},
+            "rows": [*data["rows"], *(row for row in result["rows"] if row[0] in wanted)],
+            "links": {**data["links"], **result["links"]}, "criteria": {**data["criteria"], **result["criteria"]},
+        }, None
+    except ProductChecksumError:
+        return None, LookupProblem.CHECKSUM
+    except (KeyError, OSError, TypeError, ValueError):
+        return None, LookupProblem.UNREADABLE
+
+
+class ProductChecksumError(ValueError):
+    pass
 
 
 def _coverage_classes(public: Path) -> dict[tuple[str, str], str]:
@@ -138,7 +181,9 @@ def read_published_indexes(public: Path | None = None) -> tuple[list[dict], dict
                 or any(row.get(key) is not None and not isinstance(row[key], str)
                        for key in ("class_header", "aliases", "hira_url", "source_name"))
                 or (is_document and (row["role"] not in ROLE_ORDER or type(row.get("ordinal")) is not int))
-                or (not is_document and row.get("role", "") != "")
+                or (not is_document and (row.get("role", "") != ""
+                    or not isinstance(row.get("cited_codes", []), list)
+                    or any(not isinstance(code, str) for code in row.get("cited_codes", []))))
                 for row in rows
             ):
                 return None

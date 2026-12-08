@@ -158,13 +158,20 @@ function criterionNode(items){
   criterionParts.set(article,{items,tier:items.tier,latest,heading,earlier,partsByRevision});
   return article;
 }
+function effectiveSearchTerms(terms){
+  return terms.map(phrase=>criteriaPhrase(phrase,data.hiraProducts.value?.aliases||{},data.lookup.value));
+}
 function filteredCriteria(terms){
-  const records=matching(data.criteria.rows,terms);
-  return groupCriteria(records.filter(record=>matchesFilters(criterionFacets(record))),terms,
-    criteriaCandidates(terms),criterionRecordsOf);
+  const effective=effectiveSearchTerms(terms);
+  const brand=brandQuery(data.hiraProducts.value,terms[0]||'');
+  const records=(data.criteria.rows||[]).filter(record=>effective.some(term=>
+    record.searchFields.some(field=>field.includes(term))||record.nameFields.some(field=>phraseIn(field,term)))
+    ||brand&&titleNamesBrand(record.title,brand[0]));
+  return groupCriteria(records.filter(record=>matchesFilters(criterionFacets(record))),effective,
+    criteriaCandidates(effective),criterionRecordsOf,brand);
 }
 function countsComplete(){
-  return data.criteria.state==='ready'&&data.documents.state==='ready'&&lookupSettled()&&
+  return data.criteria.state==='ready'&&data.documents.state==='ready'&&lookupSettled()&&hiraProductsSettled()&&
     ['ready','short','none'].includes(view.products.state)&&(!coveragePin||data.coverage.state==='ready');
 }
 function criteriaCount(groups){
@@ -319,7 +326,7 @@ function applyCriteria(){
     if(!byKey.has(record.key))byKey.set(record.key,[]);
     byKey.get(record.key).push(record);
   }
-  Object.assign(data.criteria,{rows,latest,revisionsOf,byKey,revisions:rows.length,state:'ready'});
+  Object.assign(data.criteria,{rows,latest,revisionsOf,byKey,codes:criterionCodePostings(rows),revisions:rows.length,state:'ready'});
   catalogStats.textContent=`수록 이력 ${rows.length.toLocaleString()}건`;
   updateCriteria();
 }

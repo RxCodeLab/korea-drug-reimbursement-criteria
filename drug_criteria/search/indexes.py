@@ -6,6 +6,7 @@ from collections.abc import Callable
 from drug_criteria.contracts.criteria_constants import MAX_BODY_CHARS
 from drug_criteria.contracts.criterion_text import criterion_text
 from drug_criteria.contracts.site_series import SERIES_FIELDS
+from drug_criteria.contracts.criterion_codes import criterion_citations, published_citations
 
 
 BRAND_ALIASES = 3
@@ -59,6 +60,12 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
                 **({"source_url": source["source_url"]} if source.get("qa_source", {}).get("has_source_figure") else {}),
                 **({"hira_url": source["hira_url"]} if "hira_url" in source else {}),
             })
+            if class_no:
+                codes = criterion_citations(entry["title"], source_body, version["발령번호"])
+                if codes:
+                    records[-1]["cited_codes"] = codes
+                if entry.get("aliases"):
+                    records[-1]["approved_aliases"] = entry["aliases"]
             aliases = entry.get("aliases") or (name_aliases(names.get(entry["block_identity"])) if class_no else "")
             if aliases:
                 records[-1]["aliases"] = aliases
@@ -66,8 +73,8 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
 
 
 # Fields the search page reads. Hashes and the other bookkeeping fields stay in the SQLite snapshot.
-CRITERIA_INDEX_FIELDS = ("key", "title", "body", "action", "class_header", "effective_date", "notice_number",
-                         "sequence", "source_name", "aliases", "hira_url", "table_views", *SERIES_FIELDS)
+CRITERIA_INDEX_FIELDS = ("key", "title", "body", "action", "class_no", "class_header", "effective_date", "notice_number",
+                         "sequence", "source_name", "aliases", "hira_url", "table_views", "cited_codes", *SERIES_FIELDS)
 DOCUMENT_INDEX_FIELDS = ("title", "body", "role", "ordinal", "effective_date", "notice_number", "sequence",
                          "table_views", "annex_path", "source_page", "attribution", "source_ordinal", "publisher",
                          "has_source_figure", "source_url")
@@ -89,6 +96,14 @@ def document_index_bytes(index: list[dict]) -> bytes:
                           for row in index if not row["class_no"]]).encode()
 
 
-def criteria_index_bytes(index: list[dict]) -> bytes:
-    criteria_rows = [browser_record(row, CRITERIA_INDEX_FIELDS) for row in index if row["class_no"]]
+def criteria_index_bytes(index: list[dict], product_codes=()) -> bytes:
+    criteria_rows = []
+    for row in index:
+        if not row["class_no"]:
+            continue
+        record = browser_record(row, CRITERIA_INDEX_FIELDS)
+        codes = published_citations(record.pop("cited_codes", ()), product_codes)
+        if codes:
+            record["cited_codes"] = codes
+        criteria_rows.append(record)
     return _compact_json(criteria_rows).encode()

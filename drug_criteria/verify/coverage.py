@@ -7,12 +7,14 @@ from hashlib import sha256
 from itertools import chain
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
+from drug_criteria.contracts.hira_products import PRODUCT_INDEX_FILE
 from drug_criteria.contracts.coverage_dates import parse_date, serialize_date, today_kst
 from drug_criteria.contracts.coverage_display import BENEFIT_SERIES, benefit_path, title_display
 from drug_criteria.contracts.paths import DATA
 from drug_criteria.contracts.site_series import SERIES_FIELDS
 from drug_criteria.infra.common import file_sha256, validate_credential_fields
 from drug_criteria.l1.benefit_succession import CriterionFact, SourceLocator, compare_succession, succession_acceptance
+from drug_criteria.contracts.criterion_codes import criterion_citations, published_citations
 from drug_criteria.verify.series import (
     COMPILATION_URL, GUIDELINE_DIGEST, GUIDELINE_URL, ONC_DIGEST, ONC_SECTION_ALIASES, GUIDELINE_EDITION, ONC_EDITION,
 )
@@ -270,7 +272,7 @@ def adopt_benefit_successions(members, revision_sources, reviewed, conflicts) ->
         new["predecessor"] = succession_link(old, paths[prior_id], effective)
 
 
-def approved_book_record(document: dict, entry: dict, page: str) -> dict:
+def approved_book_record(document: dict, entry: dict, page: str, product_codes=()) -> dict:
     series = entry["series"]
     _, book_url, digest, offset, _ = BOOKS[series]
     version = document["version"]
@@ -290,13 +292,16 @@ def approved_book_record(document: dict, entry: dict, page: str) -> dict:
             or any(expected_url != value for value in (entry["source_url"], entry["hira_url"], attachment["hira_url"]))):
         raise ValueError("심평원 책자의 링크 게시 허용 범위를 확인할 수 없습니다.")
     official_endpoint(expected_url)
+    codes = published_citations(criterion_citations(entry["title"], "", version["발령번호"]), product_codes)
     return {
         "key": entry["block_identity"], "title": entry["title"], "body": "", "action": entry["action"],
-        "class_header": entry["class_header"], "effective_date": version["시행일자"],
+        "class_no": entry["class_no"], "class_header": entry["class_header"],
+        "effective_date": version["시행일자"],
         "notice_number": version["발령번호"], "sequence": version["행정규칙일련번호"],
         "source_name": attachment["original_name"], "hira_url": expected_url, "page_path": page,
         **{key: entry[key] for key in SERIES_FIELDS if key in entry},
         **({"aliases": entry["aliases"]} if entry.get("aliases") else {}),
+        **({"cited_codes": codes} if codes else {}),
     }
 
 
@@ -311,7 +316,7 @@ def note_source(source: dict, published: int, ledger_count: int | None, history:
 
 
 def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_count=0, as_of=None,
-                      reviewed_conflicts=None, reviewed_successions=None):
+                      reviewed_conflicts=None, reviewed_successions=None, product_codes=()):
     sources = load_registry()
     as_of = as_of or today_kst()
     parse_date(as_of)
@@ -339,7 +344,7 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
                 members[key] = member
                 revision_sources[member["revision_id"]] = (document, entry)
             else:
-                record = approved_book_record(document, entry, paths[item])
+                record = approved_book_record(document, entry, paths[item], product_codes)
                 key = (series, item, record["sequence"])
                 if key in books:
                     raise ValueError("심평원 책자 게시 항목이 중복됩니다.")
@@ -441,6 +446,10 @@ def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, st
         raise ValueError("홈의 유사 기준 조회 지문이 일치하지 않습니다.")
     if lookup:
         check_lookup_size((staged / "search-lookup.json").read_bytes())
+    product_digest = approved.get(PRODUCT_INDEX_FILE)
+    if product_digest and (f'<meta name="search-products" content="{PRODUCT_INDEX_FILE}" '
+                           f'data-sha256="{product_digest}">') not in home:
+        raise ValueError("홈의 약가기준 품목 지문이 일치하지 않습니다.")
     view = json.loads(coverage)
     rows = json.loads((staged / "search-index.json").read_bytes())
     projected_books = [row for row in rows if row.get("series") in BOOKS]

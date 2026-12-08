@@ -114,7 +114,7 @@ def test_push_builds_from_cache_and_collection_still_runs_on_schedule_and_dispat
     assert COLLECTION_ONLY in workflow["jobs"]["report-upstream"]["if"]
     checkout = workflow["jobs"]["build"]["steps"][0]
     assert checkout["with"]["ref"] == "${{ github.event_name == 'workflow_dispatch' && github.sha || 'refs/heads/main' }}"
-    assert checkout["with"]["fetch-depth"] == "${{ github.event_name == 'push' && 1 || 0 }}"
+    assert checkout["with"]["fetch-depth"] == 0
     for name in ("Run tests", "Run search script tests", "Normalize benefit and HIRA series", "Normalize and build SQLite",
                  "Verify candidate publication", "Build static search", "Audit research caches", AUDIT):
         step = _step("build", name)
@@ -229,7 +229,12 @@ def test_upstream_failures_block_publication_and_are_reported():
     assert (mfds["id"], law["id"]) == ("fetch_mfds", "fetch_law")
     assert mfds["continue-on-error"] is True and law["continue-on-error"] is True
     assert 'test -n "$DATA_GO_KEY" || {' in mfds["run"]
-    sources = ("law", "mfds", "benefit", "hira")
+    products = _step("build", "Fetch HIRA product prices")
+    assert products["continue-on-error"] is True
+    assert products["if"] == COLLECTION_ONLY
+    assert products["env"] == {"HIRA_DATA_GO_KEY": "${{ secrets.HIRA_DATA_GO_KEY }}"}
+    assert jobs["build"]["outputs"]["hira_products_fetch"] == "${{ steps.fetch_hira_products.outcome }}"
+    sources = ("law", "mfds", "benefit", "hira", "hira_products")
     gate = _step("build", "Require successful collection")
     assert gate["if"] == f"{COLLECTION_ONLY} && (" + " || ".join(
         f"steps.fetch_{source}.outcome != 'success'" for source in sources
@@ -252,6 +257,7 @@ def test_secret_audit_is_a_fail_closed_step_before_publication():
     assert "if" not in audit
     assert audit["env"]["LAW_OC"] == "${{ secrets.LAW_OC }}"
     assert audit["env"]["DATA_GO_KEY"] == "${{ secrets.DATA_GO_KEY }}"
+    assert audit["env"]["HIRA_DATA_GO_KEY"] == "${{ secrets.HIRA_DATA_GO_KEY }}"
     assert audit["env"]["PREPARE_CANDIDATE"] == f"${{{{ {COLLECTION_ONLY} }}}}"
     order = [names.index(name) for name in
              ("Fetch law notices", "Fetch MFDS permit data", "Normalize and build SQLite",
@@ -369,8 +375,10 @@ def test_hira_cache_path_is_encrypted_and_saved_after_gates():
 
 
 def test_push_requires_hira_cache_before_normalizing(tmp_path):
+    from drug_criteria.contracts.hira_products import API_FIELDS, CATALOGUE_BASELINE_COUNT, PRODUCTS_FILE, PRODUCT_FIELDS, PROVENANCE_FILE
     from drug_criteria.parsing.hira_guideline_pdf import GUIDELINE_BOOK
     from drug_criteria.parsing.hira_onc_history import COMPILATION
+    from drug_criteria.storage.hira_products import store_products
 
     guard = _step("build", "Require restored HIRA publication cache")
     assert guard["if"] == "github.event_name == 'push'" and not guard.get("continue-on-error")
@@ -390,20 +398,61 @@ def test_push_requires_hira_cache_before_normalizing(tmp_path):
     book = cache / GUIDELINE_BOOK
     book.parent.mkdir(parents=True, exist_ok=True)
     book.write_bytes(b"fixture")
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 1 and "약가기준 수집 자료와 매니페스트" in result.stderr
+    data = tmp_path / "data"
+    product = dict.fromkeys(PRODUCT_FIELDS, "") | {
+        "insurance_code": "073400340", "name": "리피토정", "coverage": "급여",
+        "ceiling_price": "638", "prescription": "전문", "effective_date": "20260101",
+        "manufacturer": "제조사", "ingredient_code": "111501ATB", "unit": "정",
+        "class_no": "218",
+    }
+    raw = json.dumps([product]).encode()
+    (data / PRODUCTS_FILE).write_bytes(raw)
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 1 and "약가기준 수집 자료와 매니페스트" in result.stderr
+    manifest_path = data / PROVENANCE_FILE
+    source = dict(zip(API_FIELDS, [product[field] for field in PRODUCT_FIELDS], strict=True)) | {"meftDivNo": "218"}
+    rows = [product | {"insurance_code": code, "source_fields": source | {"mdsCd": code}}
+            for i in range(CATALOGUE_BASELINE_COUNT) for code in (f"{100000000 + i:09}",)]
+    receipt = store_products(data, rows, "20260101")
     subprocess.run(command, cwd=tmp_path, env=env, check=True)
+    manifest_path.write_text(json.dumps(receipt | {"query": {"mdsCd": product["insurance_code"]}}))
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 1 and "약가기준 수집 자료와 매니페스트" in result.stderr
+    manifest_path.write_text(json.dumps(receipt))
+    store_products(data, [rows[0] | {"ceiling_price": "9999999"}, *rows[1:]], "20260101")
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 1 and "약가기준 수집 자료와 매니페스트" in result.stderr
 
 
-@pytest.mark.parametrize("leaked", [False, True])
+@pytest.mark.parametrize("leaked", [False, True, "product", "compressed-product", "receipt"])
 def test_push_audits_pages_without_creating_a_candidate(tmp_path, benefit_candidate, leaked):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     marker = "fixture-push-secret"
     public = tmp_path / "public"
     public.mkdir()
-    (public / "index.html").write_text(marker if leaked else "published")
+    (public / "index.html").write_text(marker if leaked is True else "published")
+    if leaked == "compressed-product":
+        import gzip
+        from hashlib import sha256
+        from drug_criteria.contracts.hira_products import CATALOGUE_SCHEMA_VERSION, PROVENANCE_FILE, catalogue_blob
+
+        data = tmp_path / "data"
+        payload = gzip.compress(marker.encode(), mtime=0)
+        digest = sha256(payload).hexdigest()
+        path = data / catalogue_blob(digest)
+        path.parent.mkdir(parents=True)
+        path.write_bytes(payload)
+        (data / PROVENANCE_FILE).write_text(json.dumps({"schema_version": CATALOGUE_SCHEMA_VERSION, "sha256": digest}))
+    elif isinstance(leaked, str):
+        filename = "hira_products.json" if leaked == "product" else "hira_products.manifest.json"
+        (tmp_path / "data").mkdir(exist_ok=True)
+        (tmp_path / "data" / filename).write_text(marker)
     env = {**os.environ, "PREPARE_CANDIDATE": "false", "LAW_OC": marker, "DATA_GO_KEY": "", "QA_REVIEW_PATH": ""}
     result = subprocess.run(["bash", "-e", "-c", _step("build", AUDIT)["run"]], cwd=tmp_path, env=env,
                             capture_output=True, text=True)
-    assert result.returncode == int(leaked)
+    assert result.returncode == int(bool(leaked))
     assert marker not in result.stdout + result.stderr
     assert not (tmp_path / "candidate").exists()
 
@@ -534,7 +583,7 @@ def test_last_success_recorded_only_when_both_fetches_succeed_before_build():
     record_name = "Record last successful collection date"
     record_step = _step("build", record_name)
     assert record_step["if"].split(" && ") == [COLLECTION_ONLY] + [
-        f"steps.fetch_{source}.outcome == 'success'" for source in ("law", "mfds", "benefit", "hira")
+        f"steps.fetch_{source}.outcome == 'success'" for source in ("law", "mfds", "benefit", "hira", "hira_products")
     ]
     assert "data/collection.json" in record_step["run"]
     assert "last_success_date" in record_step["run"]
@@ -912,6 +961,42 @@ def test_secret_audit_and_publish_use_identical_canonical_paths(tmp_path, benefi
     assert staged == manifest
     for relative_path in staged:
         assert git("show", f":{relative_path}") == expected[relative_path]
+
+
+def test_candidate_replaces_previous_hira_blobs_with_one_gzip(tmp_path, benefit_candidate):
+    from hashlib import sha256
+    import gzip
+
+    from drug_criteria.contracts.hira_products import CATALOGUE_SCHEMA_VERSION, PROVENANCE_FILE, catalogue_blob
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path)
+
+    git("init", "-q")
+    payload = gzip.compress(b"[]", mtime=0)
+    digest = sha256(payload).hexdigest()
+    current = Path("data") / catalogue_blob(digest)
+    old_paths = {str(Path("data") / catalogue_blob("1" * 64, compressed=False)),
+                 str(Path("data") / catalogue_blob("2" * 64))}
+    (tmp_path / current.parent).mkdir()
+    for name in old_paths:
+        (tmp_path / name).touch()
+        git("add", "--", name)
+    git("-c", "user.email=fixture@example.com", "-c", "user.name=Fixture", "commit", "-qm", "fixture")
+    (tmp_path / current).write_bytes(payload)
+    receipt = Path("data") / PROVENANCE_FILE
+    (tmp_path / receipt).write_text(json.dumps({"schema_version": CATALOGUE_SCHEMA_VERSION, "sha256": digest}))
+    (tmp_path / "data/criteria.db").touch()
+    env = {**os.environ, "LAW_OC": "", "DATA_GO_KEY": "", "HIRA_DATA_GO_KEY": "", "QA_REVIEW_PATH": ""}
+    subprocess.run(["bash", "-e", "-c", _step("build", AUDIT)["run"]], cwd=tmp_path, env=env, check=True)
+    candidate = tmp_path / "candidate"
+    split = lambda path: set((candidate / path).read_text().rstrip("\0").split("\0"))
+    assert split("canonical-withdrawals") == old_paths
+    assert {name for name in split("canonical-paths") if "hira_products" in name} == {str(receipt), str(current)}
+    script = _step("publish-data", "Promote canonical data and commit")["run"]
+    subprocess.run(["bash", "-e", "-c", script.split("if git diff --cached --quiet", 1)[0]],
+                   cwd=tmp_path, check=True)
+    assert git("ls-files", "data/hira_products").decode().splitlines() == [str(current)]
 
 
 def test_secret_audit_opens_each_file_once_for_all_key_forms(tmp_path, monkeypatch, benefit_candidate):

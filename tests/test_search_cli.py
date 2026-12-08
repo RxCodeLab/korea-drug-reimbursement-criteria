@@ -8,6 +8,7 @@ import pytest
 from drug_criteria.cli import search as command
 from drug_criteria.search import indexes
 from drug_criteria.search import local as search
+from drug_criteria.contracts.criterion_codes import code_key, criterion_code_postings
 from drug_criteria.site.presentation import search_report
 from drug_criteria.site.urls import REPO_URL, SITE_URL
 from drug_criteria.storage import search_records
@@ -75,6 +76,18 @@ def test_query_matches_effective_date_and_notice_number(tmp_path, monkeypatch):
         assert [row["title"] for row in rows] == ["Dapagliflozin 경구제"], terms
     assert search.query(["2026-05-01"]) == []
     assert search.query(["없는약제", "2026-04-01"]) == []
+
+
+def test_own_notice_is_an_exact_code_without_a_text_citation():
+    document = search_db_document()
+    document["version"]["발령번호"] = "2026-159"
+    rows = indexes.build_index([document])
+    [row] = rows
+    assert "2026-159" not in row["title"] + row["body"]
+    postings = criterion_code_postings(json.loads(indexes.criteria_index_bytes(rows)))
+    for phrase in ("2026-159", "고시 제2026-159호"):
+        candidates = search.lookup_candidates(None, phrase, postings[code_key(phrase)])
+        assert candidates.codes == (row["key"],)
 
 
 @pytest.mark.parametrize("unavailable", ["missing", "wrong-sequence", "wrong-document", "invalid"])

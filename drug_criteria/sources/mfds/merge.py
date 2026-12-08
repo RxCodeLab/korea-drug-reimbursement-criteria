@@ -48,6 +48,7 @@ def scalar_fields(item: dict, seq: str) -> dict:
         "main_item_ingr_eng": str(item.get("MAIN_INGR_ENG") or "").strip(),
         "edi_code": str(item.get("EDI_CODE") or "").strip(),
         "atc_code": str(item.get("ATC_CODE") or "").strip(),
+        **({"class_no": str(number).strip()} if (number := item.get("CLASS_NO")) else {}),
         "source_url": f"{DETAIL_URL}?itemSeq={seq}",
     }
 
@@ -116,6 +117,8 @@ def merge_item_docs(item: dict, items_dir: Path, observed_at: str) -> dict[str, 
             existing = loaded
     record = scalar_fields(item, seq)
     previous = existing or {}
+    if "class_no" not in record and previous.get("class_no"):
+        record["class_no"] = previous["class_no"]
     metadata_changed = any(previous.get(key) != value for key, value in record.items())
     statuses: dict[str, str] = {}
     for spec in DOC_SPECS:

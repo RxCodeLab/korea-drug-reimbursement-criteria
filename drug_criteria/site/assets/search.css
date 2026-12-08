@@ -34,6 +34,12 @@ h1{font-size:1.125rem;font-weight:600;line-height:1.4;margin:0 0 .5rem}
 #results :is(.block,.criterion,.ingredient-group,.product,.notice-table,h2,h3,h4,summary,[tabindex]),#section-recovery .search-failure{scroll-margin-top:var(--search-scroll-margin)}
 .block>h2,.related>summary>h2{font-size:1.25rem;font-weight:700;line-height:1.35;margin:0}.block>h2{margin-bottom:.65rem}
 .criterion,.mfds,.related{word-break:keep-all;overflow-wrap:anywhere}
+.hira-product{margin:.5rem 0;padding:.75rem 1rem;border:1px solid var(--line);border-radius:.375rem;word-break:keep-all;overflow-wrap:anywhere}
+.hira-product>h3{font-size:1.125rem;line-height:1.4;margin:0}
+.hira-product>p{margin:.375rem 0 0}
+.hira-product ul{padding-inline-start:0;list-style:none;margin:.5rem 0}
+.hira-product-row{padding:.5rem 0;border-top:1px solid var(--line)}
+.hira-product-row>h4,.hira-product-row>p{margin:0 0 .25rem}
 .criterion>h3{font-size:1.375rem;font-weight:700;line-height:1.35;margin:0}
 .single-criterion>.criterion{padding:clamp(.875rem,2.5vw,1.5rem);border-inline-start:3px solid var(--answer-rule);background:var(--answer-surface)}
 .single-criterion>.criterion>h3{font-size:clamp(1.5rem,3vw,1.875rem)}
