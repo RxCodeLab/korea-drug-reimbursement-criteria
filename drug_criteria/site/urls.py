@@ -5,9 +5,9 @@ from html import escape as html_escape
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 
-SITE_URL = "https://rxcodelab.github.io/korea-drug-reimbursement-criteria/"
+SITE_URL = "https://rxcodelab.github.io/korea-reimbursement-criteria/"
 SITE_NAME = "약제 급여기준 변경 이력 검색"
-REPO_URL = "https://github.com/RxCodeLab/korea-drug-reimbursement-criteria"
+REPO_URL = "https://github.com/RxCodeLab/korea-reimbursement-criteria"
 DB_DOWNLOAD_URL = REPO_URL + "/releases/latest/download/criteria.db"
 SLUG_STRIP = re.compile("[^0-9a-z가-힣]+")
 

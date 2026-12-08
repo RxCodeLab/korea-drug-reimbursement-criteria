@@ -30,7 +30,7 @@ __INTRO__
 <section id="search-filters" aria-label="검색 결과 필터" hidden></section>
 <div id="results"></div><div id="section-recovery"></div></main>
 <aside id="search-resources">__DRUG_CATALOG____SERIES_CATALOG__<p id="catalog-stats" class="meta"></p></aside>
-<footer>__FOOTER_LABEL__<a href="https://github.com/RxCodeLab/korea-drug-reimbursement-criteria">데이터 수집·검증 과정 보기</a></footer>
+<footer>__FOOTER_LABEL__<a href="https://github.com/RxCodeLab/korea-reimbursement-criteria">데이터 수집·검증 과정 보기</a></footer>
 __COVERAGE_SCRIPT__<script>
 __SEARCH_JS__
 </script></body></html>'''

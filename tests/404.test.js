@@ -8,7 +8,7 @@ const page = readFileSync(join(__dirname, '../drug_criteria/site/static/404.html
 const script = page.match(/<script>([\s\S]*?)<\/script>/)[1];
 const homePath = page.match(/id="home" href="([^"]+)"/)[1];
 const origin = 'https://example.test';
-const project = '/korea-drug-reimbursement-criteria/';
+const project = '/korea-reimbursement-criteria/';
 
 function visit(path) {
   const home = new URL(homePath, origin);

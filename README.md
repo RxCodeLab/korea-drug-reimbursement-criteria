@@ -2,7 +2,7 @@
 
 건강보험 약제 급여기준을 성분명이나 제품명으로 찾고 시행일마다 무엇이 신설·변경·삭제되었는지 확인하는 검색 서비스입니다. 기준이 되는 고시는 보건복지부 「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」입니다. 약제별 인정기준, 허가사항 초과 사용 시 급여 기준, 약값 전액 본인부담 기준을 개정 이력과 함께 볼 수 있습니다. 식약처 허가 품목의 효능·효과와 그 변경 이력도 함께 조회됩니다.
 
-**[검색 서비스 열기](https://rxcodelab.github.io/korea-drug-reimbursement-criteria/)**
+**[검색 서비스 열기](https://rxcodelab.github.io/korea-reimbursement-criteria/)**
 
 > 검색 결과는 원문을 정리한 참고자료입니다. 실제 급여 적용이나 청구를 판단할 때는 최신 고시 원문을 확인하세요.
 
@@ -31,9 +31,9 @@ dapagliflozin
 
 급여기준마다 개정 전문을 시행일 순으로 모은 페이지가 있습니다. 해당 성분의 허가 품목, 함께 적용되는 일반원칙, 같은 분류의 다른 기준으로 가는 링크도 있습니다.
 
-- [Dapagliflozin 경구제 (다파글리플로진)](https://rxcodelab.github.io/korea-drug-reimbursement-criteria/criteria/396-dapagliflozin%EA%B2%BD%EA%B5%AC%EC%A0%9C.html)
-- [Rivaroxaban 경구제 (리바록사반)](https://rxcodelab.github.io/korea-drug-reimbursement-criteria/criteria/333-rivaroxaban%EA%B2%BD%EA%B5%AC%EC%A0%9C.html)
-- [당뇨병용제 일반원칙](https://rxcodelab.github.io/korea-drug-reimbursement-criteria/criteria/%EC%9D%BC%EB%B0%98%EC%9B%90%EC%B9%99-%EB%8B%B9%EB%87%A8%EB%B3%91%EC%9A%A9%EC%A0%9C.html)
+- [Dapagliflozin 경구제 (다파글리플로진)](https://rxcodelab.github.io/korea-reimbursement-criteria/criteria/396-dapagliflozin%EA%B2%BD%EA%B5%AC%EC%A0%9C.html)
+- [Rivaroxaban 경구제 (리바록사반)](https://rxcodelab.github.io/korea-reimbursement-criteria/criteria/333-rivaroxaban%EA%B2%BD%EA%B5%AC%EC%A0%9C.html)
+- [당뇨병용제 일반원칙](https://rxcodelab.github.io/korea-reimbursement-criteria/criteria/%EC%9D%BC%EB%B0%98%EC%9B%90%EC%B9%99-%EB%8B%B9%EB%87%A8%EB%B3%91%EC%9A%A9%EC%A0%9C.html)
 
 전체 목록은 검색 페이지 아래 「수록된 약제 급여기준 목록」에 약효분류별로 정리되어 있습니다.
 
@@ -55,13 +55,13 @@ dapagliflozin
 
 ## 데이터 내려받기
 
-검증을 통과한 급여기준은 [Releases](https://github.com/RxCodeLab/korea-drug-reimbursement-criteria/releases)에 SQLite 파일로도 공개합니다. 최신 파일은 [criteria.db](https://github.com/RxCodeLab/korea-drug-reimbursement-criteria/releases/latest/download/criteria.db)에서 바로 받을 수 있습니다. `versions`, `attachments`, `entries` 테이블이 있고 `entries`의 제목과 본문은 FTS5 가상 테이블 `fts`로 전문 검색할 수 있습니다.
+검증을 통과한 급여기준은 [Releases](https://github.com/RxCodeLab/korea-reimbursement-criteria/releases)에 SQLite 파일로도 공개합니다. 최신 파일은 [criteria.db](https://github.com/RxCodeLab/korea-reimbursement-criteria/releases/latest/download/criteria.db)에서 바로 받을 수 있습니다. `versions`, `attachments`, `entries` 테이블이 있고 `entries`의 제목과 본문은 FTS5 가상 테이블 `fts`로 전문 검색할 수 있습니다.
 
 ```sql
 SELECT rowid FROM fts WHERE fts MATCH '다파글리플로진';
 ```
 
-식약처 허가 품목은 [mfds.db.gz](https://github.com/RxCodeLab/korea-drug-reimbursement-criteria/releases/download/mfds-latest/mfds.db.gz)로 공개합니다. 매주 토요일 전 품목을 다시 받아 만들며 압축을 풀면 SQLite 파일입니다.
+식약처 허가 품목은 [mfds.db.gz](https://github.com/RxCodeLab/korea-reimbursement-criteria/releases/download/mfds-latest/mfds.db.gz)로 공개합니다. 매주 토요일 전 품목을 다시 받아 만들며 압축을 풀면 SQLite 파일입니다.
 
 | 테이블 | 내용 |
 | --- | --- |

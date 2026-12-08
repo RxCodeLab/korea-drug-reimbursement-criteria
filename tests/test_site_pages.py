@@ -42,7 +42,7 @@ def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch, site_cl
 
     publication_cli.publish(public.parent, public)
     page = (public / "index.html").read_text(encoding="utf-8")
-    assert '<a href="https://github.com/RxCodeLab/korea-drug-reimbursement-criteria">데이터 수집·검증 과정 보기</a>' in page
+    assert '<a href="https://github.com/RxCodeLab/korea-reimbursement-criteria">데이터 수집·검증 과정 보기</a>' in page
     assert "수록 고시 중 최근 발령일: 2024-12-31" in page
     assert "new URLSearchParams(location.search).get('q')" in page
     assert "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=" in page
@@ -71,14 +71,14 @@ def test_static_page_has_footer_and_no_disclaimer(tmp_path, monkeypatch, site_cl
     # Only the representative and history products of a drawn group become objects.
     assert "materializeMfds(index,best[1],best[0])" in page and "bucket.map(match=>materializeMfds" not in page
     # SEO: canonical·JSON-LD·크롤러 파일·정적 약제 목록
-    assert '<link rel="canonical" href="https://rxcodelab.github.io/korea-drug-reimbursement-criteria/">' in page
+    assert '<link rel="canonical" href="https://rxcodelab.github.io/korea-reimbursement-criteria/">' in page
     assert 'application/ld+json' in page and '"Dataset"' in page and '"SearchAction"' not in page
     assert "전체 수록 기준 목록 1개" in page
     assert "Dapagliflozin 경구제" in page  # JS 없이 크롤러가 읽는 정적 목록
     robots = (public / "robots.txt").read_text(encoding="utf-8")
-    assert "Sitemap: https://rxcodelab.github.io/korea-drug-reimbursement-criteria/sitemap.xml" in robots
+    assert "Sitemap: https://rxcodelab.github.io/korea-reimbursement-criteria/sitemap.xml" in robots
     sitemap = (public / "sitemap.xml").read_text(encoding="utf-8")
-    assert "<loc>https://rxcodelab.github.io/korea-drug-reimbursement-criteria/</loc>" in sitemap
+    assert "<loc>https://rxcodelab.github.io/korea-reimbursement-criteria/</loc>" in sitemap
     # 항목별 정적 페이지: 파일 생성, 목록 링크, sitemap 등재, 본문·원문 링크 포함
     pages = list((public / "criteria").glob("*.html"))
     assert len(pages) == 1
