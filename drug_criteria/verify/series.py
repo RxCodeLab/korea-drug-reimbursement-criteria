@@ -10,6 +10,7 @@ import pdfplumber
 from drug_criteria.contracts.onc_titles import (
     disambiguate, dropped_words, item_parts, regimen_field, regimen_head, regimen_title, title_unknown,
 )
+from drug_criteria.contracts.paths import LEDGER_SUCCESSIONS
 from drug_criteria.contracts.site_series import SERIES_LABELS, hira_attribution
 from drug_criteria.infra.common import file_sha256, today_kst, validate_credential_fields
 from drug_criteria.l1.benefit_inputs import parse_notice
@@ -68,7 +69,7 @@ def load_benefit(data):
                     "attachment_ordinal": ordinal, "attachment_sha256": attachments[seq, ordinal]["sha256"],
                     "locator": {"instruction": instruction["ordinal"]},
                 })
-    rows, issues = consolidate(normalized)
+    rows, issues = consolidate(normalized, successions=json.loads(LEDGER_SUCCESSIONS.read_bytes()))
     if not rows:
         raise ValueError("보험급여 고시에서 확인된 기준이 없습니다")
     documents = []

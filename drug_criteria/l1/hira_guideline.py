@@ -11,6 +11,7 @@ from drug_criteria.parsing.hira_guideline import (
     PARENT,
     REPLACEMENT,
     RETIREMENT,
+    deletion_banner,
     effective_date,
     from_attachments,
     guideline_date,
@@ -52,15 +53,21 @@ def parse_item(row, raw, announcement=None):
             source["locator"]["effective_date_source"] = announcement.get("effective_date_source", announcement.get("html"))
     if number is None:
         source["notice_no_unknown"] = True
+    banner = deletion_banner(body)
     retirement = RETIREMENT.search(body)
     replacement = retirement or REPLACEMENT.search(body)
 
     content = REPLACEMENT.sub("", RETIREMENT.sub("", body)).strip()
+    if banner:
+        content = banner["content"]
     if not content:
         source.update(partial=True, unresolved=["지침 본문 확인 불가"])
     result = record(SERIES, row["id"], effective, row["title"], [row["category"]], content or body, source,
                     "baseline" if action == "삭제" and replacement else action)
-    if replacement:
+    if banner:
+        result["replacement"] = {"notice_no": banner["notice_no"], "effective": banner["effective"],
+                                 "line": banner["line"], "deleted": True, "banner": True}
+    elif replacement:
         line = replacement[0]
         result["replacement"] = {"notice_no": notice_no(line), "effective": guideline_date(line),
                                  "line": body.count("\n", 0, replacement.start()) + 1,
@@ -83,6 +90,11 @@ def link_revisions(items, failures):
         if replacement:
             boundary = replacement["effective"]
             source = item["source"]
+            if (replacement.get("banner") and boundary == item["valid_from"]
+                    and replacement["notice_no"] == source["notice_no"]):
+                failures.append({"id": original, "url": source["url"], "replacement": replacement,
+                                 "reason": "삭제만 알리는 심사지침 게시물"})
+                continue
             if replacement["deleted"] and boundary and (not item["valid_from"] or boundary > item["valid_from"]):
                 deletion_source = {
                     **source, **date_provenance(), "notice_no": replacement["notice_no"],

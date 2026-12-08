@@ -1,0 +1,411 @@
+[
+  {
+    "series": "mohw_benefit",
+    "treatment": "rename",
+    "predecessor": {
+      "item_id": "mohw_benefit:581fa3f5d53ade2d68e7b0a5",
+      "notice_no": "2019-131",
+      "valid_from": "20190801"
+    },
+    "successor": {
+      "item_id": "mohw_benefit:aebc706a0beb11d804f2c1dc"
+    },
+    "end": "20191101",
+    "evidence": {
+      "notice_no": "2019-221",
+      "sequence": "2100000183598",
+      "attachment_ordinal": 2,
+      "attachment_sha256": "fb1de27e0d18db7f0e1297a468162badbac50fac4661a5d653dc0b6092f51443",
+      "locator": {
+        "table": 8,
+        "rows": [
+          9,
+          9
+        ],
+        "cells": [
+          [
+            9,
+            0
+          ],
+          [
+            9,
+            1
+          ]
+        ]
+      },
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2019-221 대비표의 현행 칸이 2019-131 Detachable coil 기준 본문과 같고, 개정 칸이 치료재료 항목으로 옮긴 같은 기준이다. 행위·치료재료 영역 간 승계로, 수록 범위의 보험급여 승계 검토 기록과 같은 쌍이다."
+  },
+  {
+    "series": "mohw_benefit",
+    "treatment": "merge",
+    "predecessor": {
+      "item_id": "mohw_benefit:76f972bbf4c0845b714c4fad",
+      "notice_no": "2021-21",
+      "valid_from": "20210201"
+    },
+    "successor": {
+      "item_id": "mohw_benefit:037e6684b8d447c2ec4edc8c"
+    },
+    "end": "20210701",
+    "evidence": {
+      "notice_no": "2021-183",
+      "sequence": "2100000202405",
+      "attachment_ordinal": 1,
+      "attachment_sha256": "2f8f331e7d75226b419bfb4eaf49c78b25cb1a9908ceaef8b8bb430674d3664e",
+      "locator": {
+        "table": 11,
+        "rows": [
+          6,
+          6
+        ],
+        "cells": [
+          [
+            6,
+            0
+          ],
+          [
+            6,
+            1
+          ],
+          [
+            6,
+            3
+          ]
+        ]
+      },
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2021-183 대비표의 현행 칸이 2021-21 누641나(1) 주 Toxoplasma IgG 항체 결합력 검사 기준 본문과 같다. 제목의 띄어쓰기와 구두점만 달라 항목 키가 갈렸다."
+  },
+  {
+    "series": "mohw_benefit",
+    "treatment": "merge",
+    "predecessor": {
+      "item_id": "mohw_benefit:bf8f1acc1e194bf7de9516db",
+      "notice_no": "2021-291",
+      "valid_from": "20211201"
+    },
+    "successor": {
+      "item_id": "mohw_benefit:8d7f64976a153419179619cf"
+    },
+    "end": "20230101",
+    "evidence": {
+      "notice_no": "2022-283",
+      "sequence": "2100000217077",
+      "attachment_ordinal": 1,
+      "attachment_sha256": "39be56913d2ec141b71d81048d431029e449f6f7a5074ab8c436e44cd1c11758",
+      "locator": {
+        "table": 17,
+        "rows": [
+          15,
+          15
+        ],
+        "cells": [
+          [
+            15,
+            0
+          ],
+          [
+            15,
+            1
+          ],
+          [
+            15,
+            2
+          ]
+        ]
+      },
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2022-283 대비표의 현행 칸이 2021-291 Neonatal T4, Neonatal TSH 검사 기준 본문과 같다. 제목 띄어쓰기만 달라 항목 키가 갈렸다."
+  },
+  {
+    "series": "mohw_benefit",
+    "treatment": "rename",
+    "predecessor": {
+      "item_id": "mohw_benefit:843b4ec2d6a57f7156dc3635",
+      "notice_no": "2020-135",
+      "valid_from": "20200701"
+    },
+    "successor": {
+      "item_id": "mohw_benefit:e20a0122276960effcaf5a9e"
+    },
+    "end": "20230329",
+    "evidence": {
+      "notice_no": "2023-56",
+      "sequence": "2100000221352",
+      "attachment_ordinal": 1,
+      "attachment_sha256": "6f5e1bc19bf297054e7602a4b02d48f56c044c3922f6aade3725621223a9007d",
+      "locator": {
+        "table": 120,
+        "rows": [
+          92,
+          92
+        ],
+        "cells": [
+          [
+            92,
+            0
+          ],
+          [
+            92,
+            1
+          ],
+          [
+            92,
+            2
+          ]
+        ]
+      },
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2023-56 대비표의 현행 칸이 2020-135 나580 유전성 유전자검사 일반원칙 본문과 같다. 2024-128(20240701)의 미확정 개정은 이전 키로 연결되었지만 현행 칸이 2023-56 본문(법적(legal), 윤리적(ethical))이므로 새 항목에 걸린다."
+  },
+  {
+    "series": "mohw_benefit",
+    "treatment": "rename",
+    "predecessor": {
+      "item_id": "mohw_benefit:bb136926c45ea8bfb5080cf8",
+      "notice_no": "2022-225",
+      "valid_from": "20221001"
+    },
+    "successor": {
+      "item_id": "mohw_benefit:63d1fd9f4c929d46ac156892"
+    },
+    "end": "20231201",
+    "evidence": {
+      "notice_no": "2023-228",
+      "sequence": "2100000232084",
+      "attachment_ordinal": 3,
+      "attachment_sha256": "f8ac8985559b9312d11aeeba389d9485682ffe9ae8597c6f5149bb7425059ed0",
+      "locator": {
+        "table": 7,
+        "rows": [
+          14,
+          14
+        ],
+        "cells": [
+          [
+            14,
+            0
+          ],
+          [
+            14,
+            1
+          ],
+          [
+            14,
+            2
+          ]
+        ]
+      },
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2023-228 대비표의 현행 칸이 2022-225 안면골 골절 정복술 무탐침정위기법 기준 본문과 같다. 개정으로 제목에 안와재건이 추가되어 항목 키가 갈렸다."
+  },
+  {
+    "series": "mohw_benefit",
+    "treatment": "merge",
+    "predecessor": {
+      "item_id": "mohw_benefit:406dc379c42d1358736f0cd6",
+      "notice_no": "2025-77",
+      "valid_from": "20250501"
+    },
+    "successor": {
+      "item_id": "mohw_benefit:187307d71aefe3ef8483f125"
+    },
+    "end": "20250801",
+    "evidence": {
+      "notice_no": "2025-130",
+      "sequence": "2100000262460",
+      "attachment_ordinal": 1,
+      "attachment_sha256": "a95705e2388dc680f81e613189931da8e01d14b6bea09b086a8052599f12f7be",
+      "locator": {
+        "table": 0,
+        "rows": [
+          5,
+          5
+        ],
+        "cells": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            1
+          ]
+        ]
+      },
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2025-130 대비표의 현행 칸이 2025-77 심음, 폐음, 체온감시용 PROBE 기준 본문과 같다. 개정 제목의 철자(PRBOE)가 달라 항목 키가 갈렸다."
+  },
+  {
+    "series": "mohw_benefit",
+    "treatment": "rename",
+    "predecessor": {
+      "item_id": "mohw_benefit:3c60cfd7fe1a20a47f52d736",
+      "notice_no": "2023-56",
+      "valid_from": "20230329"
+    },
+    "successor": {
+      "item_id": "mohw_benefit:726462cca4226f2e028cca20"
+    },
+    "end": "20260501",
+    "evidence": {
+      "notice_no": "2026-107",
+      "sequence": "2100000278454",
+      "attachment_ordinal": 2,
+      "attachment_sha256": "57ef9567382c7e6caf87b18ac602ec1f0798df35aac47deae84d7a44dfd65c72",
+      "locator": {
+        "table": 1,
+        "rows": [
+          6,
+          6
+        ],
+        "cells": [
+          [
+            6,
+            0
+          ],
+          [
+            6,
+            1
+          ],
+          [
+            6,
+            2
+          ]
+        ]
+      },
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2026-107 대비표의 현행 칸이 2023-56 자654·자654-1 2부위 이상 시행 시 수가 산정방법 본문과 같다(가운뎃점 글꼴만 다름). 개정으로 자654-2가 제목에 추가되어 항목 키가 갈렸다."
+  },
+  {
+    "series": "mohw_drug",
+    "treatment": "rename",
+    "predecessor": {
+      "item_id": "[395]agalsidaseβ35mg주사제",
+      "notice_no": "2019-313",
+      "valid_from": "20200101"
+    },
+    "successor": {
+      "item_id": "[395]agalsidaseβ37mg주사제"
+    },
+    "end": "20200201",
+    "evidence": {
+      "notice_no": "2020-17",
+      "sequence": "2100000186775",
+      "attachment_ordinal": 3,
+      "attachment_sha256": "c41e5a310d05623a229a671eb9fbd86c9aaec45435229c2dcd003d494144f57d",
+      "locator": "표 6 4행: 현행 구분 칸과 개정 구분 칸",
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2020-17 변경대비표에서 현행 구분 'Agalsidase β 35mg 주사제(품명: 파브라자임주 등)'가 개정 구분 'Agalsidase β 37mg 주사제'로 바뀐다. 개정문도 35mg 주사제 항목을 별지 2와 같이 변경한다고 적는다."
+  },
+  {
+    "series": "mohw_drug",
+    "treatment": "rename",
+    "predecessor": {
+      "item_id": "[119]donepezil경구제(구강붕해정포함)",
+      "notice_no": "2019-153",
+      "valid_from": "20190721"
+    },
+    "successor": {
+      "item_id": "[119]donepezil경구제"
+    },
+    "end": "20220701",
+    "evidence": {
+      "notice_no": "2022-160",
+      "sequence": "2100000212524",
+      "attachment_ordinal": 1,
+      "attachment_sha256": "dbd3dcd7ad33bf31bd8eff9861f2d1ff7d76ebb39dcdd7e4a58f445b24e5925c",
+      "locator": "표 2 4행: 현행 구분 칸과 개정 구분 칸",
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2022-160 개정고시의 대비표에서 현행 구분 'Donepezil 경구제(구강붕해정 포함)'의 괄호 부분이 삭제되어 개정 구분 'Donepezil 경구제'가 된다. 개정문도 구강붕해정 포함 항목의 구분과 세부인정기준을 별지 2와 같이 변경한다고 적는다."
+  },
+  {
+    "series": "mohw_drug",
+    "treatment": "merge",
+    "predecessor": {
+      "item_id": "[339]recombinantbloodcoagulationfactorix-fcfusionproteineftrenonacogα주사제",
+      "notice_no": "2018-97",
+      "valid_from": "20180601"
+    },
+    "successor": {
+      "item_id": "[339]recombinantbloodoagulationfactorix-fcfusionproteineftrenonacogα주사제"
+    },
+    "end": "20220801",
+    "evidence": {
+      "notice_no": "2018-280",
+      "sequence": "2100000174555",
+      "attachment_ordinal": 3,
+      "attachment_sha256": "5bf8cb3385465abb0adc94c47a85e6f5faa11ddf9411c0c14d074806bbbe21be",
+      "locator": "표 11 5행: 현행 칸과 개정 칸",
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2018-280 변경대비표의 알프로릭스주 행에서 현행 칸이 2018-97 본문의 2항 이하와 같고, 개정 칸이 1회 최대 투여용량과 투여횟수를 바꾼다. 2018-280에는 별지가 없어 개정 후 전문이 원장에 없으므로 2018-97 본문은 20190101부터 확인되지 않는다. 두 항목 키는 구분 칸의 'coagulation'과 'oagulation' 철자만 다른 같은 기준이며, 2022-184(20220801) 전문부터 다시 확인된다.",
+    "unverified_from": "20190101"
+  },
+  {
+    "series": "mohw_drug",
+    "treatment": "rename",
+    "predecessor": {
+      "item_id": "[131]일회용인공누액제sodiumhyaluronate",
+      "notice_no": "2024-235",
+      "valid_from": "20241201"
+    },
+    "successor": {
+      "item_id": "[일반원칙]일회용인공누액제"
+    },
+    "end": "20260701",
+    "evidence": {
+      "notice_no": "2026-133",
+      "sequence": "2100000281116",
+      "attachment_ordinal": 2,
+      "attachment_sha256": "023472e89d451ef9f16f1e95f8c78bfef485f8637d16d99d87950fb6ddc2b15f",
+      "locator": "표 2 4행: 현행 칸과 개정 칸",
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2026-133 대비표의 [131] 일회용 인공누액제 행에서 현행 칸이 2024-235 본문과 같고, 개정 칸이 눈물대치제에 Polyethyleneglycol 400 + Propyleneglycol을 추가한다. 별지는 같은 기준을 [일반원칙] 아래에 싣는다."
+  },
+  {
+    "series": "mohw_drug",
+    "treatment": "rename",
+    "predecessor": {
+      "item_id": "[333]edoxabantosilatehydrate경구제",
+      "notice_no": "2022-184",
+      "valid_from": "20220801"
+    },
+    "successor": {
+      "item_id": "[333]edoxaban경구제"
+    },
+    "end": "20261101",
+    "evidence": {
+      "notice_no": "2026-222",
+      "sequence": "2100000287566",
+      "attachment_ordinal": 1,
+      "attachment_sha256": "afebddc6d56423ecf075239ac86e93998f1add200ca2c74a62c2d967fe931afa",
+      "locator": "표 5 4행: 현행 구분 칸과 개정 구분 칸",
+      "role": "comparison"
+    },
+    "reviewed_on": "20261208",
+    "finding": "2026-222 개정고시의 대비표에서 현행 구분 'Edoxaban Tosilate Hydrate 경구제(품명: 릭시아나정 15밀리그램 등)'가 개정 구분 'Edoxaban 경구제'로 바뀐다."
+  }
+]

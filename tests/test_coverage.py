@@ -655,7 +655,7 @@ def test_reviewed_coil_succession_closes_procedure_and_links_existing_pages(tmp_
     inputs, documents, reviewed, revisions = coil_inputs
     documents = [*documents, *inputs.series_documents]
     content, _ = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
-                                   as_of="20261206")
+                                   as_of="20261206", reviewed_conflicts=[])
     members = {member["revision_id"]: member for member in json.loads(content)["benefit_members"]}
     old, new, observation = (members[revision] for _, revision, _, _, _ in revisions)
     assert member_state(old, "20191031") == "시행 중"
@@ -951,7 +951,7 @@ def test_book_text_allows_sentences_quoted_from_published_permit_records(tmp_pat
 def test_detail_uses_stable_revision_anchors_and_links_inside_collapsed_history(tmp_path, coil_inputs):
     inputs, documents, _, revisions = coil_inputs
     content, _ = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
-                                   as_of="20261206")
+                                   as_of="20261206", reviewed_conflicts=[])
     output = tmp_path / "public"
     build_output(output, replace(inputs, series_documents=documents, coverage=content))
     procedure = (output / f"criteria/mohw-benefit-{revisions[0][0]}.html").read_text()

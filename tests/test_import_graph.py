@@ -64,7 +64,7 @@ PURE_MODULES = {
     "ontology.aliases", "rules.compare", "rules.evaluate", "l1.benefit_succession", "l1.ledger_schedule",
     "contracts.coverage_dates", "contracts.coverage_display", "contracts.ledger",
     "contracts.hira_records", "contracts.site_series", "contracts.onc_scope", "parsing.hira_dates",
-    "contracts.drug_l1", "contracts.law_fields",
+    "contracts.drug_l1", "contracts.law_fields", "contracts.ledger_successions",
     "contracts.criteria_constants", "contracts.criterion_text", "contracts.text_normalization", "parsing.outline",
     "contracts.table_records", "parsing.annex_titles", "parsing.hira_drug", "parsing.mfds_text",
     "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement",
@@ -175,10 +175,10 @@ ALLOWED_IMPORTS = {
         "site.semantic.publication",
     },
     "cli.consolidate_benefit": {
-        "contracts.paths", "contracts.research_paths", "l1.benefit_audit", "sources.law.benefit",
+        "contracts.paths", "contracts.research_paths", "l1.benefit_audit", "sources.law.benefit", "storage.l1",
     },
     "cli.consolidate_drug": {
-        "infra.common", "l1.drug_evidence", "l1.mohw_drug", "parsing.hira_drug", "storage.l1",
+        "contracts.paths", "infra.common", "l1.drug_evidence", "l1.mohw_drug", "parsing.hira_drug", "storage.l1",
     },
     "cli.fetch_hira": {
         "contracts.research_paths", "infra.checked_files", "infra.common", "parsing.hira_guideline_pdf",
@@ -232,6 +232,7 @@ ALLOWED_IMPORTS = {
         "contracts.criteria_constants", "contracts.table_records", "contracts.text_normalization",
     },
     "contracts.drug_l1": set(),
+    "contracts.ledger_successions": set(),
     "contracts.hira_records": set(),
     "contracts.law_fields": set(),
     "contracts.hira_products": set(),
@@ -311,11 +312,11 @@ ALLOWED_IMPORTS = {
     "l1.hira_onc_reconciliation": {"parsing.hira_onc"},
     "l1.hira_records": {"contracts.hira_records", "contracts.text_normalization", "infra.checked_files"},
     "l1.mohw_benefit": {
-        "infra.common", "l1.benefit_effective", "l1.benefit_patch", "l1.benefit_portal", "l1.benefit_records",
+        "contracts.ledger_successions", "infra.common", "l1.benefit_effective", "l1.benefit_patch", "l1.benefit_portal", "l1.benefit_records",
         "parsing.benefit", "sources.law.benefit",
     },
     "l1.mohw_drug": {
-        "contracts.criteria_constants", "contracts.drug_l1", "contracts.law_fields",
+        "contracts.criteria_constants", "contracts.drug_l1", "contracts.law_fields", "contracts.ledger_successions",
         "contracts.text_normalization", "infra.checked_files", "infra.common", "parsing.documents",
         "parsing.hira_drug", "storage.l1",
     },
@@ -491,11 +492,11 @@ ALLOWED_IMPORTS = {
     "verify.book_text": {"contracts.lookup_scoring", "contracts.table_records"},
     "verify.coverage": {"contracts.coverage_dates", "contracts.coverage_display", "contracts.hira_products", "contracts.paths",
                         "contracts.onc_titles", "contracts.site_series", "infra.common", "l1.benefit_succession",
-                        "contracts.criterion_codes", "verify.series"},
+                        "contracts.criterion_codes", "contracts.ledger_successions", "verify.series"},
     "verify.onc_notices": {"contracts.coverage_dates", "contracts.ledger", "contracts.onc_scope", "contracts.onc_titles",
                            "infra.common"},
     "verify.series": {
-        "contracts.onc_titles", "contracts.site_series", "infra.common", "verify.onc_notices", "l1.benefit_inputs", "l1.mohw_benefit",
+        "contracts.onc_titles", "contracts.paths", "contracts.site_series", "infra.common", "verify.onc_notices", "l1.benefit_inputs", "l1.mohw_benefit",
         "parsing.hira_dates", "parsing.hira_guideline", "parsing.hira_guideline_pdf", "parsing.hira_onc", "parsing.hira_onc_history", "parsing.hira_onc_pdf", "sources.hira.boards", "sources.hira.cache", "sources.law.benefit",
     },
     "verify.tables": {

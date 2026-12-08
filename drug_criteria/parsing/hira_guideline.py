@@ -33,6 +33,25 @@ RETIREMENT = re.compile(r"(?m)^[^\S\n]*(?:[■□○◈☞※]\s*)?(?:해당\s+)
                         r"(?:삭제|폐지)(?:되었|됨|한다)[^\n]*")
 
 
+DELETION_BANNER = re.compile(r"\A\s*☞\s*삭\s*제\s*$", re.M)
+
+
+SEPARATOR = re.compile(r"(?m)^[^\S\n]*(?:={5,}|-{5,})[^\S\n]*$")
+
+
+def deletion_banner(body):
+    if not DELETION_BANNER.match(body):
+        return None
+    separator = SEPARATOR.search(body)
+    head = body[:separator.start()] if separator else body
+    for index, line in enumerate(head.splitlines()):
+        number, effective = notice_no(line), guideline_date(line)
+        if "공고" in line and number and effective:
+            return {"notice_no": number, "effective": effective, "line": index + 1,
+                    "content": body[separator.end():].strip() if separator else ""}
+    return None
+
+
 EFFECTIVE_HEADER = re.compile(r"(?m)^\s*(?:[■□○]\s*)?(?:신설|개정|변경|삭제)\s*공고번호\s*\(시행일자\)")
 
 

@@ -43,6 +43,15 @@ def test_current_items_use_exclusive_end_and_inclusive_start(tmp_path):
     }
 
 
+def test_current_items_skip_revisions_unverified_on_the_date(tmp_path):
+    gap = item("gap", "20180601", "20220801")
+    gap["source"]["unverified_from"] = "20190101"
+    write_l1(tmp_path, [gap])
+    assert [row["item_id"] for row in current_items(tmp_path, "20181231")[0]] == ["gap"]
+    items, statistics = current_items(tmp_path, "20200601")
+    assert not items and statistics["mohw_drug"]["unverified"] == 1
+
+
 def test_current_items_reject_overlapping_active_revisions(tmp_path):
     write_l1(tmp_path, [item("revision", "20260101"), item("revision", "20260301")])
     with pytest.raises(ValueError, match="시행 구간이 겹칩니다"):

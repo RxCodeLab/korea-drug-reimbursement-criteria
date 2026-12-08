@@ -1,10 +1,11 @@
 import argparse
 from pathlib import Path
 
-from drug_criteria.contracts.paths import DATA
+from drug_criteria.contracts.paths import DATA, LEDGER_SUCCESSIONS
 from drug_criteria.contracts.research_paths import L1_ITEMS, BENEFIT_NORMALIZED, BENEFIT_VERSIONS
 from drug_criteria.sources.law.benefit import PORTAL_CACHE
 from drug_criteria.l1.benefit_audit import run
+from drug_criteria.storage.l1 import read_json
 
 
 def main():
@@ -16,8 +17,11 @@ def main():
     parser.add_argument("--portal-cache", type=Path, default=PORTAL_CACHE, help="HIRA 비약제 팝업 캐시 경로")
     parser.add_argument("--run1", type=Path, default=DATA / "items_run1/mohw_benefit.jsonl",
                         help="1차 이력 비교에 쓸 JSONL 경로")
+    parser.add_argument("--successions", type=Path, default=LEDGER_SUCCESSIONS,
+                        help="검토한 항목 승계 목록 경로")
     args = parser.parse_args()
-    run(args.versions, args.normalized_dir, args.portal_cache, args.run1, args.output_dir)
+    run(args.versions, args.normalized_dir, args.portal_cache, args.run1, args.output_dir,
+        read_json(args.successions))
 
 
 if __name__ == "__main__":

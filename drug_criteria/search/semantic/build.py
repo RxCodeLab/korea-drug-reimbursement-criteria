@@ -66,6 +66,8 @@ def current_items(input_dir, as_of):
                     counts["future"] += 1
                 elif end and end <= as_of:
                     counts["expired"] += 1
+                elif (item["source"].get("unverified_from") or "99999999") <= as_of:
+                    counts["unverified"] += 1
                 elif item["status"] == "deleted":
                     counts["current_deleted"] += 1
                 else:

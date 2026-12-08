@@ -2,11 +2,11 @@ import argparse
 from collections import Counter
 from pathlib import Path
 
-from drug_criteria.contracts.paths import DATA
+from drug_criteria.contracts.paths import DATA, LEDGER_SUCCESSIONS
 from drug_criteria.infra.checked_files import write_checked_json
 from drug_criteria.infra.common import today_kst, validate_credential_fields
 from drug_criteria.l1.drug_evidence import audit_current_references, collect_details, compare_current, mohw_index
-from drug_criteria.l1.mohw_drug import consolidate_notices, flag_reference_gaps, link_revisions
+from drug_criteria.l1.mohw_drug import consolidate_notices, end_successions, flag_reference_gaps, link_revisions
 from drug_criteria.parsing.hira_drug import date_ok, list_drugs
 from drug_criteria.sources.hira.drug_portal import (
     CachedPortal,
@@ -79,7 +79,8 @@ def main():
     local, unplaced = consolidate_notices(notices, args.data_dir / "normalized", raw=args.data_dir / "raw")
     inventory["current_reference_issues"] = audit_current_references(local, inventory["items"], notices)
     flag_reference_gaps(local, inventory["current_reference_issues"], unplaced)
-    inventory["comparison"] = compare_current(link_revisions(local), inventory["items"], args.as_of)
+    rows = end_successions(link_revisions(local), read_json(LEDGER_SUCCESSIONS), notices, args.data_dir / "normalized")
+    inventory["comparison"] = compare_current(rows, inventory["items"], args.as_of)
     write_checked_json(args.output or args.inventory, inventory)
     print(dict(Counter(item["match"] for item in inventory["items"])), flush=True)
 

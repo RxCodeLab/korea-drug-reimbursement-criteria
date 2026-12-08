@@ -16,6 +16,7 @@ from drug_criteria.contracts.site_series import SERIES_FIELDS
 from drug_criteria.infra.common import file_sha256, validate_credential_fields
 from drug_criteria.l1.benefit_succession import CriterionFact, SourceLocator, compare_succession, succession_acceptance
 from drug_criteria.contracts.criterion_codes import criterion_citations, published_citations
+from drug_criteria.contracts.ledger_successions import checked_successions
 from drug_criteria.verify.series import (
     COMPILATION_URL, GUIDELINE_DIGEST, GUIDELINE_URL, ONC_DIGEST, ONC_SECTION_ALIASES, GUIDELINE_EDITION, ONC_EDITION,
 )
@@ -26,6 +27,7 @@ REGISTRY = DATA / "coverage" / "registry.json"
 DRUG_REFERENCE_GAPS = REGISTRY.with_name("drug_reference_gaps.json")
 HISTORY_CONFLICTS = REGISTRY.with_name("history_conflicts.json")
 BENEFIT_SUCCESSIONS = REGISTRY.with_name("benefit_successions.json")
+LEDGER_SUCCESSIONS = REGISTRY.with_name("ledger_successions.json")
 SUCCESSION_FIELDS = {"applicability", "decision", "effective", "from", "observation", "reviewed_on", "source", "to"}
 REVIEWED_CROSS_DOMAIN_PAIRS = {frozenset(("cc6b80bb09bea8ed", "15004de20c70c07f"))}
 REGISTRY_FIELDS = {
@@ -220,6 +222,46 @@ def succession_link(member, path, effective):
     return {"item_id": member["item_id"], "revision_id": member["revision_id"],
             "page_path": path.split("#", 1)[0] + "#revision-" + member["revision_id"],
             "domain": member["domain"], "title_display": member["title_display"], "effective": effective}
+
+
+def drug_link(member, path, title, effective):
+    return {"item_id": member["item_id"], "revision_id": member["ledger_revision_id"],
+            "page_path": f'{path}#revision-{member["ledger_revision_id"]}', "domain": "약제",
+            "title_display": title, "effective": effective}
+
+
+def link_renamed_criteria(members, date_members, paths, titles, claims, covered=()) -> None:
+    message = "검토한 항목 이름 변경이 게시 개정과 일치하지 않습니다."
+    benefit = defaultdict(list)
+    for member in members.values():
+        benefit[member["item_id"]].append(member)
+    drug = defaultdict(list)
+    for member in date_members:
+        if member.get("ledger_revision_id"):
+            drug[member["item_id"]].append(member)
+    for series, rows in (("mohw_benefit", benefit), ("mohw_drug", drug)):
+        for claim in checked_successions(claims, series):
+            if claim["treatment"] != "rename":
+                continue
+            before, after = rows.get(claim["predecessor"]["item_id"]), rows.get(claim["successor"]["item_id"])
+            if (not before and not after or claim["predecessor"]["item_id"] in covered
+                    or any(member.get("conflicts") for member in (*(before or ()), *(after or ())))):
+                continue
+            end = claim["end"]
+            old = [member for member in before or () if member["valid_to"] == end and member["kind"] == "operative"]
+            new = sorted(after or (), key=lambda member: (member["valid_from"] != end, member["valid_from"] or ""))
+            if len(old) != 1 or not new:
+                raise ValueError(message)
+            old, new = old[0], new[0]
+            if series == "mohw_benefit":
+                forward = succession_link(new, new["page_path"], end)
+                backward = succession_link(old, old["page_path"], end)
+            else:
+                forward = drug_link(new, paths[new["item_id"]], titles[new["item_id"]], end)
+                backward = drug_link(old, paths[old["item_id"]], titles[old["item_id"]], end)
+            if "successor" in old or "predecessor" in new:
+                raise ValueError(message)
+            old["successor"], new["predecessor"] = forward, backward
 
 
 def adopt_benefit_successions(members, revision_sources, reviewed, conflicts) -> None:
@@ -446,7 +488,7 @@ def ended_baseline_member(entry, version):
 
 def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_count=0, as_of=None,
                       drug_rows=(), collected_through=None, hira_reviewed_through=None,
-                      reviewed_conflicts=None, reviewed_successions=None, product_codes=()):
+                      reviewed_conflicts=None, reviewed_successions=None, reviewed_renames=None, product_codes=()):
     sources = load_registry()
     as_of = as_of or today_kst()
     parse_date(as_of)
@@ -541,6 +583,15 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
             reviewed_successions = json.loads(BENEFIT_SUCCESSIONS.read_bytes())
         adopt_benefit_successions(members, revision_sources, validate_credential_fields(reviewed_successions),
                                   reviewed_conflicts)
+    if reviewed_renames is None:
+        reviewed_renames = json.loads(LEDGER_SUCCESSIONS.read_bytes())
+    titles = {}
+    for document in sorted(publication.documents, key=lambda doc: doc["version"]["시행일자"]):
+        for entry in document["entries"]:
+            if entry["class_no"]:
+                titles[entry["block_identity"]] = entry["title"]
+    link_renamed_criteria(members, date_members, paths, titles, reviewed_renames,
+                          {claim["from"][0] for claim in reviewed_successions or ()})
     by_item = defaultdict(list)
     for member in members.values():
         by_item[member["item_id"]].append(member)

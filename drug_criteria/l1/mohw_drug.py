@@ -4,8 +4,9 @@ import unicodedata
 from collections import Counter, defaultdict
 
 from drug_criteria.contracts.criteria_constants import norm_title
-from drug_criteria.contracts.drug_l1 import SPACE, item_key
+from drug_criteria.contracts.drug_l1 import PUBLISHED_PLACEMENTS, SPACE, item_key
 from drug_criteria.contracts.law_fields import EFFECTIVE, ISSUED, NUMBER, SEQUENCE
+from drug_criteria.contracts.ledger_successions import checked_successions, successor_source
 from drug_criteria.contracts.text_normalization import body_key, normalize_punctuation
 from drug_criteria.infra.common import RAW
 from drug_criteria.infra.common import validate_credential_fields
@@ -241,7 +242,8 @@ def entries_for_notice(notice, doc, unplaced, exception=None):
         if action == "" and notice[NUMBER] in UNMARKED_AMENDMENTS:
             action = "변경"
         if (action not in ACTIONS or not entry["title"].strip() or not entry["class_no"]
-                or entry["block_identity"] != norm_title(entry["class_no"], entry["title"])):
+                or (entry["block_identity"] != norm_title(entry["class_no"], entry["title"])
+                    and (notice[NUMBER], entry["block_identity"]) not in PUBLISHED_PLACEMENTS)):
             mark_unplaced(unplaced, "항목 식별자 또는 개정 구분 불명", source, entry)
             continue
         if source["url"] is None or attachment.get("sha256") != entry["attachment_sha256"]:
@@ -485,6 +487,59 @@ def link_revisions(by_id):
     return records
 
 
+def end_successions(records, claims, notices, normalized):
+    histories = defaultdict(list)
+    for row in records:
+        histories[row["item_id"]].append(row)
+    by_sequence = {notice[SEQUENCE]: notice for notice in notices}
+    for claim in checked_successions(claims, SERIES):
+        evidence, predecessor, end = claim["evidence"], claim["predecessor"], claim["end"]
+        merge = claim["treatment"] == "merge"
+        notice = by_sequence.get(evidence["sequence"])
+        history = histories.get(claim["successor"]["item_id"] if merge else predecessor["item_id"])
+        marker = (predecessor["notice_no"], predecessor["valid_from"])
+        if notice is None and not any((row["source"]["notice_no"], row["valid_from"]) == marker
+                                      for row in history or ()):
+            continue
+        path = normalized / f'{evidence["sequence"]}.json'
+        document = read_json(path) if notice and path.exists() else None
+        attachment = next((item for item in (document or {}).get("attachments", ())
+                           if item["ordinal"] == evidence["attachment_ordinal"]), None)
+        unverified = claim.get("unverified_from")
+        if merge:
+            index = next((index for index, row in enumerate(history or ())
+                          if (row["source"]["notice_no"], row["valid_from"]) == marker), None)
+            last = history[index] if index is not None else None
+            successors = history[index + 1:] if index is not None else []
+            if predecessor["item_id"] in histories:
+                last = None
+        else:
+            last = history[-1] if history else None
+            successors = histories.get(claim["successor"]["item_id"])
+        if (document is None or notice[NUMBER] != evidence["notice_no"] or notice[EFFECTIVE] != (unverified or end)
+                or document["version"] != notice or not isinstance(evidence["locator"], str) or not evidence["locator"].strip()
+                or not attachment or attachment["sha256"] != evidence["attachment_sha256"]
+                or not source_allowed(attachment.get("source_url"))
+                or not last or last["status"] != "in_force"
+                or last["valid_to"] not in ((end,) if merge else (None, end))
+                or (last["source"]["notice_no"], last["valid_from"]) != marker
+                or not successors or not successors[0]["valid_from"] or successors[0]["valid_from"] < end
+                or (merge and successors[0]["valid_from"] != end)):
+            raise ValueError(f"검토한 약제 승계 근거가 원장과 일치하지 않습니다 [{predecessor['item_id']}]")
+        if merge:
+            if unverified:
+                last["source"]["unverified_from"] = unverified
+                last["source"].setdefault("unverified_successors", []).append({
+                    "notice_no": evidence["notice_no"], "effective": unverified, "locator": evidence["locator"],
+                    "url": attachment["source_url"], "attachment_sha256": evidence["attachment_sha256"],
+                })
+            continue
+        revision = successors[0]["revision_id"] if successors[0]["valid_from"] == end else None
+        last["valid_to"] = end
+        last["source"]["successor"] = successor_source(claim, revision, attachment["source_url"])
+    return records
+
+
 def validate(records):
     previous = {}
     revisions = set()
@@ -528,7 +583,8 @@ def validate(records):
         validate_credential_fields(row)
         revisions.add(row["revision_id"])
         previous[item_id] = row
-    if any(row["valid_to"] is not None for row in previous.values()):
+    if any(row["valid_to"] is not None and row["valid_to"] != row["source"].get("successor", {}).get("effective")
+           for row in previous.values()):
         raise ValueError("항목의 마지막 개정은 종료일이 없어야 합니다")
 
 

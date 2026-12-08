@@ -2,6 +2,7 @@ import argparse
 from collections import Counter
 from pathlib import Path
 
+from drug_criteria.contracts.paths import LEDGER_SUCCESSIONS
 from drug_criteria.infra.common import DATA, today_kst
 from drug_criteria.infra.common import validate_credential_fields
 from drug_criteria.l1.mohw_drug import (
@@ -9,6 +10,7 @@ from drug_criteria.l1.mohw_drug import (
     add_portal_baselines,
     attach_predecessors,
     consolidate_notices,
+    end_successions,
     flag_reference_gaps,
     link_revisions,
     validate,
@@ -43,7 +45,8 @@ def main():
         attach_predecessors(by_id, items)
         flag_reference_gaps(by_id, audit_current_references(by_id, items, notices), unplaced)
         add_portal_baselines(by_id, unplaced, items, args.as_of, source_bodies=source_bodies)
-    records = link_revisions(by_id)
+    records = end_successions(link_revisions(by_id), read_json(LEDGER_SUCCESSIONS),
+                              notices, args.data_dir / "normalized")
     validate(records)
     validate_sources(records, notices, args.data_dir / "normalized", items, unplaced)
     validate_credential_fields(unplaced)

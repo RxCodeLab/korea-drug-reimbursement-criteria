@@ -3,14 +3,14 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from drug_criteria.contracts.paths import BASE, DATA
+from drug_criteria.contracts.paths import BASE, DATA, LEDGER_SUCCESSIONS
 from drug_criteria.contracts.site_series import SERIES_LABELS
 from drug_criteria.contracts.publication import (
     HiraPublicationError, PublicationInputError, PublicationRecords, SourceParagraphError,
 )
 from drug_criteria.infra.common import atomic_json, file_sha256, today_kst, validate_credential_fields
 from drug_criteria.l1.drug_evidence import audit_current_references
-from drug_criteria.l1.mohw_drug import consolidate_notices, flag_reference_gaps, link_revisions
+from drug_criteria.l1.mohw_drug import consolidate_notices, end_successions, flag_reference_gaps, link_revisions
 from drug_criteria.parsing.documents import PARSER_VERSION
 from drug_criteria.site.build import approved_output, build_output
 from drug_criteria.site.inputs import load_site_inputs
@@ -110,7 +110,8 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
                 if portal.is_file():
                     items = validate_credential_fields(read_json(portal)["items"])
                     flag_reference_gaps(histories, audit_current_references(histories, items, notices), unplaced)
-                drug_rows = link_revisions(histories)
+                drug_rows = end_successions(link_revisions(histories), read_json(LEDGER_SUCCESSIONS),
+                                            notices, normalized)
             coverage, books = assemble_coverage(publication, series_documents, series_notes, page_slugs,
                                                 mfds_count=len(inputs.mfds_items or ()), drug_rows=drug_rows,
                                                 collected_through=inputs.last_success_date,

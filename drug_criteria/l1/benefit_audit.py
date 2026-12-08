@@ -67,7 +67,7 @@ def archived_outcomes(revisions, observations, archive):
     return results
 
 
-def run(versions_path, normalized, portal_cache, archive, output_dir):
+def run(versions_path, normalized, portal_cache, archive, output_dir, successions=()):
     versions = json.loads(versions_path.read_text(encoding="utf-8"))
     documents = []
     for version in versions:
@@ -97,7 +97,7 @@ def run(versions_path, normalized, portal_cache, archive, output_dir):
             failed.append(row["id"])
     observations, audit, reconciliation = [], [], []
     revisions, unplaced = consolidate(documents, available, observations=observations, audit=audit,
-                                      reconciliation=reconciliation)
+                                      reconciliation=reconciliation, successions=successions)
     index, unmatched = portal_evidence(documents, available)
     upgraded = {event["id"]: event["evidence_grade"] for event in reconciliation
                 if event["outcome"] == "applied_portal"}

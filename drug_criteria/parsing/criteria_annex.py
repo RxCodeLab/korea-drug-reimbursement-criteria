@@ -15,8 +15,11 @@ from drug_criteria.contracts.table_records import view_ranges
 _PUBLISHED_IDENTITIES = {
     ("528cc6985d40def09b8f95334ed64ccd0ed7c00895dd457c1b25f84f2289dcf2",
      "[245]budesonide(micronized)2.3mg제제"): "[245]budesonide(micronized)",
-    ("046283b5f2facf17fa7e53aa04c9bf2724f32885d1e9aecf7ac1195c488b1485",
-     "[131]triamcinoloneacetonide주사제"): "[131]triamcinolone",
+    ("2ee882ce05403cf26a8e21653a2a3ae2b732dd54e781bd9aeafe4ff879f2b484",
+     "[634]humanimmunoglobuling"): "[634]humanimmunoglobuling주사제",
+    ("f4aa9a79cd5df367cb5ab383f09bd5f4af4f1809340a458dbb1201089a923b2e",
+     "[339]recombinantbloodcoagulationfactorix-fcfusionproteineftrenonacogα주사제"):
+        "[339]recombinantbloodoagulationfactorix-fcfusionproteineftrenonacogα주사제",
     ("b9487adefadfeee13cc8e3f520d0abee55b6907d60c76dd64932d29603ea31ee",
      "[일반원칙]일회용인공누액제sodiumhyaluronate"): "[일반원칙]일회용인공누액제",
 }

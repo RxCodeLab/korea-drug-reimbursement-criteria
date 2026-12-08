@@ -610,6 +610,11 @@ def test_2020_330_deferred_emergency_clause_preserves_2021_21_substitution(benef
     begin, end = clause_span(deferred["text"], ("3.",))
     assert "소정점수의 90%" in deferred["text"][begin:end]
     assert form_change["text"] == (deferred["text"][:begin] + deferred["text"][end:]).strip()
+    merged = deferred["source"]["merged_source"]
+    assert (merged["revision_id"], merged["notice_no"], merged["valid_from"]) == (
+        form_change["revision_id"], "2021-21", "20210201")
+    assert merged["locator"]["comparison"]["rows"] == [36, 36]
+    assert deferred["source"]["notice_no"] == "2020-330"
     assert "소정점수의 90%" in successor["text"]
     event, = [target["deferred"] for target in audit[0]["targets"] if "deferred" in target]
     assert event["outcome"] == "applied" and event["revision_id"] == deferred["revision_id"]

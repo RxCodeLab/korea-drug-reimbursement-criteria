@@ -1,6 +1,7 @@
 import re
 from collections import defaultdict
 
+from drug_criteria.contracts.ledger_successions import checked_successions, successor_source
 from drug_criteria.infra.common import validate_credential_fields
 from drug_criteria.l1.benefit_effective import (
     apply_deferred,
@@ -31,6 +32,7 @@ from drug_criteria.l1.benefit_records import (
     flag_uncertainty,
     item_id,
     item_key,
+    key_text,
     make_revision,
     notice_entries,
     observed_source,
@@ -97,7 +99,101 @@ def prior_key(aliases, histories, old_key, entry):
 
 
 
-def consolidate(documents, portal_rows=(), *, observations=None, audit=None, reconciliation=None):
+def same_text(left, right):
+    return bool(left.strip()) and re.sub(r"[·・･ㆍ]", "", key_text(left)) == re.sub(r"[·・･ㆍ]", "", key_text(right))
+
+
+MERGED_FIELDS = ("notice_no", "sequence", "attachment_ordinal", "attachment_sha256", "locator", "url",
+                 "patch_method", "clause_evidence")
+
+
+def merged_source(tail):
+    return {"revision_id": tail["revision_id"], "valid_from": tail["valid_from"],
+            **{key: tail["source"][key] for key in MERGED_FIELDS if key in tail["source"]}}
+
+
+def plain(value):
+    if isinstance(value, dict):
+        return {key: plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain(item) for item in value]
+    return value
+
+
+def merge_history(histories, claim, url):
+    predecessor, successor, end = claim["predecessor"]["item_id"], claim["successor"]["item_id"], claim["end"]
+    history, following = histories[predecessor], histories[successor]
+    observed = [row for row in following if not row["valid_from"]]
+    dated = [row for row in following if row["valid_from"]]
+    last = history[-1]
+    if (following[:len(observed)] != observed or not dated or dated[0]["valid_from"] != end
+            or any(row["valid_to"] != end or not same_text(row["text"], last["text"]) for row in observed)):
+        raise ValueError(f"검토한 보험급여 항목 병합 근거가 원장과 일치하지 않습니다 ({predecessor})")
+    renamed = {row["revision_id"]: revision_id(successor, row["valid_from"], row["text"]) for row in history}
+    for row in history:
+        row["item_id"] = successor
+        row["revision_id"] = renamed[row["revision_id"]]
+        row["supersedes"] = renamed.get(row["supersedes"], row["supersedes"])
+        source = row["source"]
+        if source.get("merged_from") in renamed:
+            source["merged_from"] = renamed[source["merged_from"]]
+        if source.get("merged_source", {}).get("revision_id") in renamed:
+            source["merged_source"]["revision_id"] = renamed[source["merged_source"]["revision_id"]]
+    evidence = claim["evidence"]
+    last["source"]["merged_key"] = {
+        "item_id": predecessor, "effective": end, "reviewed_on": claim["reviewed_on"],
+        **{key: evidence[key] for key in sorted(evidence)}, **({"url": url} if url else {}),
+    }
+    dated[0]["supersedes"] = last["revision_id"]
+    dated[0]["source"].pop("baseline_missing", None)
+    histories[successor] = history + dated
+    del histories[predecessor]
+    return dated
+
+
+def end_successions(histories, documents, claims):
+    by_sequence = {document["version"]["행정규칙일련번호"]: document for document in documents}
+    for claim in checked_successions(claims, SERIES):
+        evidence, predecessor, end = claim["evidence"], claim["predecessor"], claim["end"]
+        successor = claim["successor"]["item_id"]
+        document = by_sequence.get(evidence["sequence"])
+        if document is None and predecessor["item_id"] not in histories:
+            continue
+        document = document or {"version": {}, "entries": []}
+        history, following = histories.get(predecessor["item_id"]), histories.get(successor)
+        last = history[-1] if history else None
+        entries = [entry for entry in document["entries"]
+                   if entry["source"]["attachment_ordinal"] == evidence["attachment_ordinal"]
+                   and entry["source"]["attachment_sha256"] == evidence["attachment_sha256"]
+                   and plain(entry["locator"].get("old")) == evidence["locator"]]
+        if (evidence["role"] != "comparison" or len(entries) != 1
+                or (document["version"].get("발령번호"), document["version"].get("시행일자")) != (evidence["notice_no"], end)
+                or not entries[0]["old_identity"] or item_id(item_key(entries[0]["old_identity"])) != successor
+                or not last or last["status"] != "in_force" or last["valid_to"] not in (None, end)
+                or (last["source"]["notice_no"], last["valid_from"]) != (predecessor["notice_no"], predecessor["valid_from"])
+                or not same_text(entries[0]["old_text"], last["text"]) or not following):
+            raise ValueError(f"검토한 보험급여 승계 근거가 원장과 일치하지 않습니다 ({predecessor['item_id']})")
+        revision = next((row["revision_id"] for row in following if row["valid_from"] == end), None)
+        if claim["treatment"] == "merge":
+            following = merge_history(histories, claim, entries[0]["source"].get("url"))
+        last["valid_to"] = end
+        source = last["source"]
+        if claim["treatment"] == "rename":
+            source["successor"] = successor_source(claim, revision, entries[0]["source"].get("url"))
+        pending = source.get("unverified_from")
+        if pending and pending >= end:
+            del source["unverified_from"]
+            source.pop("end_unknown", None)
+            covering = [row for row in following if row["valid_from"] and row["valid_from"] <= pending
+                        and (row["valid_to"] is None or pending < row["valid_to"])]
+            if covering:
+                flag_uncertainty(covering[0], pending)
+                covering[0]["source"]["uncertainty_from_predecessor"] = predecessor["item_id"]
+            else:
+                source["successor" if claim["treatment"] == "rename" else "merged_key"]["pending_from"] = pending
+
+
+def consolidate(documents, portal_rows=(), *, observations=None, audit=None, reconciliation=None, successions=()):
     histories = defaultdict(list)
     aliases = {}
     pending_aliases = {}
@@ -147,7 +243,8 @@ def consolidate(documents, portal_rows=(), *, observations=None, audit=None, rec
             if text := apply_deferred(operation, tail):
                 revision = make_revision(identifier, {"제목": tail["title"], "path": tail["path"]},
                                          date, text, "변경", dict(source, item=tail["source"]["item"],
-                                                                merged_from=tail["revision_id"]))
+                                                                merged_from=tail["revision_id"],
+                                                                merged_source=merged_source(tail)))
                 if tail["valid_from"] == date:
                     history.pop()
                     record_issue(issues, tail, "같은 시행일 후속 개정으로 대체됨", item_id=identifier,
@@ -311,6 +408,7 @@ def consolidate(documents, portal_rows=(), *, observations=None, audit=None, rec
     add_portal_only(unmatched + candidates, observations)
     if reconciliation is not None:
         reconciliation.extend(reconciled)
+    end_successions(histories, documents, successions)
     revisions = [revision for _, history in sorted(histories.items()) for revision in history]
     verify_revisions(revisions)
     return revisions, issues
@@ -359,5 +457,7 @@ def verify_revisions(revisions):
         if revision["supersedes"] != (prior["revision_id"] if prior else None):
             raise ValueError("개정 이력 연결이 끊겼습니다")
         previous[identifier] = revision
-    if any(revision["valid_to"] is not None for revision in previous.values()):
+    if any(revision["valid_to"] is not None
+           and revision["valid_to"] != revision["source"].get("successor", {}).get("effective")
+           for revision in previous.values()):
         raise ValueError("마지막 개정이 후속 개정 없이 종료되었습니다")
