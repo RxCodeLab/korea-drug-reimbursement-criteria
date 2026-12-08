@@ -49,6 +49,7 @@ CLI_MODULES = {
         "parse_benefit",
         "parse_hira_guideline",
         "parse_hira_onc",
+        "relations",
         "rules",
         "replay_ledger",
         "search",
@@ -69,7 +70,7 @@ PURE_MODULES = {
     "contracts.table_records", "parsing.annex_titles", "parsing.hira_drug", "parsing.mfds_text",
     "parsing.table_grid", "parsing.table_ownership", "parsing.table_placement",
     "search.mfds_match", "site.data", "site.presentation.criterion", "site.presentation.tables", "contracts.table_text",
-    "contracts.product_names", "contracts.public_paths", "search.names",
+    "contracts.product_names", "contracts.public_paths", "search.names", "contracts.relations",
 }
 PURE_STDLIB = {"decimal", "itertools", "json", "operator", "__future__", "bisect", "collections", "collections.abc", "copy", "dataclasses", "hashlib", "re", "typing", "unicodedata", "xml.etree.ElementTree", "html", "html.parser", "datetime", "urllib.parse", "functools"}
 IO_MEMBERS = {
@@ -203,6 +204,11 @@ ALLOWED_IMPORTS = {
     },
     "cli.ingest": {"contracts.publication", "ingest.drug", "parsing.documents", "verify.hira_snapshot"},
     "cli.ontology": {"contracts.paths", "ontology.build", "ontology.hira_snapshot", "ontology.output", "ontology.schema"},
+    "cli.relations": {"contracts.onc_titles", "contracts.paths", "contracts.relations", "ontology.relations",
+                      "verify.relations"},
+    "contracts.relations": set(),
+    "ontology.relations": {"contracts.coverage_display", "contracts.onc_titles", "contracts.relations"},
+    "verify.relations": {"contracts.relations", "parsing.documents", "parsing.hira_drug"},
     "cli.outline_export": {"ingest.outline_export"},
     "cli.parse_benefit": {
         "contracts.research_paths", "infra.checked_files", "infra.common", "l1.benefit_inputs",
