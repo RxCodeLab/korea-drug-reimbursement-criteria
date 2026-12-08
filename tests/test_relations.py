@@ -662,6 +662,36 @@ def test_spaced_and_quoted_note_codes_keep_the_note_level():
         "사124 ‘주2’ 휠체어 조작기술, 자23 주사, 누843나(2)주2")] == ["사124주2", "자23", "누843나(2)주2"]
 
 
+@pytest.mark.parametrize(("title", "names"), [
+    ("5-fluorouracil 주사제", ["5-fluorouracil"]),
+    ("Methotrexate 프리필드시린지", ["Methotrexate"]),
+    ("Venlafaxine HCl 서방 경구제", ["Venlafaxine HCl"]),
+    ("Iloprost 흡입액", ["Iloprost"]),
+    ("Paracetamol, Ibuprofen, Codeine phosphate 복합 제제", ["Paracetamol", "Ibuprofen", "Codeine phosphate"]),
+    ("L-methionine 외 복막투석액", None),
+    ("N(2)-L-alanyl-L-glutamine주사제 (품명: 디펩티벤주 등)", ["N(2)-L-alanyl-L-glutamine"]),
+    ("α-lipoic acid(또는 Thioctic acid) 경구제", ["α-lipoic acid"]),
+    ("Vasopressin 20U 주사제(품명: 한림 바소프레신 주사액)", ["Vasopressin"]),
+])
+def test_drug_titles_drop_a_trailing_form_word_and_keep_a_locant(title, names):
+    assert extraction.drug_groups(title)[0][1] == names
+
+
+def test_deletion_only_drug_item_ends_at_its_deletion_and_verifies_against_that_row():
+    row = ledger_row("mohw_drug", "[395]urokinase주사제", "u1", "Urokinase 주사제", "삭제", "20230801",
+                     locator="2100000221352:1:[395]urokinase주사제") | {"status": "deleted"}
+    counts = Counter()
+    [record] = extraction.applies_to_relations(extraction.Index(ledgers(row), []), counts)
+    assert record["target"]["id"] == "urokinase"
+    assert record["interval"] == {"start": None, "start_unknown": True, "end": "20230801"}
+    assert record["attributes"]["ended_by"] == "deletion"
+    rows = {("mohw_drug", "u1"): row}
+    assert checking.interval_findings(record, rows) == ([], [])
+    moved = copy.deepcopy(record)
+    moved["interval"]["end"] = "20230901"
+    assert checking.interval_findings(moved, rows)[0] == ["삭제 개정 이전 구간이 삭제일과 다름"]
+
+
 def test_drug_class_titles_are_not_ingredients():
     assert extraction.drug_groups("GnRH agonist 주사제") == [("GnRH agonist 주사제", "class")]
     assert extraction.drug_groups("Lung surfactant 주사제 (품명: 서팩텐)") == [("Lung surfactant 주사제", "class")]

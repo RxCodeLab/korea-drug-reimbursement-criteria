@@ -6,6 +6,7 @@ from hashlib import sha256
 from html import escape as html_escape
 
 from drug_criteria.contracts.hira_products import PRODUCT_INDEX_FILE, SOURCE_CREDIT, SOURCE_PAGE
+from drug_criteria.search.drug_targets import TARGET_INDEX
 from drug_criteria.contracts.criteria_constants import ACTION_LABELS, FORM_SUFFIX, ROLE_ORDER
 from drug_criteria.contracts.site_series import SERIES_LABELS
 from drug_criteria.search.names import PRODUCT_STRIPPED, iso_date, title_head
@@ -143,7 +144,8 @@ def index_head(latest_notice: str) -> str:
 def render_index_page(catalog: list[dict], footer_label: str, documents: list[dict] | None = None,
                       latest_notice: str = "", mfds_build: str = "", *, product_suffixes: tuple[str, ...] = PRODUCT_STRIPPED,
                       lookup_bytes: bytes | None = None, series_notes: dict[str, dict] | None = None,
-                      coverage: dict | None = None, coverage_bytes: bytes | None = None, product_digest: str = "") -> str:
+                      coverage: dict | None = None, coverage_bytes: bytes | None = None, product_digest: str = "",
+                      target_digest: str = "", collected: str = "") -> str:
     notes = series_notes or {}
     role_ranks = {role: rank for rank, role in enumerate(ROLE_ORDER)}
     head = index_head(latest_notice)
@@ -159,12 +161,14 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
         head += f'\n<meta name="search-lookup" content="search-lookup.json" data-sha256="{digest}">'
     if product_digest:
         head += f'\n<meta name="search-products" content="{PRODUCT_INDEX_FILE}" data-sha256="{product_digest}">'
+    if target_digest:
+        head += f'\n<meta name="search-targets" content="{TARGET_INDEX}" data-sha256="{target_digest}">'
     return (
         HTML.replace("__HEAD_META__", head)
         .replace("__SCOPE__", scope)
         .replace("__HIRA_PRODUCT_SOURCE__", (f'<p class="meta">약가기준 출처 <a href="{SOURCE_PAGE}">'
                                              f'{SOURCE_CREDIT}</a></p>') if product_digest else "")
-        .replace("__DATE_CONTROL__", date_control(search=True) if coverage is not None else "")
+        .replace("__DATE_CONTROL__", date_control(search=True, collected=collected) if coverage is not None else "")
         .replace("__COVERAGE_STYLE__", coverage_style() if coverage is not None else "")
         .replace("__COVERAGE_SCRIPT__", date_script() if coverage is not None else "")
         .replace("__MAIN_TITLE__", "급여기준 변경 이력 검색" if notes else SITE_NAME)

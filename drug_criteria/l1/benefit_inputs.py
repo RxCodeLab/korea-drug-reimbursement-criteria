@@ -2,6 +2,7 @@ import hashlib
 import json
 from itertools import groupby
 
+from drug_criteria.contracts.instruction_placements import INSTRUCTION_PLACEMENTS
 from drug_criteria.infra.common import has_credential_query
 from drug_criteria.parsing.benefit import (
     PARSER_VERSION,
@@ -95,6 +96,16 @@ def parse_notice(version, raw_dir=None, *, require_verified=False, shadow=False)
     for instruction in normalized["instructions"]:
         candidates = [a for a in attachments if a["ordinal"] == instruction["attachment_ordinal"]]
         instruction["target_entries"] = instruction_targets(instruction, normalized["entries"])
+        if not instruction["target_entries"] and candidates:
+            placement = INSTRUCTION_PLACEMENTS.get((candidates[0]["sha256"], instruction["ordinal"],
+                                                    hashlib.sha256(compact(instruction["text"]).encode()).hexdigest()))
+            if placement and placement.get("outside"):
+                instruction["reviewed_outside"] = {"part": placement["outside"], "target_title": placement["target_title"]}
+                continue
+            if placement:
+                titled = [index for index, entry in enumerate(normalized["entries"])
+                          if compact(entry["제목"]) == placement["target_title"]]
+                instruction["target_entries"] = titled if len(titled) == 1 else []
         if not instruction["target_entries"]:
             issues.append({"reason": "개정 지시문을 대비표 항목과 연결할 수 없음",
                            "source": dict(source_for(version, candidates[0]),

@@ -118,6 +118,23 @@ def read_published_products(public: Path | None = None, *, key="", route="") -> 
         return None, LookupProblem.UNREADABLE
 
 
+def read_published_targets(public: Path | None, index_path: str, shard_path: str = "", shard: str = ""
+                           ) -> tuple[dict | None, dict, LookupProblem | None]:
+    index, problem = _read_search_asset(public, "search-targets", index_path)
+    if not isinstance(index, dict) or index.get("version") != 1:
+        return None, {}, problem if index is None else LookupProblem.UNREADABLE
+    public = PUBLIC if public is None else public
+    try:
+        if not shard or not (digest := index["shards"].get(shard)):
+            return index, {}, None
+        content = (public / shard_path).read_bytes()
+        if hashlib.sha256(content).hexdigest() != digest:
+            return None, {}, LookupProblem.CHECKSUM
+        return index, {shard: json.loads(content)}, None
+    except (KeyError, OSError, TypeError, ValueError):
+        return None, {}, LookupProblem.UNREADABLE
+
+
 class ProductChecksumError(ValueError):
     pass
 

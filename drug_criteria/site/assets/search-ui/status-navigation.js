@@ -180,6 +180,7 @@ function render(){
   if(view.documentsSection)root.append(view.documentsSection);
   if(products.length)showProducts(view,products);
   else renderStatus();
+  showTargets(view);
   ensureDocuments();
   if(data.lookup.state==='idle')loadLookup();
   if(data.hiraProducts.state==='idle')loadHiraProducts();

@@ -84,6 +84,14 @@ def test_publication_binds_drug_revision_to_the_corrected_attachment(tmp_path, m
     rows = json.loads((public / "search-index.json").read_bytes())
     assert {row["coverage_ordinal"] for row in rows} == {1, 3}
     assert (public / "changes/index.html").read_text().count("<time ") == 1
+    controls = {path.relative_to(public).as_posix(): path.read_text(encoding="utf-8") for path in public.rglob("*.html")
+                if 'id="care-date-control"' in path.read_text(encoding="utf-8")}
+    assert "index.html" in controls and any(path.startswith("criteria/") for path in controls)
+    for page in controls.values():
+        assert 'id="care-date-control" data-collected="20260409" hidden>' in page
+        assert '<p id="care-date-stale" hidden>자료는 2026-04-09까지 확인했습니다. ' in page
+        assert '<button id="care-date-today" type="button" hidden>오늘로 보기</button>' in page
+        assert "care-date-stale-use" not in page and "기준으로 보기" not in page
 
 
 def test_reviewed_drug_reference_gap_stops_positive_evidence_at_cutoff():
@@ -244,6 +252,39 @@ def test_search_date_hint_precedes_the_separate_labelled_care_date_editor():
     assert '<div id="care-date-editor" hidden><label for="care-date">진료일</label>' in page
     assert 'aria-describedby="care-date-scope care-date-error"' in page
     assert 'id="care-date-error" role="status"' in page
+
+
+def test_date_control_carries_the_last_collection_date_on_every_page_kind():
+    from drug_criteria.site.annex import annex_pages
+    from drug_criteria.site.coverage import date_control
+    from drug_criteria.site.targets import target_page
+    notice = ('<p id="care-date-stale" hidden>자료는 2026-12-08까지 확인했습니다. '
+              '<span id="care-date-unchecked" hidden>오늘 날짜는 아직 확인 전입니다.</span>'
+              '<button id="care-date-today" type="button" hidden>오늘로 보기</button></p>')
+    for markup in (date_control(collected="20261208"), date_control(search=True, collected="20261208"),
+                   date_control(benefit=True, collected="20261208")):
+        assert 'id="care-date-control" data-collected="20261208" hidden>' in markup
+        assert markup.endswith(notice + "</div>")
+    for unsafe in ("", "<u>20261", "2026-12-08", "202612089"):
+        markup = date_control(collected=unsafe)
+        assert 'data-collected="" hidden>' in markup and "care-date-stale" not in markup
+    record = {"title": "예시", "class_no": "219", "class_header": "", "action": "변경", "notice_date": "20260401",
+              "notice_number": "2026-1", "sequence": "01", "effective_date": "20260401", "identity": "item", "body": "신규"}
+    target = {"label": "pregabalin", "type": "ingredient", "applies": [], "hira": [], "regimens": [], "related": [],
+              "candidates": [], "products": [], "permits": [], "parts": [], "ingredient_codes": [], "korean_names": []}
+    annex = {"version": {"시행일자": "20260401", "발령일자": "20260401", "발령번호": "2026-1", "행정규칙일련번호": "01"},
+             "entries": [{**record, "class_no": "", "block_identity": "annex", "tables": [{"index": 0, "cells": []}],
+                          "attachment_ordinal": 1, "block_index": 0}]}
+    pages = [
+        render_index_page([], "", coverage={"sources": [], "benefit_members": []}, coverage_bytes=b"{}", collected="20261208"),
+        criteria_page(record, [record], "criteria/item.html", coverage_members={}, collected="20261208"),
+        target_page(target, "pregabalin", lookup={}, products={}, permits={}, hira_records={}, fetched_on="",
+                    mfds_checked="", collected="20261208")[1],
+        *(page for _, page in annex_pages([annex], "", coverage=True, collected="20261208")),
+    ]
+    for page in pages:
+        assert page.count('data-collected="20261208"') == 1 and page.count(notice) == 1
+    assert 'data-collected=""' in criteria_page(record, [record], "criteria/item.html", coverage_members={})
 
 
 @pytest.fixture
@@ -1033,3 +1074,13 @@ def test_lookup_gzip_limit_is_400000_bytes():
     check_lookup_size(b"{}")
     with pytest.raises(ValueError, match="한도"):
         check_lookup_size(_lookup_bytes(1_000_000))
+
+
+def test_rows_past_their_horizon_show_the_last_proven_state_with_its_date():
+    from drug_criteria.contracts.coverage_dates import state_label
+
+    cases = json.loads((Path(__file__).with_name("fixtures") / "proven_states.json").read_text(encoding="utf-8"))["cases"]
+    for member, value, expected in cases:
+        member = {"conflicts": [], **member}
+        assert state_label(member, value) == expected, (member, value)
+        assert member_state(member, value) == (expected if "까지" not in expected else "해당일 확인 불가")

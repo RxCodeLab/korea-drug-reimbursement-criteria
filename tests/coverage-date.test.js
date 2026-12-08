@@ -66,7 +66,7 @@ test('the search overlay binds each revision by series and exact identity',()=>{
   assert.equal(coverage.state({...book,proof:[]},date),'해당일 확인 불가');
 });
 
-function datePage(search='', time='2026-12-05T14:59:59Z', links=[], path='/'){
+function datePage(search='', time='2026-12-05T14:59:59Z', links=[], path='/', collected){
   const {runInNewContext}=require('node:vm');
   const {readFileSync}=require('node:fs');
   const source=readFileSync(require.resolve('../drug_criteria/site/assets/coverage-date.js'),'utf8');
@@ -77,12 +77,14 @@ function datePage(search='', time='2026-12-05T14:59:59Z', links=[], path='/'){
     focus(){focused=this},
     setAttribute(name,value){this.attributes[name]=value},
     removeAttribute(name){delete this.attributes[name]}};
-  for(const id of ['control','toggle','editor','done','cancel','error']){
+  const ids=['control','toggle','editor','done','cancel','error',...(collected===undefined?[]:['stale','today','unchecked'])];
+  for(const id of ids){
     controls[id]={hidden:id==='control'||id==='editor',attributes:{},listeners:{},
       addEventListener(type,callback){this.listeners[type]=callback},
       setAttribute(name,value){this.attributes[name]=value},
       focus(){focused=this}};
   }
+  if(collected!==undefined){controls.control.dataset={collected};for(const id of ['stale','today','unchecked'])controls[id].hidden=true;}
   const {error}=controls,badges=[];
   const badge=()=>({dataset:{kind:'operative',start:'20261205',end:'20261206',checked:'20261206'}});
   badges.push(badge());
@@ -97,7 +99,7 @@ function datePage(search='', time='2026-12-05T14:59:59Z', links=[], path='/'){
     setTimeout(callback,delay){timer={callback,delay};return timer},
     clearTimeout(){},
   });
-  return {input,error,badges,change,writes,document,events,controls,location,focused:()=>focused,
+  return {input,error,badges,change,writes,document,events,controls,location,controller,focused:()=>focused,
     newBadge(){const node=badge();controller.paintState(node);badges.push(node);return node},
     tick(time){now=new Date(time);timer.callback()},
     now(time){now=new Date(time)}, delay:()=>timer.delay};
@@ -280,4 +282,96 @@ test('withdrawn HIRA baselines end on the withdrawal date without claiming earli
   const deletionPosting={...ended,valid_from:'20151201',valid_to:'20151201'};
   assert.equal(coverage.state(deletionPosting,'20151130'),'해당일 확인 불가');
   assert.equal(coverage.state(deletionPosting,'20151201'),'종료');
+});
+
+test('after the last collection the control opens on the checked date and one click switches to today',()=>{
+  const page=datePage('?q=coil','2026-12-09T03:00:00Z',[],'/','20261208');
+  const {stale,toggle,today,unchecked}=page.controls;
+  assert.equal(page.input.value,'2026-12-08');
+  assert.equal(toggle.textContent,'자료 확인일 2026-12-08 · 바꾸기');
+  assert.equal(stale.hidden,false);
+  assert.equal(unchecked.hidden,true);
+  assert.equal(today.hidden,false);
+  assert.equal(today.textContent,'오늘(2026-12-09)로 보기');
+  assert.equal(page.controller.current(),'20261208');
+  assert.deepEqual(page.writes,[]);
+  const row={dataset:{kind:'operative',start:'20260101',checked:'20261208'}};
+  page.badges.push(row);
+  page.controller.paintState(row);
+  assert.equal(row.textContent,'시행 중');
+  toggle.listeners.click();
+  assert.equal(page.input.value,'2026-12-08');
+  page.controls.cancel.listeners.click();
+  assert.deepEqual(page.writes,[]);
+  const seen=[];
+  page.controller.onChange(value=>seen.push(value));
+  assert.deepEqual(seen,['20261208']);
+  today.listeners.click();
+  assert.equal(page.input.value,'2026-12-09');
+  assert.equal(page.location.search,'?q=coil&date=20261209');
+  assert.equal(toggle.textContent,'진료일 2026-12-09(오늘) · 바꾸기');
+  assert.equal(row.textContent,'2026-12-08까지 시행 중 확인');
+  assert.equal(row.dataset.status,'해당일 확인 불가');
+  assert.equal(row.dataset.active,'false');
+  assert.deepEqual(seen,['20261208','20261209']);
+  assert.equal(today.hidden,true);
+  assert.equal(stale.hidden,false);
+  assert.equal(unchecked.hidden,false);
+  assert.equal(page.focused(),toggle);
+  const shared=datePage('?date=20261209','2026-12-09T03:00:00Z',[],'/','20261208');
+  assert.equal(shared.input.value,'2026-12-09');
+  assert.equal(shared.controls.toggle.textContent,'진료일 2026-12-09(오늘) · 바꾸기');
+  assert.equal(shared.controls.today.hidden,true);
+  assert.equal(shared.controls.unchecked.hidden,false);
+});
+
+test('on or before the collection date, with a chosen date, or with an unusable collection date the control opens as before',()=>{
+  const checked=datePage('','2026-12-08T13:00:00Z',[],'/','20261208');
+  assert.equal(checked.input.value,'2026-12-08');
+  assert.equal(checked.controls.toggle.textContent,'진료일 2026-12-08(오늘) · 바꾸기');
+  assert.equal(checked.controls.stale.hidden,true);
+  assert.equal(checked.controls.today.hidden,true);
+  const ahead=datePage('','2026-12-08T13:00:00Z',[],'/','20261210');
+  assert.equal(ahead.input.value,'2026-12-08');
+  assert.equal(ahead.controls.stale.hidden,true);
+  const chosen=datePage('?date=20261201','2026-12-09T03:00:00Z',[],'/','20261208');
+  assert.equal(chosen.input.value,'2026-12-01');
+  assert.equal(chosen.controls.toggle.textContent,'진료일 2026-12-01 · 바꾸기');
+  assert.equal(chosen.controls.stale.hidden,true);
+  assert.equal(datePage('?date=20261399','2026-12-09T03:00:00Z',[],'/','20261208').controls.stale.hidden,true);
+  for(const unusable of ['','<u>2026','20261399','2026-12-08']){
+    const page=datePage('','2026-12-09T03:00:00Z',[],'/',unusable);
+    assert.equal(page.input.value,'2026-12-09',unusable);
+    assert.equal(page.controls.toggle.textContent,'진료일 2026-12-09(오늘) · 바꾸기',unusable);
+    assert.equal(page.controls.stale.hidden,true,unusable);
+    assert.equal(page.controls.today.hidden,true,unusable);
+  }
+  const night=datePage('','2026-12-08T14:59:59Z',[],'/','20261208');
+  assert.equal(night.controls.stale.hidden,true);
+  night.tick('2026-12-08T15:00:00Z');
+  assert.equal(night.input.value,'2026-12-08');
+  assert.equal(night.controls.toggle.textContent,'자료 확인일 2026-12-08 · 바꾸기');
+  assert.equal(night.controls.today.textContent,'오늘(2026-12-09)로 보기');
+  assert.equal(night.controls.stale.hidden,false);
+  const editing=datePage('','2026-12-09T03:00:00Z',[],'/','20261208');
+  editing.controls.toggle.listeners.click();
+  editing.controls.today.listeners.click();
+  assert.equal(editing.focused(),editing.input);
+  assert.equal(editing.location.search,'?date=20261209');
+  const cleared=datePage('?date=20261209','2026-12-09T03:00:00Z',[],'/','20261208');
+  cleared.controls.toggle.listeners.click();
+  cleared.input.value='';
+  cleared.change.input();
+  assert.equal(cleared.location.search,'');
+  assert.equal(cleared.controls.toggle.textContent,'자료 확인일 2026-12-08 · 바꾸기');
+  assert.equal(cleared.controls.today.hidden,false);
+});
+
+test('rows past their horizon show the last proven state with its date, as in Python',()=>{
+  const {cases}=require('./fixtures/proven_states.json');
+  for(const [member,value,expected] of cases){
+    const row={conflicts:[],...member,valid_to:member.valid_to||'',unverified_from:member.unverified_from||''};
+    assert.equal(coverage.label(row,value),expected,JSON.stringify([member,value]));
+    assert.equal(coverage.state(row,value),expected.includes('까지')?'해당일 확인 불가':expected);
+  }
 });

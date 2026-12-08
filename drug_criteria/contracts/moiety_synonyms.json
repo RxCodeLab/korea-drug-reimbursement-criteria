@@ -1,0 +1,152 @@
+{
+  "note": "제목·허가 성분 키의 동의어와 제목 오기. 키와 값은 ingredient_key 형식(소문자, 공백 구분). 값은 활성 성분 키다.",
+  "synonyms": [
+    {
+      "name": "esomeprazol",
+      "moiety": "esomeprazole",
+      "reason": "제목 오기"
+    },
+    {
+      "name": "rosuvatatin",
+      "moiety": "rosuvastatin",
+      "reason": "제목 오기(Fimasartan + Rosuvatatin)"
+    },
+    {
+      "name": "azilsartan medoxomilpotassium",
+      "moiety": "azilsartan",
+      "reason": "제목 띄어쓰기 누락"
+    },
+    {
+      "name": "avalgluco sidase alfa",
+      "moiety": "avalglucosidase alfa",
+      "reason": "제목 띄어쓰기 오기"
+    },
+    {
+      "name": "ranitidine hc",
+      "moiety": "ranitidine",
+      "reason": "제목 오기(HCl)"
+    },
+    {
+      "name": "alfa lipoic acid",
+      "moiety": "thioctic acid",
+      "reason": "같은 성분의 다른 이름(α-lipoic acid = thioctic acid)"
+    },
+    {
+      "name": "albumin",
+      "moiety": "human normal serum albumin",
+      "reason": "허가 성분명(사람혈청알부민)"
+    },
+    {
+      "name": "damoctocogalfapegol",
+      "moiety": "damoctocog alfa pegol",
+      "reason": "허가 영문 성분명 띄어쓰기 누락"
+    },
+    {
+      "name": "osilodrostatphosphate",
+      "moiety": "osilodrostat",
+      "reason": "허가 영문 성분명 띄어쓰기 누락(osilodrostat phosphate)"
+    },
+    {
+      "name": "potassium azilsartan",
+      "moiety": "azilsartan",
+      "reason": "허가 영문 성분명 앞의 염(azilsartan medoxomil potassium)"
+    },
+    {
+      "name": "cardus marianus extract",
+      "moiety": "milk thistle fruit extract",
+      "reason": "같은 생약의 다른 이름(카르두스마리아누스엑스 = 밀크시슬엑스)"
+    },
+    {
+      "name": "sodium fusidate",
+      "moiety": "fusidic acid",
+      "reason": "같은 성분의 염 표기(퓨시드산나트륨)"
+    },
+    {
+      "name": "1 4 butanediol diglycidyl ether bridged sodium hyaluronic acid gel",
+      "moiety": "bdde cross linked sodium hyaluronate gel",
+      "reason": "같은 성분의 다른 표기"
+    },
+    {
+      "name": "bdde bridged sodium hyaluronate",
+      "moiety": "bdde cross linked sodium hyaluronate gel",
+      "reason": "제목 표기(BDDE bridged sodium hyaluronate)"
+    },
+    {
+      "name": "sodium valproate",
+      "moiety": "valproic acid",
+      "reason": "같은 활성 성분의 염(발프로산나트륨)"
+    },
+    {
+      "name": "epoetin alfa",
+      "moiety": "human erythropoietin",
+      "reason": "허가 영문 성분명이 Human Erythropoietin으로 적힌 같은 성분(에포에틴알파)"
+    },
+    {
+      "name": "sodium ozagrel",
+      "moiety": "ozagrel",
+      "reason": "주사제 오자그렐나트륨과 경구제 오자그렐염산염을 한 성분으로 묶는다"
+    },
+    {
+      "name": "ginkgo leaf extract",
+      "moiety": "ginkgo biloba leaf extract",
+      "reason": "은행엽엑스의 영문 표기 두 가지(Ginkgo Leaf Extract, Ginkgo Biloba Leaf Extract)"
+    },
+    {
+      "name": "gadoterate",
+      "moiety": "gadoteric acid",
+      "reason": "가도테레이트(가도테르산 메글루민염)의 활성 성분은 gadoteric acid다"
+    },
+    {
+      "name": "leuprolide",
+      "moiety": "leuprorelin",
+      "reason": "leuprolide는 USAN, leuprorelin은 INN이다. 같은 성분이며 허가 성분명은 leuprorelin acetate다(예: 루프린디피에스주)"
+    },
+    {
+      "name": "leucovorin",
+      "moiety": "calcium folinate",
+      "reason": "leucovorin calcium(USAN)은 calcium folinate(INN)와 같은 성분이다. 항암요법 표는 leucovorin으로, 허가는 칼슘폴리네이트로 적는다(예: 나이린정)"
+    },
+    {
+      "name": "brentuximab",
+      "moiety": "brentuximab vedotin",
+      "reason": "국내 허가 성분은 brentuximab vedotin(애드세트리스주, 품목기준코드 201307373) 하나다. 항암요법 표는 brentuximab으로 줄여 적는다"
+    },
+    {
+      "name": "triethylenethiophosphoramide",
+      "moiety": "thiotepa",
+      "reason": "thiotepa(INN)의 화학명이 N,N',N''-triethylenethiophosphoramide다(예: 치오테파주사)"
+    },
+    {
+      "name": "cobicistat silicon dioxide",
+      "moiety": "cobicistat",
+      "reason": "코비시스타트는 이산화규소에 흡착한 원료로 허가된다. 이산화규소는 담체이고 활성 성분은 cobicistat다(프레즈코빅스정)"
+    },
+    {
+      "name": "cobicistat silicone dioxide",
+      "moiety": "cobicistat",
+      "reason": "cobicistat silicon dioxide의 허가 영문 표기 변형이다"
+    },
+    {
+      "name": "grape seed oil extract",
+      "moiety": "grape seed extract",
+      "reason": "엔테론정의 허가 한글 성분명은 포도씨건조엑스다. 영문 표기의 oil은 한글 성분명과 맞지 않는다"
+    }
+  ],
+  "compositions": [
+    {
+      "parts": [
+        "dota",
+        "gadolinium oxide",
+        "meglumine"
+      ],
+      "moiety": "gadoteric acid",
+      "reason": "도타렘주·클라리스캔프리필드시린지주의 주성분코드(466401BIJ 등)와 허가가 적은 DOTA, 산화가돌리늄, 메글루민은 가도테르산 메글루민의 출발 물질이다. 품목명은 가도테레이트메글루민이다"
+    }
+  ],
+  "kept": [
+    {
+      "name": "etofylline nicotinate",
+      "reason": "니코틴산에토필린은 에토필린과 니코틴산의 에스테르다. nicotinate는 염이 아니라 활성 성분의 일부다(세니놀주사·메조토피주, 주성분코드 156903BIJ)"
+    }
+  ]
+}

@@ -529,7 +529,7 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
         checked_through = benefit_note["checked_through"]
         if parse_date(first) > parse_date(checked_through):
             raise ValueError("보험급여 고시의 수록 범위를 확인할 수 없습니다.")
-        horizon = min(as_of, checked_through)
+        horizon = min(as_of, max(checked_through, collected_through or checked_through))
     by_series = {series: [] for series in BOOKS}
     for document in series_documents:
         for entry in document["entries"]:

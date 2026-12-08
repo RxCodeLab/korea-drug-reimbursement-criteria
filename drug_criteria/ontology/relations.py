@@ -4,6 +4,7 @@ import re
 import unicodedata
 
 from drug_criteria.contracts.coverage_display import benefit_path
+from drug_criteria.contracts.ingredient_keys import FACTOR_INN, STRENGTH, ingredient_id, ingredient_key
 from drug_criteria.contracts.onc_titles import acronym, known, title_names
 from drug_criteria.contracts.relations import RelationError, code_node, finish, validate
 
@@ -59,9 +60,12 @@ def body_key(text):
     return re.sub(r"[\s·ㆍ‧∙・]+", "", unicodedata.normalize("NFKC", text or ""))
 
 
-def load_ledgers(items):
+def load_ledgers(items, provided=None):
     ledgers = {}
     for series in SERIES:
+        if provided and series in provided:
+            ledgers[series] = list(provided[series])
+            continue
         path = items / f"{series}.jsonl"
         if not path.is_file():
             raise ValueError(f"L1 원장이 없습니다: {path.name}")
@@ -450,26 +454,16 @@ def text_relations(index, counts):
     return out
 
 
-STRENGTH = re.compile(r"\d+(?:\.\d+)?(?:\s*,\s*\d+(?:\.\d+)?)*\s*(?:mg|g|ml|mL|IU|μg|µg|mcg|밀리그램|%)"
-                      r"(?:\s*/\s*(?:\d+(?:\.\d+)?\s*)?(?:mg|g|ml|mL))?")
-
-
 PRODUCT_NAME = re.compile(r"\(\s*품\s*명[^()]*(?:\([^()]*\)[^()]*)*\)")
 GROUP_SPLIT = re.compile(r"(?<=제)\s*,\s*(?=[A-Za-z])")
-LATIN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9 ,.'\-+/αβγ]*")
-GREEK = {"α": " alfa", "β": " beta", "γ": " gamma"}
+LATIN_NAME = re.compile(r"(?:\d-|[αβγ]-)?[A-Za-z][A-Za-z0-9 ,.'\-+/αβγ]*")
+LOCANT = re.compile(r"\((\d+)\)(?=-)")
+UNIT_STRENGTH = re.compile(r"\s+\d+(?:\.\d+)?\s*(?:U|단위)(?![A-Za-z가-힣])")
+FORM_TAIL = re.compile(r"^(?P<latin>[A-Za-z][A-Za-z0-9 ,.'\-+/αβγ]*?)\s+(?P<tail>[가-힣]+(?:\s+[가-힣]+)*)$")
+LIST_TAIL = re.compile(r"외|등|및")
 CLASS_PREFIX = re.compile(r"^(?P<prefix>.*[가-힣]제)\s+(?P<name>[A-Za-z][^가-힣]*)$")
-FACTOR_INN = re.compile(r"(?i)\bfactor\b.*?(?P<inn>\b[a-z]+cog\s*(?:α|β|alfa|beta)(?:\s+pegol)?)\s*$")
 DRUG_CLASS = re.compile(r"(?i)\b(?:agonists?|antagonists?|inhibitors?|blockers?|analogu?es?|analogs?|modulators?|"
                         r"surfactants?)\s*(?:\+|$)")
-
-
-def ingredient_key(text):
-    text = STRENGTH.sub(" ", unicodedata.normalize("NFKC", text or ""))
-    for letter, spelled in GREEK.items():
-        text = text.replace(letter, spelled)
-    text = re.sub(r"(?i)\balpha\b", "alfa", text)
-    return " ".join(re.sub(r"[^0-9a-z가-힣]+", " ", text.casefold()).split())
 
 
 def drug_groups(title):
@@ -477,16 +471,19 @@ def drug_groups(title):
     pieces = [piece.strip(" ,") for chunk in marked.split("\x00") for piece in GROUP_SPLIT.split(chunk)]
     groups = []
     for group in filter(None, pieces):
-        head = re.split(r"\s*\(", group, maxsplit=1)[0].strip(" ,")
+        head = re.split(r"\s*\((?!\d+\)-)", group, maxsplit=1)[0].strip(" ,")
         name = ROUTES.sub("", head).strip(" ,")
-        normal = unicodedata.normalize("NFKC", name)
+        normal = UNIT_STRENGTH.sub("", unicodedata.normalize("NFKC", name))
         prefixed = CLASS_PREFIX.match(normal)
         if prefixed:
             normal = prefixed["name"].strip(" ,")
+        tail = FORM_TAIL.match(" ".join(STRENGTH.sub(" ", normal).split()))
+        if tail and not LIST_TAIL.search(tail["tail"]) and re.search(r"[A-Za-z]{4,}", tail["latin"]):
+            normal = tail["latin"]
         normal = re.sub(r"(?<=[A-Za-z])\s*[·ㆍ]\s*(?=[A-Za-z])", " + ", normal)
         if "복합" in head:
             normal = re.sub(r"\s+및\s+", " + ", normal)
-        if not name or not LATIN_NAME.fullmatch(" ".join(STRENGTH.sub(" ", normal).split()) or "-"):
+        if not name or not LATIN_NAME.fullmatch(LOCANT.sub(r"\1", " ".join(STRENGTH.sub(" ", normal).split())) or "-"):
             groups.append((head, None))
             continue
         if DRUG_CLASS.search(normal):
@@ -512,14 +509,23 @@ def drug_groups(title):
     return groups
 
 
+def title_targets(rows):
+    targets = {}
+    for row in rows:
+        found = []
+        for _, names in drug_groups(row["title"]):
+            if names and names != "class":
+                target = drug_target(names)
+                if target["id"] not in {node["id"] for node in found}:
+                    found.append(target)
+        if found:
+            targets[row["item_id"]] = found
+    return dict(sorted(targets.items()))
+
+
 def drug_route(head):
     found = ROUTES.search(head) or ROUTE_WORD.search(head)
     return " ".join(found[0].split()) if found else ""
-
-
-def ingredient_id(name):
-    inn = FACTOR_INN.search(unicodedata.normalize("NFKC", name))
-    return ingredient_key(inn["inn"] if inn else name)
 
 
 def drug_target(names):
@@ -694,28 +700,45 @@ def applies_to_relations(index, counts):
                 except RelationError:
                     counts["mentions", series, "invalid_evidence"] += 1
         elif series == "mohw_drug":
-            seen = set()
-            for head, names in drug_groups(row["title"]):
-                if names == "class":
-                    counts["applies_to", series, "drug_class_not_ingredient"] += 1
-                    continue
-                if not names:
-                    counts["applies_to", series, "title_not_ingredient"] += 1
-                    continue
-                target = drug_target(names)
-                if target["id"] in seen:
-                    counts["applies_to", series, "same_ingredient_again"] += 1
-                    continue
-                seen.add(target["id"])
-                try:
-                    evidence = [source_evidence(row, "subject", head, field="title")]
-                    out.append(build("applies_to", subject, target, evidence, interval_of(row), "title_ingredient",
-                                     "confirmed", attributes={"route": drug_route(head)}))
-                    counts["applies_to", series, target["type"]] += 1
-                except RelationError:
-                    counts["applies_to", series, "invalid_evidence"] += 1
+            out += drug_title_relations(row, interval_of(row), {}, counts)
         else:
             counts["applies_to", series, "not_extracted"] += 1
+    for row in deleted_only(index.ledgers["mohw_drug"]):
+        interval = {"start": None, "start_unknown": True, "end": row["valid_from"]}
+        out += drug_title_relations(row, interval, {"ended_by": "deletion"}, counts)
+    return out
+
+
+def deleted_only(rows):
+    live = {row["item_id"] for row in rows if row["status"] == "in_force"}
+    for row in rows:
+        if row["status"] == "deleted" and row["item_id"] not in live and row["valid_from"] \
+                and PUBLISHERS[row["source"]["publisher"]] == "보건복지부" and not row["source"].get("observation_kind"):
+            yield row
+
+
+def drug_title_relations(row, interval, extra, counts):
+    out, series, subject = [], row["series"], revision_node(row)
+    seen = set()
+    for head, names in drug_groups(row["title"]):
+        if names == "class":
+            counts["applies_to", series, "drug_class_not_ingredient"] += 1
+            continue
+        if not names:
+            counts["applies_to", series, "title_not_ingredient"] += 1
+            continue
+        target = drug_target(names)
+        if target["id"] in seen:
+            counts["applies_to", series, "same_ingredient_again"] += 1
+            continue
+        seen.add(target["id"])
+        try:
+            evidence = [source_evidence(row, "subject", head, field="title")]
+            out.append(build("applies_to", subject, target, evidence, interval, "title_ingredient",
+                             "confirmed", attributes={"route": drug_route(head), **extra}))
+            counts["applies_to", series, target["type"]] += 1
+        except RelationError:
+            counts["applies_to", series, "invalid_evidence"] += 1
     return out
 
 
@@ -739,6 +762,14 @@ def regimen_size(title):
     return sum(1 for piece in [*pieces, current] if piece.strip(" .,:"))
 
 
+HEADING_NUMBER = re.compile(r"^\s*(?:[0-9]{1,2}|[가-하]|[IVXⅠ-Ⅻ]+)\s*[.)]\s*")
+
+
+def regimen_indication(path):
+    parts = [" ".join(HEADING_NUMBER.sub("", part).split()) for part in path[2:]]
+    return " · ".join(part for part in parts if part)
+
+
 COMPONENT_NAMES = {"5 fu": ("ingredient", "fluorouracil"), "platinum": ("ingredient_group", "platinum")}
 
 
@@ -749,6 +780,8 @@ def parent_relations(index, counts, normalized, groups, digests):
             continue
         subject = {"type": "regimen", "series": "hira_onc", "id": row["item_id"], "revision_id": row["revision_id"],
                    "notice_no": row["source"].get("notice_no") or "", "label": row["title"]}
+        if indication := regimen_indication(row.get("path") or ()):
+            subject["indication"] = indication
         for piece in regimen_components(row["title"]):
             if not known(piece):
                 counts["parent_of", "hira_onc", "unknown_component"] += 1

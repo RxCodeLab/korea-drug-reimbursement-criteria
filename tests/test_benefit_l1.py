@@ -782,3 +782,23 @@ def test_benefit_reuses_unchanged_list_and_refetches_changed_list(tmp_path, monk
     assert list(fetch.benefit_publication_paths([version], tmp_path)) == [
         meta_path, *(directory / item["stored_name"] for item in updated)
     ]
+
+
+def test_reviewed_instruction_placements_name_their_criterion():
+    from drug_criteria.contracts.research_paths import BENEFIT_VERSIONS
+    from drug_criteria.l1.benefit_inputs import parse_notice
+
+    if not BENEFIT_VERSIONS.is_file() or not shutil.which(os.environ.get("RHWP_BIN", "rhwp")):
+        pytest.skip("보험급여 연혁 캐시 또는 rhwp 없음")
+    versions = {row["발령번호"]: row for row in json.loads(BENEFIT_VERSIONS.read_text())}
+    if any(number not in versions or not (fetch.version_dir(versions[number]) / "meta.json").is_file()
+           for number in ("2026-247", "2026-248")):
+        pytest.skip("보험급여 원본 고시 캐시 없음")
+    first, second = (parse_notice(versions[number]) for number in ("2026-247", "2026-248"))
+    assert [(item["ordinal"], item["target_entries"]) for item in first["instructions"]] == [(1, [0]), (2, [1])]
+    placed = {item["ordinal"]: item for item in second["instructions"]}
+    assert placed[11]["target_entries"] == [6]
+    assert placed[13]["target_entries"] == []
+    assert placed[13]["reviewed_outside"]["part"] == "별지 제41호 서식"
+    assert not [issue for notice in (first, second) for issue in notice["unplaced"]
+                if issue["reason"] == "개정 지시문을 대비표 항목과 연결할 수 없음"]

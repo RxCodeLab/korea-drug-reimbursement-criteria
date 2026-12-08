@@ -8,11 +8,11 @@ from drug_criteria.contracts.site_series import SERIES_LABELS
 from drug_criteria.contracts.publication import (
     HiraPublicationError, PublicationInputError, PublicationRecords, SourceParagraphError,
 )
-from drug_criteria.infra.common import atomic_json, file_sha256, today_kst, validate_credential_fields
-from drug_criteria.l1.drug_evidence import audit_current_references
-from drug_criteria.l1.mohw_drug import consolidate_notices, end_successions, flag_reference_gaps, link_revisions
+from drug_criteria.infra.common import atomic_json, file_sha256, today_kst
+from drug_criteria.l1.drug_evidence import publication_drug_rows
 from drug_criteria.parsing.documents import PARSER_VERSION
-from drug_criteria.site.build import approved_output, build_output
+from drug_criteria.search.product_membership import permit_mismatches
+from drug_criteria.site.build import approved_output, build_output, prepare_targets
 from drug_criteria.site.inputs import load_site_inputs
 from drug_criteria.site.publish import publish_output
 from drug_criteria.site.urls import page_slugs
@@ -22,12 +22,27 @@ from drug_criteria.storage.l1 import read_json
 from drug_criteria.storage.normalized import load_normalized
 from drug_criteria.verify.book_text import BookText, record_texts, source_texts
 from drug_criteria.verify.coverage import assemble_coverage, book_metadata_texts, validate_staged
+from drug_criteria.verify.relation_publication import input_digests, load_publication, pinned_failures
 from drug_criteria.verify.series import book_page_texts, load_series
 from drug_criteria.storage.qa_sources import validate_public_qa
 
 
 class FingerprintWriteError(RuntimeError):
     pass
+
+
+MFDS_REVIEW = DATA / "coverage" / "mfds_ingredient_mismatches.json"
+PRODUCT_REVIEW = DATA / "coverage" / "product_ingredient_review.json"
+
+
+def unreviewed_mismatches(permits, path: Path = MFDS_REVIEW) -> list[dict]:
+    reviewed = {entry["item_seq"] for entry in read_json(path)["items"]}
+    return [entry for seq, entry in permit_mismatches(permits).items() if seq not in reviewed]
+
+
+def unlisted_product_conflicts(membership, path: Path = PRODUCT_REVIEW) -> list[dict]:
+    listed = {entry["insurance_code"] for entry in read_json(path)["items"]}
+    return [entry for entry in membership.review if entry["insurance_code"] not in listed]
 
 
 def prepare_publication(data_root: Path, documents: list[dict], *, paired: bool,
@@ -100,18 +115,27 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
             as_of = today_kst()
             approved_spans = approved_criterion_spans(inputs, as_of) if phase1 else None
             lookup = lookup_builder(semantic_cache, semantic_threads, as_of, approved_spans)
+        target_inputs = None
         if phase1:
-            versions = data_root / "versions.json"
-            drug_rows = ()
-            if versions.is_file():
-                notices = read_json(versions)
-                histories, unplaced = consolidate_notices(notices, normalized, raw=data_root / "raw")
-                portal = data_root / "hira_portal" / "drug_items.json"
-                if portal.is_file():
-                    items = validate_credential_fields(read_json(portal)["items"])
-                    flag_reference_gaps(histories, audit_current_references(histories, items, notices), unplaced)
-                drug_rows = end_successions(link_revisions(histories), read_json(LEDGER_SUCCESSIONS),
-                                            notices, normalized)
+            drug_rows = publication_drug_rows(data_root, read_json(LEDGER_SUCCESSIONS))
+            relation_dir = data_root / "relations"
+            if include_series or relation_dir.exists():
+                relations, title_targets = load_publication(relation_dir, input_digests(data_root, drug_rows),
+                                                            pinned_failures())
+                inputs = replace(inputs, relations=relations, title_targets=title_targets)
+                for entry in unreviewed_mismatches([item for _, item in inputs.mfds_items or ()]):
+                    print(f'식약처 성분명 불일치 검토 대기 {entry["item_seq"]} {entry["item_name"]}: '
+                          f'{entry["korean"]} / {entry["english"]}', file=sys.stderr)
+                target_inputs = prepare_targets(inputs)
+                for entry in unlisted_product_conflicts(target_inputs["membership"]) if target_inputs else ():
+                    print(f'품목 주성분코드·성분명 불일치 검토 대기 {entry["insurance_code"]} {entry["name"]}: '
+                          f'{entry["ingredient_code"]}', file=sys.stderr)
+                for merge in target_inputs["merges"] if target_inputs else ():
+                    print(f'품명 규칙 병합 검토 {merge["node"]} → {merge["moiety"]} ({merge["rule"]}: '
+                          f'{", ".join(merge["brands"])}{" · " + ", ".join(merge["codes"]) if merge.get("codes") else ""})',
+                          file=sys.stderr)
+                for node, keys in (target_inputs["classes"] if target_inputs else {}).items():
+                    print(f'분류 기준 대상 검토 {node} → {", ".join(keys)}', file=sys.stderr)
             coverage, books = assemble_coverage(publication, series_documents, series_notes, page_slugs,
                                                 mfds_count=len(inputs.mfds_items or ()), drug_rows=drug_rows,
                                                 collected_through=inputs.last_success_date,
@@ -129,8 +153,9 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
             }
             restricted.allow(restored.values())
             inputs = replace(inputs, coverage=coverage, restored_drug_text=restored)
-            approved = approved_output(inputs, books, lookup=lookup)
-        counts = build_output(staged, inputs) if lookup is None else build_output(staged, inputs, lookup=lookup)
+            approved = approved_output(inputs, books, lookup=lookup, prepared=target_inputs)
+        options = {key: value for key, value in (("lookup", lookup), ("prepared", target_inputs)) if value is not None}
+        counts = build_output(staged, inputs, **options)
         if phase1:
             validate_staged(staged, coverage, books, approved, restricted=restricted)
         stamp = None

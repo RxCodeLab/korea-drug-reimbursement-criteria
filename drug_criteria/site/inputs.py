@@ -4,9 +4,10 @@ from pathlib import Path
 
 from drug_criteria.contracts.publication import HiraPublicationError, PublicationInputError, PublicationRecords, hira_document
 from drug_criteria.storage.class_names import CLASS_NAMES_PATH, resolve_class_headings
-from drug_criteria.storage.hira_products import read_products
+from drug_criteria.storage.hira_products import products_fetched_on, read_products
 from drug_criteria.storage.hira_snapshot import digest, read_snapshot
 from drug_criteria.storage.mfds_public import iter_mfds_records
+from drug_criteria.storage.mfds_state import MfdsState
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,10 @@ class SiteInputs:
     hira_products: list[dict] = field(default_factory=list)
     hira_reviewed_through: str = ""
     restored_drug_text: dict = field(default_factory=dict)
+    relations: list[dict] | None = None
+    title_targets: dict = field(default_factory=dict)
+    hira_products_fetched_on: str = ""
+    mfds_checked_through: str = ""
 
 
 def read_last_success_date(path: Path) -> str:
@@ -57,6 +62,9 @@ def load_site_inputs(data_root: Path, *, publication: PublicationRecords | None 
         tuple(iter_mfds_records(items)) if items.is_dir() else None,
         series_documents or [], series_notes or {},
         hira_reviewed_through=snapshot[1]["as_of"] if snapshot else "", hira_products=read_products(data_root),
+        hira_products_fetched_on=products_fetched_on(data_root),
+        mfds_checked_through=str((MfdsState(sync_path=data_root / "mfds" / "sync.json").load_sync() or {})
+                                 .get("last_change_date") or ""),
     )
 
 

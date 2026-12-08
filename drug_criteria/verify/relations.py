@@ -542,6 +542,10 @@ def interval_findings(record, rows):
         elif target["valid_to"] != interval.get("start"):
             ledger.append(f"선행 개정 종료일 {target['valid_to']}가 승계일과 다름")
         return problems, ledger
+    if record["attributes"].get("ended_by") == "deletion":
+        if row["status"] != "deleted" or (interval.get("start"), interval.get("end")) != (None, row["valid_from"]):
+            problems.append("삭제 개정 이전 구간이 삭제일과 다름")
+        return problems, ledger
     if (interval.get("start"), interval.get("end")) != (row["valid_from"], row["valid_to"]):
         problems.append("유효 구간이 원장 개정 구간과 다름")
     return problems, ledger

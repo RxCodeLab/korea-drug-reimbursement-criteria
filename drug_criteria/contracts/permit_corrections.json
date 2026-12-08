@@ -1,0 +1,30 @@
+{
+  "note": "한글 주성분과 영문 성분명이 어긋나 영문 키로 붙이지 않는 식약처 허가 중, 한글 성분명으로 성분을 정한 항목. item_seq는 품목기준코드다.",
+  "corrections": [
+    {
+      "item_seq": "200606257",
+      "item_name": "베네픽스주(혈액응고인자IX, 노나코그-알파 (유전자재조합))",
+      "korean": "혈액응고인자IX, 노나코그-알파(유전자재조합)",
+      "english": "Blood Coagulation Factor Ⅸ, Nonacog Gamma",
+      "moiety": "nonacog alfa",
+      "source": "의약품안전나라 품목 200606257의 한글 주성분 노나코그-알파. WHO 국제일반명에서 BeneFIX의 성분은 nonacog alfa이고, nonacog gamma는 릭수비스주(201501851)의 성분이다"
+    }
+  ],
+  "ingredient_codes": [
+    {
+      "ingredient_code": "219301ATE",
+      "moiety": "pronase",
+      "source": "약가기준 품목 130행 중 56행이 품목명에 프로나제B·프로나제비를 적는다(예: 파비나제정(프로나제B), 프리나제정(프로나제비)). 같은 이름의 2025년 다른 업체 허가(파나제정, 202502949)는 판크레아틴 복합제다"
+    },
+    {
+      "ingredient_code": "113401COM",
+      "moiety": "bacitracin",
+      "source": "약가기준 품목 7행 중 5행이 품목명에 바시트라신연고를 적는다(근화·뉴젠팜·구주·한화·상아). 바린연고라는 이름의 동광제약 허가(199500167)는 퓨시드산나트륨 연고로 다른 업체의 다른 품목이다"
+    },
+    {
+      "ingredient_code": "A0146801",
+      "moiety": "otilonium bromide",
+      "source": "약가기준 품목 7행 중 수도브롬화옥틸로늄정20MG가 성분을 브롬화옥틸로늄으로 적고, 나머지(모딜늄정, 옥실론정 등)도 같은 코드의 옥틸로늄 정제다"
+    }
+  ]
+}

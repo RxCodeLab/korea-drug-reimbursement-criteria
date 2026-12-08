@@ -754,9 +754,11 @@ def test_symbicort_pack_and_strength_share_one_formulation_card():
     rows.append(sample | {"insurance_code": "650700291", "name": rows[0]["name"].replace("터부헬러", "흡입액")})
     permits.append(permits[0] | {"item_name": rows[-1]["name"].split("_(")[0]})
     index = product_index(rows, permits, [], [])
-    [(_, grouped)] = product_groups(product_results(index, "심비코트터부헬러"))
+    (_, grouped), *others = product_groups(product_results(index, "심비코트터부헬러"))
     assert [row["insurance_code"] for row in grouped] == ["650700251", "650700271", "650700281"]
+    assert [[row["insurance_code"] for row in rows] for _, rows in others] == [["650700291"]]
     assert index["rows"][-1][10] != index["rows"][0][10]
+    assert {row[9] for row in index["rows"]} == {"budesonide + formoterol"}
 
 
 @pytest.mark.parametrize("brand,full,low,high", [
@@ -870,3 +872,29 @@ def test_unitless_strength_vector_matches_the_brand_and_dose():
             for i, dose in enumerate(("80/4.5", "160/4.5"))]
     index = product_index(rows, [], [], [])
     assert product_results(index, "심비코트터부헬러 160/4.5")[0]["insurance_code"] == "650700251"
+
+
+def test_a_brand_with_its_dosage_form_reduced_finds_the_product_and_prefers_covered_then_current_ingredients():
+    _, _, [sample] = products.parse_page(LIPITOR)
+    rows = [sample | {"insurance_code": code, "ingredient_code": ingredient, "name": name, "coverage": coverage}
+            for code, ingredient, name, coverage in (
+                ("652101580", "148601ATB", "도넬필름코팅정5밀리그램", "급여"),
+                ("652101581", "148402ATB", "도넬정10밀리그램", "삭제"),
+                ("652101582", "523101ATB", "엔트레스토필름코팅정50밀리그램", "급여"),
+                ("652101583", "645300ACH", "푸록스캡슐50밀리그램", "급여"),
+                ("652101584", "645400ACH", "푸록스캅셀", "비급여"))]
+    permits = [
+        {"item_name": rows[0]["name"], "main_item_ingr": "[M1]도네페질염산염", "main_item_ingr_eng": "Donepezil Hydrochloride"},
+        {"item_name": rows[1]["name"], "main_item_ingr": "[M2]돔페리돈", "main_item_ingr_eng": "Domperidone"},
+        {"item_name": rows[2]["name"], "main_item_ingr": "[M3]사쿠비트릴발살탄나트륨수화물",
+         "main_item_ingr_eng": "Sacubitril Valsartan Sodium Hydrate"},
+        {"item_name": rows[3]["name"], "main_item_ingr": "[M4]플루코나졸", "main_item_ingr_eng": "Fluconazole"},
+        {"item_name": rows[4]["name"], "main_item_ingr": "[M5]니푸록사지드", "main_item_ingr_eng": "Nifuroxazide"},
+    ]
+    index = product_index(rows, permits, [], [])
+    assert index["names"]["엔트레스토정"] == ["652101582"]
+    assert index["names"]["도넬정"] == ["652101580", "652101581"]
+    assert index["aliases"]["도넬정"] == "donepezil"
+    assert index["names"]["푸록스캡슐"] == ["652101583", "652101584"]
+    assert index["aliases"]["푸록스캡슐"] == "fluconazole"
+    assert [row["insurance_code"] for row in product_results(index, "엔트레스토정")] == ["652101582"]

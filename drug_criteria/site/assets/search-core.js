@@ -11,7 +11,7 @@ const compactName=text=>String(text).normalize('NFKC').toLowerCase().replace(/\s
 const koreanPhrase=text=>/^[가-힣 ]+$/.test(text);
 const phraseIn=(field,phrase)=>field.includes(phrase)||(koreanPhrase(phrase)&&compactName(field).includes(compactName(phrase)));
 const noticeCode=/^(?:(?:고시|공고)\s*)?제?\s*((?:19|20)[0-9]{2}-[0-9]{1,4})\s*호?$/;
-const codeShape=/^(?:[0-9]{9}|[A-Z][0-9]{8}|[0-9]{8}[A-Z]|[0-9]{6}[A-Z]{3}|[A-Z][0-9]{4,5}|[가나다라마바사아자차카타파하거너더러머버서어저처고노도로모보소오조초][0-9]{2,4}(?:[가-힣][0-9]{1,2}|-[0-9]{1,3})?|[A-Z][0-9]{2}(?:\.[0-9]{1,3})?|[A-Z][0-9]{7}|[0-9]{6})$/;
+const codeShape=/^(?:[0-9]{9}|[A-Z][0-9]{8}|[0-9]{8}[A-Z]|[0-9]{4}[0-9A-Z]{2}[A-Z]{3}|[A-Z][0-9]{4,5}|[가나다라마바사아자차카타파하거너더러머버서어저처고노도로모보소오조초][0-9]{2,4}(?:[가-힣][0-9]{1,2}|-[0-9]{1,3})?|[A-Z][0-9]{2}(?:\.[0-9]{1,3})?|[A-Z][0-9]{7}|[0-9]{6})$/;
 const latinFeeCode=/^[A-Z]{2}[0-9]{3,4}$/;
 const koreanProcedure=/^([가나다라마바사아자차카타파하거너더러머버서어저처고노도로모보소오조초])[ \t]*(?:-[ \t]*)?(\d{2,4}(?:[가-힣]\d{1,2}|-\d{1,3})?)$/;
 function codeKey(phrase){
@@ -579,6 +579,25 @@ function numberedLines(text){
     return(next===2&&!space?'':'\n')+number+'. ';
   }).replace(/^\n/,'');
 }
-return {codeKey,queryShape,productQuery,compactName,hiraProductRoute,hiraProductGroups,productQueryKey,criteriaPhrase,brandQuery,titleNamesBrand,phraseIn,productsFirst,checkedProducts,hiraProductResults,MATCH_TIERS,TIER_LABELS,SIMILAR_NOTE,LOOKUP_LIMIT,lookupWords,checkedLookup,criterionCodePostings,lookupCandidates,aliasScores,termScores,exactTitleOrAlias,productBase,productBaseLabel,baseProductRows,groupRepresentative,shortProductName,numberedLines,MFDS_DETAIL_URL,GRAM_BUCKETS,searchTerms,NOTICE_TERM,FULL_INDEX_BLOCKS,MIN_PRODUCT_TERM,productTerms,gramsOf,gramBucket,candidateBlocks,mergeBlocks,productResults,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeading,baseName,brandName,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,ingredientParts,ingredientLabel,indicationGroups};
+const TARGET_SHARD=/^[a-z0-9]{9}$/;
+const targetShard=code=>TARGET_SHARD.test(code)?code.slice(0,3):'';
+function targetMatches(index,shards,phrase){
+  if(!index)return [];
+  const code=codeKey(phrase),prefix=code&&targetShard(code),found=[];
+  if(code&&prefix){
+    for(const [scheme,,id] of shards?.[prefix]?.[code]||[])found.push([id,`${scheme} 일치: ${code.toUpperCase()}`]);
+  }else{
+    for(const id of index.names?.[compactName(phrase)]||[])found.push([id,'이름 일치']);
+  }
+  const seen=new Set(),results=[];
+  for(const [id,reason] of found){
+    if(seen.has(id)||!index.targets?.[id])continue;
+    seen.add(id);
+    const [path,label,level]=index.targets[id];
+    results.push({id,path,label,level,reason});
+  }
+  return results;
+}
+return {codeKey,targetShard,targetMatches,queryShape,productQuery,compactName,hiraProductRoute,hiraProductGroups,productQueryKey,criteriaPhrase,brandQuery,titleNamesBrand,phraseIn,productsFirst,checkedProducts,hiraProductResults,MATCH_TIERS,TIER_LABELS,SIMILAR_NOTE,LOOKUP_LIMIT,lookupWords,checkedLookup,criterionCodePostings,lookupCandidates,aliasScores,termScores,exactTitleOrAlias,productBase,productBaseLabel,baseProductRows,groupRepresentative,shortProductName,numberedLines,MFDS_DETAIL_URL,GRAM_BUCKETS,searchTerms,NOTICE_TERM,FULL_INDEX_BLOCKS,MIN_PRODUCT_TERM,productTerms,gramsOf,gramBucket,candidateBlocks,mergeBlocks,productResults,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeading,baseName,brandName,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,ingredientParts,ingredientLabel,indicationGroups};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SearchCore;

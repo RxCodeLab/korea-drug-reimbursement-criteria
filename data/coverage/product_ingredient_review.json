@@ -1,0 +1,209 @@
+{
+ "note": "주성분코드로 정한 성분과 품목명 또는 허가 성분이 다른 품목. 성분 대상에 붙이지 않음. 검토하면 reviewed에 YYYYMMDD를 적음.",
+ "items": [
+  {
+   "insurance_code": "645102051",
+   "name": "에이에취디액1호_(탄산수소나트륨, 882g/12.6L)",
+   "ingredient_code": "228506BIS",
+   "coverage": "급여",
+   "code_ingredients": [
+    "sodium bicarbonate"
+   ],
+   "name_ingredients": [
+    [
+     "calcium chloride",
+     "magnesium chloride",
+     "potassium chloride",
+     "sodium acetate",
+     "sodium bicarbonate",
+     "sodium chloride"
+    ]
+   ]
+  },
+  {
+   "insurance_code": "645102060",
+   "name": "에이에취디액1호",
+   "ingredient_code": "228509BIS",
+   "coverage": "삭제",
+   "code_ingredients": [
+    "sodium bicarbonate"
+   ],
+   "name_ingredients": [
+    [
+     "calcium chloride",
+     "magnesium chloride",
+     "potassium chloride",
+     "sodium acetate",
+     "sodium bicarbonate",
+     "sodium chloride"
+    ]
+   ]
+  },
+  {
+   "insurance_code": "645102061",
+   "name": "에이에취디액1호_(탄산수소나트륨, 700g/10L)",
+   "ingredient_code": "228509BIS",
+   "coverage": "삭제",
+   "code_ingredients": [
+    "sodium bicarbonate"
+   ],
+   "name_ingredients": [
+    [
+     "calcium chloride",
+     "magnesium chloride",
+     "potassium chloride",
+     "sodium acetate",
+     "sodium bicarbonate",
+     "sodium chloride"
+    ]
+   ]
+  },
+  {
+   "insurance_code": "645104991",
+   "name": "에이에취디액1호_(탄산수소나트륨, 441g/6.3L)",
+   "ingredient_code": "228505BIS",
+   "coverage": "급여",
+   "code_ingredients": [
+    "sodium bicarbonate"
+   ],
+   "name_ingredients": [
+    [
+     "calcium chloride",
+     "magnesium chloride",
+     "potassium chloride",
+     "sodium acetate",
+     "sodium bicarbonate",
+     "sodium chloride"
+    ]
+   ]
+  },
+  {
+   "insurance_code": "645301621",
+   "name": "카소딜주사(희석이소소르비드질산염)_(10mg/10mL)",
+   "ingredient_code": "178430BIJ",
+   "coverage": "삭제",
+   "code_ingredients": [
+    "isosorbide dinitrate"
+   ],
+   "name_ingredients": [
+    [
+     "isosorbide nitrate"
+    ]
+   ]
+  },
+  {
+   "insurance_code": "656900510",
+   "name": "울트라테크네카우제너레이터(과테크네튬산나트륨(99mTc)주사액제너레이터)",
+   "ingredient_code": "368401BIJ",
+   "coverage": "급여",
+   "code_ingredients": [
+    "sodium molybdate"
+   ],
+   "name_ingredients": [
+    [
+     "sodium molybdate",
+     "sodium pertechnetate injection"
+    ]
+   ]
+  },
+  {
+   "insurance_code": "685100010",
+   "name": "유니텍과테크네튬산나트륨(99mTc)주사액제너레이터",
+   "ingredient_code": "368401BIJ",
+   "coverage": "급여",
+   "code_ingredients": [
+    "sodium molybdate"
+   ],
+   "name_ingredients": [
+    [
+     "sodium molybdate",
+     "sodium pertechnetate injection"
+    ]
+   ]
+  },
+  {
+   "insurance_code": "A08801801",
+   "name": "트로나인크림",
+   "ingredient_code": "344900CCM",
+   "coverage": "삭제",
+   "code_ingredients": [
+    "betamethasone",
+    "gentamicin"
+   ],
+   "name_ingredients": [
+    [
+     "betamethasone",
+     "clotrimazole",
+     "gentamicin"
+    ]
+   ]
+  },
+  {
+   "insurance_code": "A11203231",
+   "name": "세미론정",
+   "ingredient_code": "276100ATB",
+   "coverage": "비급여",
+   "code_ingredients": [
+    "cellulase",
+    "dimethicone",
+    "ox bile extract",
+    "pancreatin"
+   ],
+   "name_ingredients": [
+    [
+     "dimethicone",
+     "hemicellulase",
+     "ox bile extract",
+     "pancreatin"
+    ]
+   ]
+  },
+  {
+   "insurance_code": "A14752131",
+   "name": "라니티스정",
+   "ingredient_code": "222801ATB",
+   "coverage": "삭제",
+   "code_ingredients": [
+    "ranitidine"
+   ],
+   "name_ingredients": [
+    [
+     "magnesium aluminium",
+     "magnesium aluminosilicate",
+     "magnesium oxide",
+     "ranitidine"
+    ]
+   ]
+  },
+  {
+   "insurance_code": "A15950121",
+   "name": "스파메드정",
+   "ingredient_code": "124601ATB",
+   "coverage": "삭제",
+   "code_ingredients": [
+    "caroverine"
+   ],
+   "name_ingredients": [
+    [
+     "dicyclomine",
+     "papaverine"
+    ]
+   ]
+  },
+  {
+   "insurance_code": "A80500011",
+   "name": "유니텍과테크네튬산나트륨(99mTc)주사액제너레이터",
+   "ingredient_code": "368401BIJ",
+   "coverage": "삭제",
+   "code_ingredients": [
+    "sodium molybdate"
+   ],
+   "name_ingredients": [
+    [
+     "sodium molybdate",
+     "sodium pertechnetate injection"
+    ]
+   ]
+  }
+ ]
+}

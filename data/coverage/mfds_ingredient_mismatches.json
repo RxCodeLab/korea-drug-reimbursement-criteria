@@ -1,0 +1,24 @@
+{
+ "items": [
+  {
+   "item_seq": "200808507",
+   "item_name": "코지네이트-에프에스주[옥토코그알파(혈액응고인자Ⅷ, 유전자재조합)]",
+   "korean": "옥토코그알파(혈액응고인자VIII,유전자재조합)",
+   "english": "Blood Coagulation Factor VIII, Rurioctocog Alpha Pegol (rDNA)",
+   "english_key": "rurioctocog alfa pegol",
+   "korean_for_key": "혈액응고인자VIII, 루리옥토코그알파페골(유전자재조합)",
+   "reviewed": "20261209",
+   "note": "한글 주성분은 옥토코그알파인데 영문 성분명은 루리옥토코그알파페골이라 영문 키로 붙이지 않음"
+  },
+  {
+   "item_seq": "200606257",
+   "item_name": "베네픽스주(혈액응고인자IX, 노나코그-알파 (유전자재조합))",
+   "korean": "혈액응고인자IX, 노나코그-알파(유전자재조합)(숙주:CHODUKX-B11세포)(발현벡터:pMT2-IX,pEA-PACE-SOL)",
+   "english": "Blood Coagulation Factor Ⅸ, Nonacog Gamma (rDNA, Host:CHODUKX-B11, Vector:pMT2-IX,pEA-PACE-SOL)",
+   "english_key": "nonacog gamma",
+   "korean_for_key": "",
+   "reviewed": "20261209",
+   "note": "한글 주성분은 노나코그-알파인데 영문 성분명은 Nonacog Gamma라 영문 키로 붙이지 않음. drug_criteria/contracts/permit_corrections.json에서 한글 성분명대로 nonacog alfa로 정함"
+  }
+ ]
+}

@@ -6,10 +6,12 @@ from drug_criteria.contracts.criteria_constants import FORM_SUFFIX
 from drug_criteria.contracts.hira_products import PRODUCT_FIELDS, drug_class_no, validate_product
 from drug_criteria.contracts.product_names import ingredient_parts
 from drug_criteria.contracts.criterion_codes import code_key
+from drug_criteria.contracts.ingredient_keys import composition_key
 from drug_criteria.search.query_shape import (
     compact_name, normalize_search_text, product_base, product_dose_matches, product_query, product_query_key, query_shape,
 )
 from drug_criteria.search.names import brand_name, title_head
+from drug_criteria.search.product_membership import ProductMembership
 from drug_criteria.search.product_identity import (
     active_form, base_ingredient, criterion_brand_matches, criterion_profiles, criterion_routes, ingredient_expression,
     korean_ingredient_base, known_compositions, matches_route, matches_strengths, named_compositions,
@@ -31,6 +33,12 @@ _FORM_MODIFIERS = re.compile(r"프리필드\s*시린지|서방(?:형)?|장용|�
 _TARGET_LIST = re.compile(r"^[ \t]*※?\s*대상약제\s*[:：]?\s*\n((?:[ \t]*[·ㆍ•]\s*[^\n]+\n?)+)", re.M)
 _BODY_WORDS = re.compile(r"[^\n.;]+(?:\.[0-9][^\n.;]*)*")
 _DEVICE_SUFFIX = re.compile(r"주(?:[가-힣a-z]*(?:펜|스타|카트리지|바이알))$")
+_FORM_REDUCTIONS = (
+    (re.compile(r"(?:필름코팅정|장용코팅정|장용정|서방정|서방형정|구강붕해정|츄어블정|저작정|발포정|정제)$"), "정"),
+    (re.compile(r"(?:연질캡슐|경질캡슐|서방캡슐|서방성캡슐|장용캡슐|연질캅셀|경질캅셀|서방캅셀|캅셀)$"), "캡슐"),
+    (re.compile(r"(?:프리필드시린지주|프리필드주|동결건조주|주사액|주사)$"), "주"),
+)
+_RUNNING = ("급여", "임의불가")
 _SINGLE_USE = re.compile(r"(?:[1일]\s*회용|single[- ]use)", re.I)
 _MULTI_DOSE = re.compile(r"(?:다\s*회용|multi[- ]dose)", re.I)
 _PREFILLED = re.compile(r"(?:프리필드|prefilled|pre-filled)", re.I)
@@ -41,12 +49,20 @@ _PACKAGE_SCOPE = re.compile(r"^[1일다]\s*회용\s*인공누액제\s*")
 _REVIEWED_REVISIONS = {"[131]일회용인공누액제sodiumhyaluronate": "[일반원칙]일회용인공누액제"}
 
 
+def reduced_form(brand):
+    for pattern, form in _FORM_REDUCTIONS:
+        if (reduced := pattern.sub(form, brand)) != brand and len(reduced) > len(form):
+            return reduced
+    return brand
+
+
 def name_variants(name):
     label = product_label(name)
     brand = brand_name(label)
     base = product_base(brand)
     device_base = _DEVICE_SUFFIX.sub("", compact_name(brand))
-    return {key for name in (name, label, brand, base, device_base) if len(key := compact_name(name)) >= 2}
+    reduced = reduced_form(compact_name(brand))
+    return {key for name in (name, label, brand, base, device_base, reduced) if len(key := compact_name(name)) >= 2}
 
 
 def permit_names(permits):
@@ -70,6 +86,11 @@ def permit_names(permits):
         for key in name_variants(name) | ingredient_keys:
             aliases[key].add(canonical)
     return aliases, labels, ingredients
+
+
+def card_name(value, moiety=None):
+    members = moiety.identity(sorted(composition_key(value.split(" + "), strip_salts=False))) if moiety else None
+    return " + ".join(sorted({base_ingredient(member) for member in members})) if members else base_ingredient(value)
 
 
 def unique(values):
@@ -300,7 +321,7 @@ def excludes_product(exclusion, product):
     return not modifier or compact_name(modifier[0].removesuffix("형")) in compact_name(product_label(product))
 
 
-def product_index(products, permits, records, catalog):
+def product_index(products, permits, records, catalog, membership=None):
     codes = set()
     for row in products:
         validate_product(row)
@@ -319,24 +340,29 @@ def product_index(products, permits, records, catalog):
     options, normalized, named, mentioned, successors, current, class_brands = criterion_links(
         records, paths, known_names, brand_names, today_kst())
     by_edi = {row["insurance_code"]: row for row in products}
-    prefix_members = defaultdict(set)
+    shared = membership or (ProductMembership(products, permits) if products else None)
+    membership = shared.members if shared else {}
+    held = {row["insurance_code"] for row in shared.review} if shared else set()
     members_by_edi = {}
     for code, row in by_edi.items():
         ingredient = row["ingredient_code"]
         members = named_members.get(code) or frozenset(active_form(member) for member in compositions.get(ingredient, ()))
-        if members and ingredient:
-            prefix_members[ingredient[:4]].add(members)
+        if members and ingredient and code not in held:
             members_by_edi[code] = members
     links, catalog_links, rows = {}, {}, []
-    product_names = defaultdict(set)
+    product_names, product_cards = defaultdict(set), defaultdict(set)
+    running_cards, current_cards = defaultdict(set), defaultdict(set)
     for row in by_edi.values():
         code = row["insurance_code"]
         scoped_row = row | {"permit_class": classes[code]} if code in classes else row
         ingredient = row["ingredient_code"]
-        prefix = ingredient[:4]
-        members = members_by_edi.get(code) or unique(prefix_members[prefix])
-        canonical = unique(members) if members else unique(code_names.get(ingredient, ()))
-        canonical = base_ingredient(canonical)
+        members = named_members.get(code) if code in held else membership.get(code)
+        if not members and code not in held and (fallback := members_by_edi.get(code)):
+            members = (shared.moiety.identity(sorted(fallback)) if shared else None) or fallback
+        if members:
+            canonical = " + ".join(sorted({base_ingredient(member) for member in members}))
+        else:
+            canonical = "" if code in held else base_ingredient(unique(code_names.get(ingredient, ())))
         route, form = product_route_and_form(row["name"])
         group = f"{route}/{form}:" + " + ".join(sorted(members)) if route and members else ingredient or code
         names = name_variants(row["name"])
@@ -345,9 +371,15 @@ def product_index(products, permits, records, catalog):
             names_for_alias = aliases[name]
             if canonical:
                 names_for_alias.add(canonical)
+                product_cards[name].add(canonical)
+                if row["coverage"] in _RUNNING:
+                    running_cards[name].add(canonical)
+                if row["coverage"] != "삭제":
+                    current_cards[name].add(canonical)
         if canonical:
             aliases[compact_name(canonical)].add(canonical)
-        link = verified_link(scoped_row, compositions.get(ingredient), known_names, options, class_brands)
+        listed = None if code in held else compositions.get(ingredient)
+        link = verified_link(scoped_row, listed, known_names, options, class_brands)
         if not link:
             link = verified_link(scoped_row, members_by_edi.get(code), brand_names, named, class_brands, require_brand=True)
         if not link:
@@ -362,7 +394,12 @@ def product_index(products, permits, records, catalog):
             catalog_links[link[0]] = paths[link[0]]
         rows.append([*(row[field] for field in PRODUCT_FIELDS), canonical, group,
                      drug_class_no(scoped_row.get("class_no")) or drug_class_no(scoped_row.get("permit_class"))])
-    return {"version": 1, "aliases": {name: unique({base_ingredient(value) for value in values}) for name, values in sorted(aliases.items())},
+    moiety = shared.moiety if shared else None
+    named_cards = {value: card_name(value, moiety) for values in aliases.values() for value in values}
+    resolved = {name: unique(product_cards[name]) or unique(running_cards[name]) or unique(current_cards[name])
+                if name in product_cards
+                else unique({named_cards[value] for value in values}) for name, values in aliases.items()}
+    return {"version": 1, "aliases": dict(sorted(resolved.items())),
             "names": {name: sorted(codes) for name, codes in sorted(product_names.items())},
             "rows": rows, "links": links, "criteria": catalog_links}
 

@@ -12,6 +12,7 @@ from drug_criteria.search.local import (
     rank_criteria, role_rank, search_phrase,
 )
 from drug_criteria.contracts.criterion_codes import code_key, criterion_code_postings
+from drug_criteria.search.drug_targets import TARGET_CODES, TARGET_INDEX, TARGET_LINK, code_shard, resolve_targets
 from drug_criteria.search.products import product_groups, product_results
 from drug_criteria.search.query_shape import brand_query, criteria_phrase, product_query, products_first, query_shape, title_names_brand
 from drug_criteria.site.presentation.search_report import action_label, build_html_report, product_facts, revision_date, revision_header
@@ -55,6 +56,16 @@ def published_lookup(site: Path | None, index_hashes: dict[str, str] | None) -> 
               file=sys.stderr)
         return None
     return lookup
+
+
+def published_targets(site: Path | None, phrase: str) -> list[dict]:
+    shard = code_shard(code_key(phrase))
+    index, shards, problem = search_records.read_published_targets(
+        site, TARGET_INDEX, f"{TARGET_CODES}/{shard}.json" if shard else "", shard)
+    if problem is not None:
+        print("경고: 약제 대상 자료를 확인할 수 없습니다.", file=sys.stderr)
+    root = site if site is not None else search_records.PUBLIC
+    return [{**target, "path": str(root / target["path"])} for target in resolve_targets(index, shards, phrase)]
 
 
 class SearchArgumentParser(argparse.ArgumentParser):
@@ -132,6 +143,9 @@ def main() -> None:
     document_groups = group_documents(documents)
 
     print(f"검색 출처: {source}")
+    for target in published_targets(args.site, phrase):
+        print(f"약제 대상: {target['label']} ({target['level']}) · {target['reason']}")
+        print(f"  {TARGET_LINK} {target['path']}")
     count_label = "수록 이력" if any(record.get("book_pages") for record in criteria) else "개정 이력"
     similar_label = f" · 유사 기준 {similar}개" if similar else ""
     print(f"검색어: {terms} — 급여기준 {len(direct)}개 · {count_label} {len(criteria)}건{similar_label} · "

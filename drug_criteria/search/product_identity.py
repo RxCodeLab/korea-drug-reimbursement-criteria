@@ -32,9 +32,10 @@ _ACTIVE_FORMS = {
     "valsartan sodium hydrate": "valsartan",
 }
 _COMPANY_FORM = re.compile(r"\((?:유|주)\)|주식회사|유한회사")
-_BASE_SUFFIX = re.compile(r"\s+(?:sodium|potassium|calcium|phosphate|(?:bi|hydrogen )?sulfate|"
+_ION_KEPT = r"(?<!ferrous)(?<!ferric)(?<!cupric)(?<!stannous)"
+_BASE_SUFFIX = re.compile(_ION_KEPT + r"\s+(?:sodium|potassium|calcium|phosphate|(?:bi|hydrogen )?sulfate|"
                           r"hydrochloride|hydrobromide|(?:mono|di|tri|hemi)?hydrate|micronized)$")
-_SEARCH_SALT = re.compile(r"\s+(?:maleate|tartrate|citrate|acetate|succinate|besylate|fumarate)$")
+_SEARCH_SALT = re.compile(_ION_KEPT + r"\s+(?:maleate|tartrate|citrate|acetate|succinate|besylate|fumarate)$")
 _BIOLOGIC_QUALIFIER = re.compile(r"\s*\((?:rdna|recombinant|유전자재조합)\)$")
 _KOREAN_SALT = re.compile(r"(?:황산수소염|황산염|황산수소|염산염|염산|인산염|나트륨|칼슘|칼륨|수화물|미분화)$")
 _CLASS_PREFIX = re.compile(r"^(?:[a-z가-힣]+\s+){1,5}(?:조절제|길항제|억제제)\s+")

@@ -37,6 +37,19 @@ const CoverageDate=(()=>{
     if(member.unverified_from&&member.unverified_from<=value)return '해당일 확인 불가';
     return member.proof.some(item=>value<=item.checked_through)?'시행 중':'해당일 확인 불가';
   }
+  function proven(member,value){
+    if(state(member,value)!=='해당일 확인 불가')return null;
+    const checks=member.proof.map(item=>item.checked_through).filter(Boolean).sort();
+    if(!checks.length||checks.at(-1)>=value||member.unverified_from&&member.unverified_from<=value)return null;
+    const day=checks.at(-1);
+    if(member.conflicts?.some(([first,last])=>first<=value&&(!last||value<last)))return null;
+    const last=state(member,day);
+    return last==='시행 중'||last==='종료'?{state:last,date:day}:null;
+  }
+  function label(member,value){
+    const last=proven(member,value);
+    return last?`${iso(last.date)}까지 ${last.state} 확인`:state(member,value);
+  }
   function noticeMember(record){
     if(record.series!=='hira_onc')return null;
     const proof=record.notice_checked_through?[{checked_through:record.notice_checked_through}]:[];
@@ -82,14 +95,18 @@ const CoverageDate=(()=>{
     let selected=valid(initialDate)?initialDate:null;
     let implicit=today(),invalidEdit=initialDate!==null&&!selected,midnightTimer,previous=selected;
     let addressValue=invalidEdit?initialDate.slice(0,20):null;
-    const current=()=>invalidEdit?'':selected??implicit;
     const control=document.getElementById('care-date-control');
+    const collected=control?.dataset?.collected??'';
+    const fallback=()=>valid(collected)&&collected<implicit?collected:implicit;
+    const current=()=>invalidEdit?'':selected??fallback();
     const toggle=document.getElementById('care-date-toggle');
     const editor=document.getElementById('care-date-editor');
     const done=document.getElementById('care-date-done');
     const cancel=document.getElementById('care-date-cancel');
     const error=document.getElementById('care-date-error');
     const inForceOnly=document.getElementById('in-force-only');
+    const stale=document.getElementById('care-date-stale'),todayUse=document.getElementById('care-date-today');
+    const unchecked=document.getElementById('care-date-unchecked');
     const originalHrefs=new WeakMap(),listeners=[];
     function carry(anchor){
       if(!anchor)return;
@@ -108,9 +125,14 @@ const CoverageDate=(()=>{
     }
     function paintState(element){
       const {kind,start,end,unverified,checked,conflicts,knownFrom,points,intervals,earlierUnknown}=element.dataset;
-      const text=state({kind,valid_from:start,valid_to:end,unverified_from:unverified,known_from:knownFrom,earlier_unknown:earlierUnknown==='true',
-                        conflicts:JSON.parse(conflicts||'[]'),intervals:JSON.parse(intervals||'[]'),proof:(points||checked||'').split(',').filter(Boolean).map(checked_through=>({checked_through}))},current());
-      element.textContent=text;
+      const member={kind,valid_from:start,valid_to:end,unverified_from:unverified,known_from:knownFrom,earlier_unknown:earlierUnknown==='true',
+                        conflicts:JSON.parse(conflicts||'[]'),intervals:JSON.parse(intervals||'[]'),proof:(points||checked||'').split(',').filter(Boolean).map(checked_through=>({checked_through}))};
+      const text=state(member,current());
+      const last=text==='해당일 확인 불가'?proven(member,current()):null;
+      element.textContent=last?`${iso(last.date)}까지 ${last.state} 확인`:text;
+      element.dataset.status=text;
+      element.dataset.provenState=last?.state||'';
+      element.dataset.provenDate=last?.date||'';
       element.hidden=!text;
       element.dataset.active=String(text==='시행 중');
       paintNotice(element,current());
@@ -123,11 +145,19 @@ const CoverageDate=(()=>{
       if(input){
         if(okay&&syncInput)input.value=iso(value);
         if(okay)input.removeAttribute('aria-invalid');else input.setAttribute('aria-invalid','true');
-        const shown=selected??implicit;
-        toggle.textContent=`진료일 ${iso(shown)}${shown===implicit?'(오늘)':''} · 바꾸기`;
+        const shown=selected??fallback();
+        toggle.textContent=selected===null&&shown!==implicit?`자료 확인일 ${iso(shown)} · 바꾸기`
+          :`진료일 ${iso(shown)}${shown===implicit?'(오늘)':''} · 바꾸기`;
         const message=okay?'':(addressValue!==null?`주소에 지정된 진료일 "${addressValue}"은(는) 실제 날짜가 아닙니다. `:'입력한 진료일은 실제 날짜가 아닙니다. ')+'달력에서 날짜를 선택하거나 입력란에 표시된 순서대로 다시 입력해 주세요.';
         if(error.textContent!==message)error.textContent=message;
         done.disabled=!okay;
+      }
+      const behind=okay&&valid(collected)&&collected<implicit,onCollected=behind&&selected===null;
+      if(stale)stale.hidden=!(onCollected||behind&&value===implicit);
+      if(unchecked)unchecked.hidden=!(behind&&value===implicit);
+      if(todayUse){
+        todayUse.hidden=!onCollected;
+        todayUse.textContent=`오늘(${iso(implicit)})로 보기`;
       }
       for(const element of document.querySelectorAll('[data-coverage-state]'))paintState(element);
       refreshLinks();
@@ -183,11 +213,16 @@ const CoverageDate=(()=>{
       input.addEventListener('change',onDateEdit);
       toggle.addEventListener('click',()=>{
         previous=selected;
-        input.value=iso(selected??implicit);
+        input.value=iso(selected??fallback());
         showEditor(true);
         input.focus();
       });
       done.addEventListener('click',()=>finish(false));
+      todayUse?.addEventListener('click',()=>{
+        input.value=iso(implicit);
+        onDateEdit();
+        (editor.hidden?toggle:input).focus();
+      });
       cancel.addEventListener('click',()=>finish(true));
       editor.addEventListener('keydown',event=>{
         if(event.key!=='Escape'||event.defaultPrevented)return;
@@ -215,7 +250,7 @@ const CoverageDate=(()=>{
     return {paintState,refreshLinks,carry,current,inForceOnly:()=>Boolean(inForceOnly?.checked),
       onChange:listener=>{listeners.push(listener);listener(current())}};
   }
-  return {valid,today,iso,state,noticeMember,noticeAt,memberKey,forRecord,init};
+  return {valid,today,iso,state,proven,label,noticeMember,noticeAt,memberKey,forRecord,init};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=CoverageDate;
 const coverageDate=typeof document==='undefined'?null:CoverageDate.init();

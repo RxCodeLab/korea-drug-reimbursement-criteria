@@ -1,0 +1,33 @@
+{
+  "note": "성분 하나가 아니라 제품 분류를 대상으로 하는 기준. name은 기준 제목에 적힌 대상 이름이다. match가 exact이면 members의 각 성분이 대상이 되고, only이면 성분이 모두 members 안에 있는 조성이 대상이 된다.",
+  "classes": [
+    {
+      "name": "Lipid",
+      "criterion": "Lipid 주사제(품명: 스모프리피드20%주 등)",
+      "match": "only",
+      "members": [
+        "refined soybean oil",
+        "refined soyabean oil",
+        "soybean oil",
+        "soyabean oil",
+        "olive oil",
+        "fish oil",
+        "omega 3 acid triglycerides",
+        "triglycerides medium chain",
+        "medium chain triglycerides",
+        "safflower oil"
+      ],
+      "source": "심평원 약제 기준 [329] Lipid 주사제(품명: 스모프리피드20%주 등), TPN 대상 환자. 제목이 성분이 아닌 지질 유제 분류를 가리키므로 활성 성분이 지질 유제 기름(대두유, 올리브유, 어유, 중쇄중성지방, 홍화유)뿐인 조성을 대상으로 한다"
+    },
+    {
+      "name": "Recombinant blood coagulation factor Ⅸ",
+      "criterion": "Recombinant blood coagulation factor Ⅸ 주사제 (품명: 베네픽스주)",
+      "match": "exact",
+      "members": [
+        "nonacog alfa",
+        "nonacog gamma"
+      ],
+      "source": "보건복지부 약제 급여기준 [339] Recombinant blood coagulation factor Ⅸ 주사제. 유전자재조합 제9인자인 nonacog alfa(베네픽스주)와 nonacog gamma(릭수비스주)를 포함한다. Fc·알부민 융합 제제(eftrenonacog alfa, albutrepenonacog alfa)는 따로 기준이 있어 넣지 않는다"
+    }
+  ]
+}

@@ -228,3 +228,58 @@ test('section hashes focus and scroll to headings on load and jump menu activati
   click({ ...event, defaultPrevented: false });
   assert.equal(document.activeElement, current);
 });
+
+test('with no edition in force the undecided edition with the latest proof, then the latest start, leads', () => {
+  const read = name => fs.readFileSync(require.resolve(`../drug_criteria/site/assets/${name}`), 'utf8');
+  const cases = [
+    { name: 'notice first, book proven later',
+      editions: [{ status: '해당일 확인 불가', provenState: '시행 중', provenDate: '20210101', checked: '20210101', start: '20210101' },
+                 { status: '해당일 확인 불가', provenState: '시행 중', provenDate: '20260701', checked: '20260701', start: '20260701' },
+                 { status: '종료', checked: '20201231', start: '20200101' }],
+      lead: 1, note: '2026-07-01' },
+    { name: 'ended edition first, amendment proven latest',
+      editions: [{ status: '종료', checked: '20261201', start: '20240901' },
+                 { status: '해당일 확인 불가', provenState: '시행 중', provenDate: '20260701', checked: '20260701', start: '20260701' },
+                 { status: '해당일 확인 불가', provenState: '시행 중', provenDate: '20261201', checked: '20261201', start: '20261201' }],
+      lead: 2, note: '2026-12-01' },
+    { name: 'same proof date, later start',
+      editions: [{ status: '해당일 확인 불가', provenState: '시행 중', provenDate: '20260701', checked: '20260701', start: '20210101' },
+                 { status: '해당일 확인 불가', provenState: '시행 중', provenDate: '20260701', checked: '20260701', start: '20250101' }],
+      lead: 1, note: '2026-07-01' },
+    { name: 'no undecided edition keeps page order',
+      editions: [{ status: '종료', checked: '20201231', start: '20200101' }, { status: '종료', checked: '20251231', start: '20210101' }],
+      lead: 0, note: '' },
+  ];
+  for (const spec of cases) {
+    const { element } = page();
+    const current = element('section'), history = element('section'), note = element('p');
+    const states = spec.editions.map(values => {
+      const state = element('span');
+      Object.assign(state.dataset, values, { active: 'false' });
+      state.textContent = values.status;
+      return state;
+    });
+    const editions = states.map(state => {
+      const details = element('details');
+      details.querySelector = () => state;
+      return details;
+    });
+    const listeners = [];
+    const nodes = { 'criterion-current': current, 'criterion-history': history, 'criterion-date-status': note };
+    const context = vm.createContext({
+      document: {
+        getElementById: id => nodes[id], addEventListener() {},
+        querySelectorAll: selector => ({ '[data-criterion-edition]': editions })[selector] ?? [],
+      },
+      window: { addEventListener() {} }, location: { hash: '' },
+      coverageDate: { onChange: callback => { listeners.push(callback); } },
+      CoverageDate: coverage,
+    });
+    vm.runInContext(read('criterion-layout.js'), context);
+    for (const listener of listeners) listener('20261208');
+    editions.forEach((edition, index) => {
+      assert.equal(edition.parentElement, index === spec.lead ? current : history, `${spec.name} ${index}`);
+    });
+    if (spec.note) assert.match(note.textContent, new RegExp(`^${spec.note}까지 시행 중으로 확인한 판입니다`), spec.name);
+  }
+});

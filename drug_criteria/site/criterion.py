@@ -80,7 +80,7 @@ def succession_markup(link) -> str:
 def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | None = None,
                   related: list[tuple[str, str]] = (), siblings: list[tuple[str, str]] = (),
                   heading: str | None = None, class_label: str | None = None, *,
-                  coverage_members: dict | None = None, notice_paths: dict | None = None) -> str:
+                  coverage_members: dict | None = None, notice_paths: dict | None = None, collected: str = "") -> str:
     title = newest["title"]
     series = newest.get("series")
     members = coverage_members or {}
@@ -137,9 +137,9 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
     ]
     if current is not None and series == "mohw_benefit":
         parts.append('<p class="meta"><a href="../coverage/index.html" data-coverage-link>수록 범위</a></p>'
-                     + date_control(benefit=True))
+                     + date_control(benefit=True, collected=collected))
     elif layout:
-        parts.append(date_control())
+        parts.append(date_control(collected=collected))
     if layout:
         sections = [("criterion-current", "기준")]
         if len(items) > 1:
@@ -181,16 +181,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         member = member_for(record)
         date = (member["valid_from"] if member and member["kind"] != "snapshot" and series != "hira_onc" else record["effective_date"]) or ""
         hira = bool(record.get("hira_url"))
-        notice_url = ("https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq="
-                      + quote(str(record["sequence"])))
-        source_label = "보건복지부 고시 원문"
-        if hira:
-            notice_url = official_hira_url(record["hira_url"])
-            source_label = record.get("attribution", {}).get("credit", "건강보험심사평가원 보험인정기준")
-        if series:
-            notice_url = official_hira_url(record["source_url"]) if hira else record["source_url"]
-            source_label = (f'{book_page_label(record)} · 심평원 PDF 원문'
-                            if record.get("book_pages") else "심평원 공고 원문" if hira else "보건복지부 보험급여 고시 원문")
+        notice_url, source_label = record_source(record)
         source = (f'<a href="{html_escape(notice_url)}" target="_blank" rel="noopener">{html_escape(source_label)}</a>'
                   if notice_url else html_escape(source_label))
         history_html = ""
@@ -329,6 +320,18 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
     return chr(10).join(parts)
 
 
+def record_source(record: dict) -> tuple[str, str]:
+    hira = bool(record.get("hira_url"))
+    if record.get("series"):
+        url = official_hira_url(record["source_url"]) if hira else record["source_url"]
+        return url, (f'{book_page_label(record)} · 심평원 PDF 원문' if record.get("book_pages")
+                     else "심평원 공고 원문" if hira else "보건복지부 보험급여 고시 원문")
+    if hira:
+        return (official_hira_url(record["hira_url"]),
+                record.get("attribution", {}).get("credit", "건강보험심사평가원 보험인정기준"))
+    return "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=" + quote(str(record["sequence"])), "보건복지부 고시 원문"
+
+
 GENERAL_CLASS = "[일반원칙]"
 
 
@@ -376,7 +379,7 @@ def criterion_history(groups, catalog):
     return pages, revisions
 
 
-def criterion_pages(groups, entries, footer_label, names, coverage_members):
+def criterion_pages(groups, entries, footer_label, names, coverage_members, collected=""):
     titles = unique_titles([items for items in groups if not items[0].get("series")], names)
     by_class: dict[str, list[dict]] = collections.defaultdict(list)
     for entry in entries:
@@ -395,5 +398,5 @@ def criterion_pages(groups, entries, footer_label, names, coverage_members):
         page = criteria_page(newest, items, entry["path"], names.get(entry["identity"]), related, siblings,
                              (f'{entry["title"]} · {newest["series_label"]}' if entry.get("series")
                               else titles[entry["identity"]]), entry["class_header"], coverage_members=coverage_members,
-                             notice_paths=paths)
+                             notice_paths=paths, collected=collected)
         yield unquote(entry["path"]), page.replace(FOOTER_LABEL_PLACEHOLDER, footer_label) + "\n"

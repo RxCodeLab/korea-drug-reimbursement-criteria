@@ -8,6 +8,8 @@
 #care-date[aria-invalid="true"]{border-color:var(--del)}
 #care-date-error{flex-basis:100%;margin:0;color:var(--del)}
 #care-date-error:empty{position:absolute}
+#care-date-stale{flex-basis:100%;margin:0;color:var(--fg)}
+#care-date-stale button{margin-left:.35rem}
 .coverage-state{display:inline-block;border:1px solid var(--line);border-radius:.3rem;padding:0 .3rem;font-size:.8rem}
 .coverage-state[hidden]{display:none}
 .coverage-state[data-active="true"]{font-weight:700}

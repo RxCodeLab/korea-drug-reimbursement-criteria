@@ -61,6 +61,26 @@ def member_state(member: dict, value: str) -> str:
     return "해당일 확인 불가"
 
 
+def proven_state(member: dict, value: str):
+    if member_state(member, value) != "해당일 확인 불가":
+        return None
+    checks = sorted(evidence["checked_through"] for evidence in member["proof"])
+    if not checks or checks[-1] >= value or member.get("unverified_from") and member["unverified_from"] <= value:
+        return None
+    day = checks[-1]
+    if any(first <= value and (last is None or value < last) for first, last in member.get("conflicts", ())):
+        return None
+    state = member_state(member, day)
+    return (state, day) if state in ("시행 중", "종료") else None
+
+
+def state_label(member: dict, value: str) -> str:
+    proven = proven_state(member, value)
+    if proven:
+        return f"{proven[1][:4]}-{proven[1][4:6]}-{proven[1][6:]}까지 {proven[0]} 확인"
+    return member_state(member, value)
+
+
 def revision_member(record, members):
     sequence = record["sequence"]
     if record.get("series") == "mohw_benefit":

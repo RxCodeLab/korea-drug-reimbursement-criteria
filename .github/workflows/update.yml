@@ -369,6 +369,8 @@ jobs:
         run: python -m drug_criteria.cli.ingest
       - name: Verify candidate publication
         run: python -m drug_criteria.cli.verify --require-series
+      - name: Build publication relations
+        run: python -m drug_criteria.cli.relations build --publication
       - name: Build MFDS SQLite
         id: build_mfds_db
         if: github.event.schedule == '23 12 * * 6' && steps.fetch_mfds.outcome == 'success'
@@ -426,6 +428,8 @@ jobs:
           PY
       - name: Build static search
         run: time python -m drug_criteria.cli.build_site --require-series --hira-book-mode links --semantic-cache "$RUNNER_TEMP/semantic-cache"
+      - name: Check target page links
+        run: python -m drug_criteria.cli.check_site_links public
       - name: Audit research caches
         env:
           LAW_OC: ${{ secrets.LAW_OC }}

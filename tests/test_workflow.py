@@ -116,10 +116,16 @@ def test_push_builds_from_cache_and_collection_still_runs_on_schedule_and_dispat
     assert checkout["with"]["ref"] == "${{ github.event_name == 'workflow_dispatch' && github.sha || 'refs/heads/main' }}"
     assert checkout["with"]["fetch-depth"] == 0
     for name in ("Run tests", "Run search script tests", "Normalize benefit and HIRA series", "Normalize and build SQLite",
-                 "Verify candidate publication", "Build static search", "Audit research caches", AUDIT):
+                 "Verify candidate publication", "Build static search", "Check target page links", "Audit research caches",
+                 AUDIT):
         step = _step("build", name)
         assert "if" not in step and not step.get("continue-on-error")
     assert "--require-series --hira-book-mode links" in _step("build", "Build static search")["run"]
+    assert _step("build", "Check target page links")["run"] == "python -m drug_criteria.cli.check_site_links public"
+    steps = _steps("build")
+    names = [step.get("name") for step in steps]
+    uploads = [index for index, step in enumerate(steps) if step.get("uses", "").startswith("actions/upload-")]
+    assert names.index("Build static search") + 1 == names.index("Check target page links") < min(uploads)
 
 def test_material_audit_is_a_merge_check_independent_of_publication(tmp_path):
     audit_path = WORKFLOW.with_name("material-audit.yml")

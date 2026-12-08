@@ -6,7 +6,7 @@ from pathlib import Path
 
 from drug_criteria.contracts.hira_products import (
     API_BASE, CATALOGUE_SCHEMA_VERSION, CATALOGUE_TRANSPORT, OPERATION, PRODUCTS_FILE, PROVENANCE_FILE,
-    catalogue_blob, validate_catalogue_count, validate_product, validate_product_source,
+    catalogue_blob, valid_product_date, validate_catalogue_count, validate_product, validate_product_source,
 )
 from drug_criteria.infra.common import atomic_json
 from drug_criteria.infra.checked_files import write_bytes
@@ -17,6 +17,16 @@ def product_snapshot_path(data: Path, receipt: dict) -> Path:
     if version in (2, CATALOGUE_SCHEMA_VERSION):
         return data / catalogue_blob(receipt["sha256"], compressed=version == CATALOGUE_SCHEMA_VERSION)
     return data / PRODUCTS_FILE
+
+
+def products_fetched_on(data: Path) -> str:
+    manifest = data / PROVENANCE_FILE
+    if not manifest.is_file():
+        return ""
+    value = str(json.loads(manifest.read_bytes()).get("fetched_on") or "")
+    if value and not valid_product_date(value):
+        raise ValueError("약가기준 수집 영수증의 조회일 형식이 올바르지 않습니다.")
+    return value
 
 
 def read_products(data: Path, *, required=False, previous_count=0) -> list[dict]:

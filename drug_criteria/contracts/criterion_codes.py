@@ -9,7 +9,8 @@ _PROCEDURE = rf"(?:[A-Z][0-9]{{4,5}}|[A-Z]{{2}}[0-9]{{3,4}})|{_KOREAN_PROCEDURE}
 _KCD = r"[A-Z][0-9]{2}(?:\.[0-9]{1,3})?"
 _MATERIAL = r"[A-Z][0-9]{7}|[0-9]{6}"
 _NOTICE = r"(?:19|20)[0-9]{2}-[0-9]{1,4}"
-_CODE = re.compile(rf"(?:{EDI_PATTERN}|{_INGREDIENT}|{_PROCEDURE}|{_KCD}|{_MATERIAL})\Z")
+_INGREDIENT_LOOKUP = r"[0-9]{4}[0-9A-Z]{2}[A-Z]{3}"
+_CODE = re.compile(rf"(?:{EDI_PATTERN}|{_INGREDIENT_LOOKUP}|{_PROCEDURE}|{_KCD}|{_MATERIAL})\Z")
 _NOTICE_QUERY = re.compile(rf"(?:(?:고시|공고)\s*)?제?\s*({_NOTICE})\s*호?\Z")
 _CITED = re.compile(rf"(?<![A-Za-z0-9가-힣._-])(?:{_INGREDIENT}|{EDI_PATTERN}|{_PROCEDURE}|{_MATERIAL}|{_KCD})"
                     r"(?![A-Za-z0-9_-]|\.[0-9]|\s*(?:원|밀리그램|mg|mm|mL|%))")

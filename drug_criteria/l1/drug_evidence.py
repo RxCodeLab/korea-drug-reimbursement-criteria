@@ -1,4 +1,5 @@
 import hashlib
+import json
 import random
 import re
 import sys
@@ -11,7 +12,8 @@ from drug_criteria.contracts.criteria_constants import norm_title
 from drug_criteria.contracts.drug_l1 import item_key
 from drug_criteria.contracts.text_normalization import body_key, normalize_punctuation
 from drug_criteria.infra.common import DATA, validate_credential_fields
-from drug_criteria.l1.mohw_drug import omissions
+from drug_criteria.l1.mohw_drug import (consolidate_notices, end_successions, flag_reference_gaps, link_revisions,
+                                        omissions)
 from drug_criteria.parsing.hira_drug import DATE, HANDBOOK_CITATION, LIST_NOTICE as PORTAL_NOTICE, POPUP_ID, date_ok, parse_popup, title_head, title_parts
 from drug_criteria.sources.hira.cache import cached_handbooks, popup_path
 from drug_criteria.sources.hira.drug_portal import NOTICE_CACHE
@@ -500,3 +502,17 @@ def compare_current(records, items, as_of, sample_size=30, seed=20261203):
                        "similarity": round(ratio, 4) if ratio is not None else None})
     return {"as_of": as_of, "seed": seed, "eligible": len(eligible),
             "tied_ids": sorted(tied), "sample": sample}
+
+
+def publication_drug_rows(data_root, successions):
+    versions = data_root / "versions.json"
+    if not versions.is_file():
+        return []
+    notices = json.loads(versions.read_text(encoding="utf-8"))
+    normalized = data_root / "normalized"
+    histories, unplaced = consolidate_notices(notices, normalized, raw=data_root / "raw")
+    portal = data_root / "hira_portal" / "drug_items.json"
+    if portal.is_file():
+        items = validate_credential_fields(json.loads(portal.read_text(encoding="utf-8"))["items"])
+        flag_reference_gaps(histories, audit_current_references(histories, items, notices), unplaced)
+    return end_successions(link_revisions(histories), successions, notices, normalized)

@@ -1,0 +1,48 @@
+{
+  "index": {
+    "version": 1,
+    "targets": {
+      "pregabalin": ["targets/drug/pregabalin.html", "Pregabalin", "성분"],
+      "sacubitril + valsartan": ["targets/drug/sacubitril-valsartan.html", "Sacubitril + Valsartan", "복합 성분"],
+      "pantoprazole": ["targets/drug/pantoprazole.html", "Pantoprazole", "성분"],
+      "pantoprazole sodium": ["targets/drug/pantoprazole-sodium.html", "Pantoprazole sodium", "성분"]
+    },
+    "names": {
+      "pregabalin": ["pregabalin"],
+      "프레가발린": ["pregabalin"],
+      "sacubitril+valsartan": ["sacubitril + valsartan"]
+    },
+    "shards": {"653": "unused", "111": "unused", "073": "unused", "a12": "unused"}
+  },
+  "shards": {
+    "653": {"653004940": [["약가기준 보험코드", "제품", "pregabalin", "20240101"]]},
+    "111": {"111501atb": [["주성분코드", "성분", "pregabalin", ""]]},
+    "073": {"073001020": [["약가기준 보험코드", "제품", "pantoprazole", "20230101"],
+                          ["약가기준 보험코드", "제품", "pantoprazole sodium", "20230101"],
+                          ["주성분코드", "성분", "pantoprazole", ""]]},
+    "a12": {"a12345678": [["약가기준 보험코드", "제품", "removed target", "20200101"]]}
+  },
+  "cases": [
+    {"phrase": "653004940", "expected": [
+      {"id": "pregabalin", "path": "targets/drug/pregabalin.html", "label": "Pregabalin", "level": "성분",
+       "reason": "약가기준 보험코드 일치: 653004940"}]},
+    {"phrase": " 111501atb ", "expected": [
+      {"id": "pregabalin", "path": "targets/drug/pregabalin.html", "label": "Pregabalin", "level": "성분",
+       "reason": "주성분코드 일치: 111501ATB"}]},
+    {"phrase": "073001020", "expected": [
+      {"id": "pantoprazole", "path": "targets/drug/pantoprazole.html", "label": "Pantoprazole", "level": "성분",
+       "reason": "약가기준 보험코드 일치: 073001020"},
+      {"id": "pantoprazole sodium", "path": "targets/drug/pantoprazole-sodium.html", "label": "Pantoprazole sodium",
+       "level": "성분", "reason": "약가기준 보험코드 일치: 073001020"}]},
+    {"phrase": "프레가발린", "expected": [
+      {"id": "pregabalin", "path": "targets/drug/pregabalin.html", "label": "Pregabalin", "level": "성분",
+       "reason": "이름 일치"}]},
+    {"phrase": "Sacubitril + Valsartan", "expected": [
+      {"id": "sacubitril + valsartan", "path": "targets/drug/sacubitril-valsartan.html",
+       "label": "Sacubitril + Valsartan", "level": "복합 성분", "reason": "이름 일치"}]},
+    {"phrase": "A12345678", "expected": []},
+    {"phrase": "999999999", "expected": []},
+    {"phrase": "고시 제2024-55호", "expected": []},
+    {"phrase": "프레가", "expected": []}
+  ]
+}

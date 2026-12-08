@@ -92,6 +92,14 @@ def series_evidence(record, date_label):
     return evidence
 
 
+BOOK_PAGE_OFFSETS = {"hira_onc": 33, "hira_guideline": 8}
+
+
+def printed_pages(series, page, last_page=None):
+    offset = BOOK_PAGE_OFFSETS[series]
+    return [page - offset, (last_page or page) - offset]
+
+
 def book_page_label(record):
     first, last = record["book_pages"]
     return f"책자 {first}쪽" if last == first else f"책자 {first}~{last}쪽"

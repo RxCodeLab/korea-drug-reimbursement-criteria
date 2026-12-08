@@ -5,9 +5,14 @@ import json
 from pathlib import Path
 
 from drug_criteria.contracts.onc_titles import title_names
+from drug_criteria.contracts.ingredient_keys import ingredient_key
 from drug_criteria.contracts.paths import DATA
 from drug_criteria.contracts.relations import STATUS_LABELS, load_records
-from drug_criteria.ontology.relations import extract, ingredient_key, load_ledgers
+from drug_criteria.l1.drug_evidence import publication_drug_rows
+from drug_criteria.ontology.relations import extract, load_ledgers, title_targets
+from drug_criteria.verify.relation_publication import (CANDIDATE_REPORT, MANIFEST, TITLE_TARGETS,
+                                                       RelationPublicationError, gate, input_digests,
+                                                       pinned_failures, publication_manifest)
 from drug_criteria.verify.relations import (Sources, context, demote, finalize, repair, sample, settle,
                                             single_regimens, verify)
 
@@ -55,7 +60,11 @@ def normalized_documents(data):
 def build(args):
     data = args.data
     sources = Sources(data, root=ROOT)
-    ledgers = load_ledgers(args.items)
+    provided = None
+    if args.publication:
+        drug_rows = publication_drug_rows(data, read_json(LEDGER_CLAIMS))
+        provided = {"mohw_drug": drug_rows}
+    ledgers = load_ledgers(args.items, provided)
     audit = read_json(args.items / "mohw_benefit.audit.json", {})
     drug_popups = read_json(data / "hira_portal" / "drug_items.json", {}).get("items", [])
     wanted = {event["id"] for event in audit.get("portal_reconciliation", ())} | {row["id"] for row in drug_popups}
@@ -110,7 +119,22 @@ def build(args):
     write_json(args.output / "summary.json", summary)
     print(json.dumps({"relations": len(relations), "verified_ok": sum(row["ok"] for row in report),
                       "verified": len(report), "verification_failed": demoted}, ensure_ascii=False))
-    return 1 if demoted else 0
+    if not args.publication:
+        return 1 if demoted else 0
+    baselines = read_json(data / "hira_drug_baselines.json", [])
+    targets = title_targets(baselines)
+    write_json(args.output / TITLE_TARGETS, targets)
+    candidates, _ = verify([record for record in relations if record["kind"] == "candidate"], index.rows, sources,
+                           kinds_status={"candidate"})
+    write_jsonl(args.output / CANDIDATE_REPORT, candidates)
+    write_json(args.output / MANIFEST, publication_manifest(input_digests(data, drug_rows), report, relations,
+                                                            targets, candidates))
+    try:
+        gate(report, pinned_failures())
+    except RelationPublicationError as error:
+        print(error)
+        return 1
+    return 0
 
 
 def tally(relations):
@@ -161,6 +185,8 @@ def main(argv=None):
     create.add_argument("--data", type=Path, default=DATA)
     create.add_argument("--items", type=Path)
     create.add_argument("--output", type=Path, default=DATA / "relations")
+    create.add_argument("--publication", action="store_true",
+                        help="게시 빌드용: 약제 원장을 게시 입력에서 다시 만들고, 고정한 검증 실패만 허용")
     review = commands.add_parser("sample", help="확정 관계 종류별 무작위 원문 대조 표본")
     review.add_argument("--data", type=Path, default=DATA)
     review.add_argument("--relations", type=Path, required=True)

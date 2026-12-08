@@ -11,7 +11,7 @@ from drug_criteria.contracts.onc_titles import (
     disambiguate, dropped_words, item_parts, regimen_field, regimen_head, regimen_title, title_unknown,
 )
 from drug_criteria.contracts.paths import LEDGER_SUCCESSIONS
-from drug_criteria.contracts.site_series import SERIES_LABELS, hira_attribution
+from drug_criteria.contracts.site_series import SERIES_LABELS, hira_attribution, printed_pages
 from drug_criteria.infra.common import file_sha256, today_kst, validate_credential_fields
 from drug_criteria.l1.benefit_inputs import parse_notice
 from drug_criteria.l1.mohw_benefit import consolidate
@@ -276,9 +276,8 @@ def series_document(row, series, *, hira_book_mode="links", attachment_name=None
     elif hira:
         page = locator["page"]
         last_page = max([locator.get("last_page", page), *(step["page"] for step in locator.get("continuations", []))])
-        offset = 33 if series == "hira_onc" else 8
         url += f"#page={page}"
-        evidence["book_pages"] = [page - offset, last_page - offset]
+        evidence["book_pages"] = printed_pages(series, page, last_page)
         if link_only:
             evidence["link_only"] = True
         else:

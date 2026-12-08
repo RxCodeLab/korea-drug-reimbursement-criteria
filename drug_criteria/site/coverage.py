@@ -9,7 +9,7 @@ from drug_criteria.site.assets import ASSETS, compact_css, icon_links
 
 MODE_LABELS = {"full": "본문", "link": "공식 링크", "audit": "검증 전용", "uncollected": "미수록"}
 DATE_CONTROL = (
-    '<div class="coverage-date" id="care-date-control" hidden>'
+    '<div class="coverage-date" id="care-date-control" data-collected="__COLLECTED__" hidden>'
     '<button id="care-date-toggle" type="button" aria-controls="care-date-editor" '
     'aria-expanded="false" aria-describedby="care-date-scope"></button>'
     '<span id="care-date-scope">__CARE_DATE_SCOPE__</span>'
@@ -19,8 +19,11 @@ DATE_CONTROL = (
     'aria-describedby="care-date-scope care-date-error"> '
     '<button id="care-date-done" type="button">완료</button> '
     '<button id="care-date-cancel" type="button">취소</button>'
-    '<p id="care-date-error" role="status"></p></div></div>'
+    '<p id="care-date-error" role="status"></p></div>__STALE__</div>'
 )
+STALE_NOTICE = ('<p id="care-date-stale" hidden>자료는 __COLLECTED_ISO__까지 확인했습니다. '
+                '<span id="care-date-unchecked" hidden>오늘 날짜는 아직 확인 전입니다.</span>'
+                '<button id="care-date-today" type="button" hidden>오늘로 보기</button></p>')
 IN_FORCE_ONLY = ('<label class="care-date-filter"><input id="in-force-only" type="checkbox" '
                  'aria-describedby="care-date-scope"> 시행 중만</label>')
 REGISTRY_FIELDS = ("단계", "게시 방식", "이력 범위", "원장·게시 수")
@@ -35,9 +38,12 @@ def date_script() -> str:
     return "<script>" + (ASSETS / "coverage-date.js").read_text(encoding="utf-8") + "</script>"
 
 
-def date_control(*, search=False, benefit=False) -> str:
+def date_control(*, search=False, benefit=False, collected: str = "") -> str:
     scope = "급여기준 이력에 적용" if search else "보험급여 기준 이력에 적용" if benefit else "진료일 기준"
-    return DATE_CONTROL.replace("__CARE_DATE_SCOPE__", scope).replace("__IN_FORCE_ONLY__", IN_FORCE_ONLY if search else "")
+    collected = collected if re.fullmatch(r"\d{8}", collected or "") else ""
+    stale = STALE_NOTICE.replace("__COLLECTED_ISO__", f"{collected[:4]}-{collected[4:6]}-{collected[6:]}") if collected else ""
+    return (DATE_CONTROL.replace("__CARE_DATE_SCOPE__", scope).replace("__IN_FORCE_ONLY__", IN_FORCE_ONLY if search else "")
+            .replace("__COLLECTED__", collected).replace("__STALE__", stale))
 
 
 def scope_markup(view: dict) -> str:

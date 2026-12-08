@@ -41,6 +41,7 @@ async function loadHiraProducts(reload=false){
     console.error(error);
   }
   showHiraProducts();
+  showTargets(view);
   const mfdsTerms=mfdsSearchTerms([view.query]);
   if(mfdsTerms.length&&view.products.terms&&view.products.terms!==mfdsTerms.join(' '))showProducts(view,mfdsTerms);
   if(data.documents.state==='ready'&&view.documentTerms!==effectiveSearchTerms([view.query]).join(' '))refreshDocuments();
@@ -117,5 +118,6 @@ function placeHiraProducts(){
       root.insertBefore(node,before||null);
   };
   if(remaining)place(remaining,after);
-  place(section,leads||!criteria?root.firstElementChild:remaining||after);
+  const top=document.getElementById('sec-targets');
+  place(section,leads||!criteria?(top?top.nextElementSibling:root.firstElementChild):remaining||after);
 }
