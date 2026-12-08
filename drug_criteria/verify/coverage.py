@@ -280,7 +280,7 @@ NOTICE_ONLY_FIELDS = {
 }
 
 
-def approved_notice_record(document: dict, entry: dict, page: str) -> dict:
+def approved_notice_record(document: dict, entry: dict, page: str, product_codes=()) -> dict:
     version = document["version"]
     attachment, = document["attachments"]
     optional = {"notice_checked_through", "notice_earlier_unknown", "notice_deleted", "notice_intervals"}
@@ -291,12 +291,14 @@ def approved_notice_record(document: dict, entry: dict, page: str) -> dict:
         raise ValueError("심평원 항암요법 공고 링크의 게시 허용 범위를 확인할 수 없습니다.")
     for url in [entry["notice_url"], *(step["url"] for step in entry["notice_history"])]:
         official_endpoint(url)
+    codes = published_citations(criterion_citations(entry["title"], "", version["발령번호"]), product_codes)
     return {
         "key": entry["block_identity"], "title": entry["title"], "body": "", "action": entry["action"],
-        "class_header": entry["class_header"], "effective_date": version["시행일자"],
+        "class_no": entry["class_no"], "class_header": entry["class_header"], "effective_date": version["시행일자"],
         "notice_number": version["발령번호"], "sequence": version["행정규칙일련번호"],
         "source_name": attachment["original_name"], "hira_url": entry["notice_url"], "page_path": page,
         **{key: entry[key] for key in SERIES_FIELDS if key in entry},
+        **({"cited_codes": codes} if codes else {}),
     }
 
 
@@ -305,7 +307,7 @@ def approved_book_record(document: dict, entry: dict, page: str, product_codes=(
     if series == "hira_onc" and regimen_record(entry["block_identity"]) and public_title_unknown(entry["title"]):
         raise ValueError(f"심평원 항암요법 제목에 약제명 밖의 문구가 있습니다 ({public_title_unknown(entry['title'])}).")
     if series == "hira_onc" and "book_pages" not in entry:
-        return approved_notice_record(document, entry, page)
+        return approved_notice_record(document, entry, page, product_codes)
     _, book_url, digest, offset, _ = BOOKS[series]
     version = document["version"]
     attachment, = document["attachments"]

@@ -174,6 +174,32 @@ def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series
     assert "보험급여 기준 이력에 적용" in (staged / Path(member["page_path"])).read_text()
 
 
+def test_staged_index_matches_the_projection_of_a_notice_only_oncology_row(tmp_path, series_inputs):
+    from drug_criteria.verify.series import apply_notice_dates
+
+    url = "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030023010000&brdScnBltNo=4&brdBltNo=45662"
+    notice = {"notice": "2026-232", "url": url, "sha256": "4" * 64, "attachment": 5, "valid_from": "20261101",
+              "valid_to": None, "checked_through": "20261130", "earlier_unknown": False,
+              "intervals": [["20261101", None]],
+              "history": [{"effective_date": "20261101", "notice": "2026-232", "url": url, "kind": "문구 시행"}]}
+    row = {"item_id": "Ⅰ/10/4.유지요법(maintenance)/3", "revision_id": "4" * 16, "title": "olaparib + bevacizumab",
+           "path": ["Ⅰ. 항암요법", "주요 암종별 항암요법", "10. 난소암"], "text": "", "action": "baseline",
+           "status": "snapshot", "valid_from": None, "valid_to": None,
+           "source": {"notice_no": None, "url": url, "attachment_sha256": "4" * 64,
+                      "locator": {"notice_attachment": 5}, "end_unknown": True}}
+    apply_notice_dates(row, notice)
+    _, _, inputs, _ = series_inputs
+    documents = [*inputs.series_documents, series_document(row, "hira_onc")]
+    content, books = assemble_coverage(PublicationRecords([], []), documents, inputs.series_notes, page_slugs,
+                                       as_of="20261206", reviewed_conflicts=[], reviewed_successions=[])
+    record, = [record for record, _ in books.values() if record["key"] == "hira_onc:" + row["item_id"]]
+    assert record["class_no"] and record["cited_codes"] == ["2026-232"]
+    inputs = replace(inputs, series_documents=documents)
+    staged = tmp_path / "staged"
+    approved = stage_fixture(staged, content, books, inputs)
+    validate_staged(staged, content, books, approved, restricted=BookText())
+
+
 def test_stage_rejects_added_search_derivative_and_changed_coverage(tmp_path, series_inputs):
     content, books, inputs, _ = series_inputs
     staged = tmp_path / "staged"
