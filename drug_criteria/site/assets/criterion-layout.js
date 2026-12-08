@@ -30,6 +30,8 @@
     const target=document.getElementById(hash.slice(1));
     const edition=target?.closest('[data-criterion-edition]');
     if(edition)edition.open=true;
+    const notice=target?.closest('.notice-history');
+    if(notice)notice.open=true;
     return edition?target:null;
   }
   const sectionHeading=hash=>document.getElementById(hash.slice(1))?.querySelector(':scope > h2[tabindex="-1"]');

@@ -423,7 +423,7 @@ def test_proved_intervals_keep_earlier_wording_and_deletion_gaps():
     deletion = {"kind": "deletion", "valid_from": "20260101", "valid_to": None, "unverified_from": None,
                 "proof": [{"checked_through": "20261207"}]}
     assert member_state(deletion, "20261207") == "종료" and member_state(deletion, "20261208") == "해당일 확인 불가"
-    assert member_state({**deletion, "proof": []}, "20261208") == "종료"
+    assert member_state({**deletion, "proof": []}, "20261208") == "해당일 확인 불가"
 
 
 def test_public_titles_are_drug_names_or_a_regimen_acronym():
@@ -649,7 +649,7 @@ def test_deletion_only_rows_show_the_deleting_notice_and_end_on_its_date():
     assert row["source"]["start_unknown"] and row["source"]["notice_deleted"] == "20251201"
     assert row["source"]["end_unknown"] is False
     assert series_revision_date(record(row), label) == "2025.12.1. 삭제"
-    member = notice_member(record(row))
+    member = notice_member({**record(row), "notice_checked_through": row["source"]["notice_checked_through"]})
     assert member["kind"] == "deletion"
     assert member_state(member, "20251130") == "해당일 확인 불가"
     assert member_state(member, "20251201") == "종료"

@@ -1,4 +1,4 @@
-const {queryShape,productQuery,compactName,hiraProductRoute,hiraProductGroups,productQueryKey,criteriaPhrase,brandQuery,titleNamesBrand,phraseIn,productsFirst,checkedProducts,hiraProductResults,TIER_LABELS,SIMILAR_NOTE,lookupCandidates,criterionCodePostings,checkedLookup,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeading,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,indicationGroups,baseProductRows,productTerms,productResults,searchTerms,groupRepresentative,shortProductName,numberedLines}=SearchCore;
+const {codeKey,queryShape,productQuery,compactName,hiraProductRoute,hiraProductGroups,productQueryKey,criteriaPhrase,brandQuery,titleNamesBrand,phraseIn,productsFirst,checkedProducts,hiraProductResults,TIER_LABELS,SIMILAR_NOTE,lookupCandidates,criterionCodePostings,checkedLookup,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeading,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,indicationGroups,baseProductRows,productTerms,productResults,searchTerms,groupRepresentative,shortProductName,numberedLines}=SearchCore;
 const q=document.querySelector('#q'),bar=document.querySelector('.bar'),counts=document.querySelector('#result-counts'),status=document.querySelector('#status'),root=document.querySelector('#results'),intro=document.querySelector('#intro');
 const recovery=document.querySelector('#search-recovery'),sectionRecovery=document.querySelector('#section-recovery'),catalogStats=document.querySelector('#catalog-stats');
 const barInput=q.parentElement;
@@ -24,6 +24,7 @@ const mfdsFiles=new Map();
 const productQueries=new Map();
 if(queryTerms().length)render();
 else if(initialQuery!==null)syncUrl();
+coverageDates?.onChange?.(()=>{if(view)updateCriteria()});
 loadCriteria().then(ensureDocuments);
 if(coveragePin)loadCoverage();
 const commitInput=()=>{committedQuery=q.value;syncUrl()};

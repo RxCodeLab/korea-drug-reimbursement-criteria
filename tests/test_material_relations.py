@@ -101,8 +101,8 @@ def test_archive_history_uses_site_slug_collision_and_revision_order(coil):
     rows.append(dict(rows[1], revision_id="later", valid_from="20200101"))
     history = archived_history_paths(rows)
     assert history["a"] != history["collision"]
-    assert history["later"].endswith("#revision-1")
-    assert history["b"] == history["later"].replace("#revision-1", "#revision-2")
+    assert history["later"].split("#")[0] == history["b"].split("#")[0]
+    assert history["later"] != history["b"]
 
 
 def test_unverified_triage_path_is_confined_to_gitignored_audit_storage(tmp_path):

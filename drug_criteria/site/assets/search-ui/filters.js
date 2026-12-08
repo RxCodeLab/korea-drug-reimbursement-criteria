@@ -18,6 +18,7 @@ function criterionFacets(record){
   return {area,type,cancer,line};
 }
 function matchesFilters(facets){
+  if(coverageDates?.inForceOnly?.()&&(facets===documentFacets||facets===productFacets))return false;
   return Object.entries(activeFilters).every(([key,value])=>facets[key]===value);
 }
 function filtersFromUrl(){
@@ -70,9 +71,11 @@ function createFilters(host){
     host.hidden=!view;
     if(!view)return;
     const terms=queryTerms();
-    const facets=matching(data.criteria.rows,terms).map(criterionFacets);
-    if(view.documents.length)facets.push(documentFacets);
-    if(view.products.matches?.length)facets.push(productFacets);
+    const facets=matching(data.criteria.rows,terms).filter(dateFiltered).map(criterionFacets);
+    if(!coverageDates?.inForceOnly?.()){
+      if(view.documents.length)facets.push(documentFacets);
+      if(view.products.matches?.length)facets.push(productFacets);
+    }
     for(const [key,select] of controls){
       const value=expanded&&!reset?select.value:activeFilters[key]||'';
       const options=[...new Set(facets.map(row=>row[key]).filter(Boolean))];

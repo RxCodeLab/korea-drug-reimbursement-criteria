@@ -171,7 +171,7 @@ ALLOWED_IMPORTS = {
     "cli.build_site": {
         "contracts.paths", "contracts.publication", "contracts.site_series", "infra.common", "ingest.publication", "site.build",
         "site.inputs", "site.publish", "storage.criteria_db", "storage.fingerprints", "storage.normalized", "storage.qa_sources",
-        "l1.drug_evidence", "parsing.documents", "verify.book_text", "verify.hira_audit", "verify.hira_snapshot", "verify.series", "verify.coverage", "site.urls",
+        "l1.drug_evidence", "l1.mohw_drug", "parsing.documents", "storage.l1", "verify.book_text", "verify.hira_audit", "verify.hira_snapshot", "verify.series", "verify.coverage", "site.urls",
         "site.semantic.publication",
     },
     "cli.consolidate_benefit": {
@@ -392,10 +392,11 @@ ALLOWED_IMPORTS = {
     "site.build": {
         "contracts.hira_products", "search.indexes", "search.mfds_indexes", "search.names",
         "search.products", "search.product_shards", "site.annex", "site.assets", "site.criterion",
-        "site.coverage", "site.data", "site.home", "site.inputs", "site.metadata", "site.presentation.tables", "site.urls",
+        "site.changes", "site.coverage", "site.data", "site.home", "site.inputs", "site.metadata", "site.presentation.tables", "site.urls",
     },
+    "site.changes": {"contracts.coverage_dates", "contracts.site_series", "search.names", "site.assets", "site.urls"},
     "site.coverage": {"contracts.coverage_display", "site.assets"},
-    "site.criterion": {"contracts.site_series", "search.names", "site.assets", "site.coverage", "site.metadata", "site.presentation.body", "site.urls"},
+    "site.criterion": {"contracts.coverage_dates", "contracts.site_series", "search.names", "site.assets", "site.coverage", "site.metadata", "site.presentation.body", "site.urls"},
     "site.data": {"contracts.criterion_text", "contracts.site_series"},
     "site.home": {"contracts.criteria_constants", "contracts.hira_products", "contracts.site_series", "search.names", "site.assets", "site.coverage", "site.metadata", "site.urls"},
     "site.inputs": {
@@ -495,7 +496,7 @@ ALLOWED_IMPORTS = {
                            "infra.common"},
     "verify.series": {
         "contracts.onc_titles", "contracts.site_series", "infra.common", "verify.onc_notices", "l1.benefit_inputs", "l1.mohw_benefit",
-        "parsing.hira_dates", "parsing.hira_guideline_pdf", "parsing.hira_onc", "parsing.hira_onc_history", "parsing.hira_onc_pdf", "sources.hira.boards", "sources.hira.cache", "sources.law.benefit",
+        "parsing.hira_dates", "parsing.hira_guideline", "parsing.hira_guideline_pdf", "parsing.hira_onc", "parsing.hira_onc_history", "parsing.hira_onc_pdf", "sources.hira.boards", "sources.hira.cache", "sources.law.benefit",
     },
     "verify.tables": {
         "contracts.criteria_constants", "contracts.table_records", "contracts.table_text",

@@ -12,7 +12,8 @@ DATE_CONTROL = (
     '<div class="coverage-date" id="care-date-control" hidden>'
     '<button id="care-date-toggle" type="button" aria-controls="care-date-editor" '
     'aria-expanded="false" aria-describedby="care-date-scope"></button>'
-    '<span id="care-date-scope">보험급여 기준 이력에 적용</span>'
+    '<span id="care-date-scope">__CARE_DATE_SCOPE__</span>'
+    '__IN_FORCE_ONLY__'
     '<div id="care-date-editor" hidden><label for="care-date">진료일</label> '
     '<input id="care-date" type="date" min="0001-01-01" max="9999-12-31" '
     'aria-describedby="care-date-scope care-date-error"> '
@@ -20,6 +21,8 @@ DATE_CONTROL = (
     '<button id="care-date-cancel" type="button">취소</button>'
     '<p id="care-date-error" role="status"></p></div></div>'
 )
+IN_FORCE_ONLY = ('<label class="care-date-filter"><input id="in-force-only" type="checkbox" '
+                 'aria-describedby="care-date-scope"> 시행 중만</label>')
 REGISTRY_FIELDS = ("단계", "게시 방식", "이력 범위", "원장·게시 수")
 REFERENCE_FREQUENCY = re.compile(r" · (\d+)/(\d+)/(\d+)$")
 
@@ -32,6 +35,11 @@ def date_script() -> str:
     return "<script>" + (ASSETS / "coverage-date.js").read_text(encoding="utf-8") + "</script>"
 
 
+def date_control(*, search=False, benefit=False) -> str:
+    scope = "급여기준 이력에 적용" if search else "보험급여 기준 이력에 적용" if benefit else "진료일 기준"
+    return DATE_CONTROL.replace("__CARE_DATE_SCOPE__", scope).replace("__IN_FORCE_ONLY__", IN_FORCE_ONLY if search else "")
+
+
 def scope_markup(view: dict) -> str:
     labels = [source["scope_label"] for source in view["sources"]
               if source.get("scope_label") and source["published_count"]]
@@ -42,7 +50,7 @@ def scope_markup(view: dict) -> str:
 def state_markup(member: dict) -> str:
     proof = max((item["checked_through"] for item in member["proof"]), default="")
     fields = {"kind": member["kind"], "start": member["valid_from"], "end": member["valid_to"],
-              "unverified": member["unverified_from"], "checked": proof,
+              "unverified": member["unverified_from"], "known-from": member.get("known_from"), "checked": proof,
               "conflicts": json.dumps(member.get("conflicts", []), separators=(",", ":")),
               "intervals": json.dumps(member.get("intervals", []), separators=(",", ":"))}
     if member.get("earlier_unknown"):
@@ -50,20 +58,14 @@ def state_markup(member: dict) -> str:
     if member.get("steps"):
         fields["steps"] = json.dumps(member["steps"], ensure_ascii=False, separators=(",", ":"))
         fields["notice-label"] = member["notice_label"]
+    if member["kind"] == "snapshot":
+        fields["points"] = ",".join(item["checked_through"] for item in member["proof"])
     attributes = " ".join(f'data-{name}="{escape(value or "")}"' for name, value in fields.items())
     return f'<span class="coverage-state" data-coverage-state {attributes} hidden></span>'
 
 
 def benefit_catalog(members: list[dict]) -> str:
     domains = defaultdict(lambda: defaultdict(list))
-    by_item = defaultdict(list)
-    for member in members:
-        by_item[member["item_id"]].append(member)
-    anchors = {}
-    for revisions in by_item.values():
-        revisions.sort(key=lambda row: (row["valid_from"] or "", row["official_url"].split("=")[-1] + ":" + row["revision_id"]), reverse=True)
-        for number, member in enumerate(revisions, 1):
-            anchors[member["item_id"], member["revision_id"]] = number
     for member in members:
         path = tuple(member["path_display"])
         chapter = path if member["domain"] == "미분류" else path[1:]
@@ -78,11 +80,10 @@ def benefit_catalog(members: list[dict]) -> str:
             items = []
             for member in sorted(rows, key=lambda row: (row["title_display"], row["valid_from"] or "")):
                 original = escape(member["page_path"])
-                number = anchors[member["item_id"], member["revision_id"]]
                 start = member["valid_from"]
                 date = f'{start[:4]}-{start[4:6]}-{start[6:]} 시행' if start else "시행일 미상"
                 items.append(
-                    f'<li><a href="{original}#revision-{number}" data-coverage-link>{escape(member["title_display"])}</a> '
+                    f'<li><a href="{original}#revision-{member["revision_id"]}" data-coverage-link>{escape(member["title_display"])}</a> '
                     f'<span class="meta">{date}</span> {state_markup(member)}</li>'
                 )
             chapters.append(title + "<ul>" + "".join(items) + "</ul>")

@@ -39,6 +39,8 @@ def criteria_groups(documents: list[dict]) -> list[list[dict]]:
                 "notice_number": version["발령번호"],
                 **{field: entry[field] for field in SERIES_FIELDS if field in entry},
                 "sequence": version["행정규칙일련번호"],
+                "attachment_ordinal": entry.get("attachment_ordinal"),
+                "attachment_sha256": entry.get("attachment_sha256"),
                 **({"hira_url": entry["hira_url"]} if "hira_url" in entry else {}),
             })
     ordered = [

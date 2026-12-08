@@ -32,3 +32,4 @@
   .coverage-list .coverage-regime{display:inline}
 }
 #mohw_benefit h4{margin-bottom:.25rem}
+.care-date-filter{display:inline-flex;align-items:center;gap:.25rem;min-height:2rem;cursor:pointer}

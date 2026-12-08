@@ -1,7 +1,7 @@
 import gzip
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import timedelta
 from hashlib import sha256
 from itertools import chain
@@ -23,6 +23,7 @@ from drug_criteria.verify.series import (
 
 LOOKUP_GZIP_LIMIT = 400_000
 REGISTRY = DATA / "coverage" / "registry.json"
+DRUG_REFERENCE_GAPS = REGISTRY.with_name("drug_reference_gaps.json")
 HISTORY_CONFLICTS = REGISTRY.with_name("history_conflicts.json")
 BENEFIT_SUCCESSIONS = REGISTRY.with_name("benefit_successions.json")
 SUCCESSION_FIELDS = {"applicability", "decision", "effective", "from", "observation", "reviewed_on", "source", "to"}
@@ -48,7 +49,7 @@ OFFICIAL_PATHS = {
     "www.nhis.or.kr": {"/announce/"},
 }
 QUERY_FIELDS = {"admRulId", "admRulSeq", "brdBltNo", "brdScnBltNo", "decIteTpCd", "efYd", "lsiSeq",
-                "pgmid", "searchYn", "tabGbn"}
+                "pgmid", "searchYn", "tabGbn", "isPopupYn"}
 
 
 def canonical_json(value) -> bytes:
@@ -125,7 +126,7 @@ def benefit_member(document: dict, entry: dict, page: str, horizon: str | None) 
     locator = entry.get("source_locator")
     if kind == "operative" and entry.get("end_unknown") and not unverified and not end:
         unverified = start
-    if (kind == "operative" and horizon and start <= horizon and locator
+    if (kind in ("operative", "deletion") and horizon and start and start <= horizon and locator
             and re.fullmatch(r"[0-9a-f]{64}", attachment["sha256"])
             and (not unverified or start < unverified) and (not end or start < end)):
         proof.append({"checked_through": horizon, "attachment_ordinal": attachment["ordinal"],
@@ -216,7 +217,8 @@ def succession_paths(members, revision_sources, revisions):
 
 
 def succession_link(member, path, effective):
-    return {"item_id": member["item_id"], "revision_id": member["revision_id"], "page_path": path,
+    return {"item_id": member["item_id"], "revision_id": member["revision_id"],
+            "page_path": path.split("#", 1)[0] + "#revision-" + member["revision_id"],
             "domain": member["domain"], "title_display": member["title_display"], "effective": effective}
 
 
@@ -311,6 +313,29 @@ def approved_book_record(document: dict, entry: dict, page: str, product_codes=(
     _, book_url, digest, offset, _ = BOOKS[series]
     version = document["version"]
     attachment, = document["attachments"]
+    if "book_pages" not in entry:
+        url = entry["source_url"]
+        allowed = {"title", "body", "action", "class_no", "class_header", "block_identity", "attachment_ordinal",
+                   "series", "series_label", "source_url", "notice_label", "valid_to", "status", "link_only", "hira_url"}
+        if (series != "hira_guideline" or entry.keys() != allowed or entry["body"] != "" or entry["link_only"] is not True
+                or not re.fullmatch(r"[0-9a-f]{64}", attachment["sha256"])
+                or not re.fullmatch(r"\d{4}-\d+:[0-9a-f]{16}", version["행정규칙일련번호"])
+                or version["행정규칙일련번호"].split(":", 1)[0] != version["발령번호"]
+                or entry["action"] not in ("수록 기준", "변경")
+                or entry["status"] != ("deleted" if entry["action"] == "삭제" else "in_force")
+                or urlsplit(url).path != "/rc/drug/insuadtcrtr/bbsView.do"
+                or any(url != value for value in (entry["hira_url"], attachment["hira_url"]))):
+            raise ValueError("심평원 공고의 링크 게시 허용 범위를 확인할 수 없습니다.")
+        official_endpoint(url)
+        codes = published_citations(criterion_citations(entry["title"], "", version["발령번호"]), product_codes)
+        return {
+            "key": entry["block_identity"], "title": entry["title"], "body": "", "action": entry["action"],
+            "class_no": entry["class_no"], "class_header": entry["class_header"], "effective_date": version["시행일자"],
+            "notice_number": version["발령번호"], "sequence": version["행정규칙일련번호"],
+            "source_name": attachment["original_name"], "hira_url": url, "page_path": page,
+            **{key: entry[key] for key in SERIES_FIELDS if key in entry},
+            **({"cited_codes": codes} if codes else {}),
+        }
     start, last = entry["book_pages"]
     expected_url = f"{book_url}#page={start + offset}"
     expected_fields = {
@@ -362,7 +387,57 @@ def note_source(source: dict, published: int, ledger_count: int | None, history:
                   published_unit=unit, ledger_unit=unit)
 
 
+def drug_date_members(rows, horizon):
+    gaps = {}
+    for claim in json.loads(DRUG_REFERENCE_GAPS.read_bytes()):
+        parse_date(claim["cutoff"])
+        key = claim["locator"], claim["attachment_sha256"]
+        gaps[key] = min(gaps.get(key, claim["cutoff"]), claim["cutoff"])
+    first = {}
+    for row in rows:
+        if row["valid_from"]:
+            first.setdefault(row["item_id"], row)
+    for row in rows:
+        source = row["source"]
+        start, end = row["valid_from"], row["valid_to"]
+        locator = source.get("locator")
+        if not (start and isinstance(locator, str) and re.fullmatch(r"\d+:\d+:.+", locator)):
+            continue
+        sequence, ordinal, item = locator.split(":", 2)
+        if not re.fullmatch(r"[0-9a-f]{64}", source["attachment_sha256"]):
+            continue
+        kind = ("deletion" if row["status"] == "deleted" else
+                "observation" if source.get("partial") else "operative")
+        unverified = min((successor.get("effective") or start for successor in
+                          source.get("unverified_successors", ())), default=None)
+        reviewed = gaps.get((locator, source["attachment_sha256"]))
+        if reviewed and start < reviewed and (not end or reviewed < end):
+            unverified = min(unverified or reviewed, reviewed)
+        if source.get("end_unknown") and not end and not unverified:
+            unverified = start
+        initial = first[row["item_id"]]
+        unknown = initial["action"] != "신설" or initial["source"].get("baseline_missing")
+        yield {
+            **({"known_from": initial["valid_from"]} if unknown else {}),
+            "item_id": item, "revision_id": sequence, "attachment_ordinal": int(ordinal),
+            "attachment_sha256": source["attachment_sha256"], "kind": kind, "valid_from": start,
+            "ledger_revision_id": row["revision_id"], "supersedes": row.get("supersedes"),
+            "valid_to": end, "unverified_from": unverified,
+            **({"partial": True} if source.get("partial") else {}),
+            "proof": [{"checked_through": horizon}] if kind in ("operative", "deletion") and start <= horizon else [],
+            "official_url": f"https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq={sequence}",
+            "notice_number": source["notice_no"], "action": row["action"],
+        }
+
+
+def snapshot_date_member(item, revision, day):
+    parse_date(day)
+    return {"item_id": item, "revision_id": revision, "kind": "snapshot", "valid_from": day,
+            "valid_to": None, "unverified_from": None, "proof": [{"checked_through": day}]}
+
+
 def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_count=0, as_of=None,
+                      drug_rows=(), collected_through=None, hira_reviewed_through=None,
                       reviewed_conflicts=None, reviewed_successions=None, product_codes=()):
     sources = load_registry()
     as_of = as_of or today_kst()
@@ -371,6 +446,29 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
                                                            series_documents) for entry in doc["entries"] if entry["class_no"]}
     paths = {identifier: f"criteria/{quote(slug)}.html" for identifier, slug in page_slugs(list(identifiers)).items()}
     members, books, revision_sources = {}, {}, {}
+    drug_sources = defaultdict(list)
+    for doc in publication.documents:
+        for entry in doc["entries"]:
+            if entry["class_no"]:
+                key = entry["block_identity"], doc["version"]["행정규칙일련번호"]
+                drug_sources[key].append((entry["attachment_ordinal"], entry.get("attachment_sha256")))
+    if collected_through:
+        parse_date(collected_through)
+    drug_horizon = min(as_of, collected_through) if collected_through else max(
+        (str(doc["version"].get("발령일자") or "") for doc in publication.documents), default="")
+    date_members = [member for member in drug_date_members(drug_rows, drug_horizon)
+                    if drug_sources.get((member["item_id"], member["revision_id"]), [])
+                    .count((member["attachment_ordinal"], member["attachment_sha256"])) == 1]
+    for member in date_members:
+        del member["attachment_sha256"]
+    if hira_reviewed_through and hira_reviewed_through <= as_of:
+        for document in publication.hira_documents:
+            version = document["version"]
+            if not version["시행일자"] or version["시행일자"] > hira_reviewed_through:
+                continue
+            for entry in document["entries"]:
+                date_members.append(snapshot_date_member(entry["block_identity"], version["행정규칙일련번호"],
+                                                         hira_reviewed_through))
     benefit_note = notes.get(BENEFIT_SERIES, {})
     horizon = None
     if benefit_note:
@@ -397,6 +495,33 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
                     raise ValueError("심평원 책자 게시 항목이 중복됩니다.")
                 books[key] = (record, str(document["version"].get("발령일자") or ""))
                 by_series[series].append(record)
+                if series == "hira_onc":
+                    continue
+                baseline = record.get("baseline_date")
+                if baseline and baseline <= as_of and not record.get("partial"):
+                    member = snapshot_date_member(item, record["sequence"], baseline)
+                    effective = notes[series].get("dated_book", {}).get(item)
+                    if effective and effective <= as_of and effective != baseline:
+                        parse_date(effective)
+                        member["proof"].append({"checked_through": effective})
+                    date_members.append(member)
+                elif not baseline:
+                    start = record["effective_date"]
+                    end = record["valid_to"] or None
+                    parse_date(start)
+                    checked = min(as_of, serialize_date(parse_date(end) - timedelta(days=1))) if end else start
+                    if start <= as_of:
+                        date_members.append({
+                            "item_id": item, "revision_id": record["sequence"], "valid_from": start, "valid_to": end,
+                            "kind": "deletion" if record["status"] == "deleted" else "operative",
+                            "known_from": start, "unverified_from": None, "proof": [{"checked_through": checked}],
+                            "official_url": record["source_url"], "notice_number": record["notice_number"],
+                        })
+    for rows in (by_series["hira_guideline"],):
+        approved_groups = {(row["key"], row["title"], row["class_header"])
+                           for row in rows if row.get("book_pages")}
+        if any((row["key"], row["title"], row["class_header"]) not in approved_groups for row in rows):
+            raise ValueError("심평원 공고가 검증한 책자 항목에 연결되지 않습니다.")
     if benefit_note or members:
         if reviewed_conflicts is None:
             reviewed_conflicts = json.loads(HISTORY_CONFLICTS.read_bytes())
@@ -405,6 +530,16 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
             reviewed_successions = json.loads(BENEFIT_SUCCESSIONS.read_bytes())
         adopt_benefit_successions(members, revision_sources, validate_credential_fields(reviewed_successions),
                                   reviewed_conflicts)
+    by_item = defaultdict(list)
+    for member in members.values():
+        by_item[member["item_id"]].append(member)
+    for versions in by_item.values():
+        earliest = min(versions, key=lambda row: row["valid_from"] or "")
+        _, entry = revision_sources[earliest["revision_id"]]
+        established_creation = any("predecessor" in member for member in versions)
+        if not established_creation and (entry["action"] != "신설" or not earliest["proof"]):
+            for member in versions:
+                member["known_from"] = earliest["valid_from"] or member["valid_from"]
     by_id = {source["id"]: source for source in sources}
     for source in sources:
         note_source(source, 0, 0 if source["collect_mode"] == "uncollected" else None,
@@ -423,7 +558,7 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
         source = by_id[family]
         date = max(row["baseline_date"] for row in by_series[series] if row.get("baseline_date"))
         rows = by_series[series]
-        dated = sum(bool(row.get("notice_url")) for row in rows)
+        dated = sum(bool(row.get("notice_url")) or not row.get("book_pages") for row in rows)
         history = (f"확인한 책자 1판 · 공고 연결 {dated:,}건 · 나머지 해당일 확인 불가" if dated
                    else "확인한 책자 1판 · 이전 및 이후 이력 미수록")
         note_source(source, len(rows), notes[series]["ledger_rows"], history, "공고·책자 링크" if dated else "책자 링크",
@@ -448,7 +583,7 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
         if count:
             sources.append(supplemental)
     view = {"schema_version": 1, "as_of": as_of, "sources": sources,
-            "benefit_members": [members[key] for key in sorted(members)]}
+            "benefit_members": [members[key] for key in sorted(members)], "date_members": date_members}
     view["build_id"] = sha256(canonical_json([view, [books[key] for key in sorted(books)]])).hexdigest()
     validate_credential_fields(view)
     return canonical_json(view), books
@@ -524,6 +659,17 @@ def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, st
             raise ValueError("보험급여 개정의 검색 색인 연결이 일치하지 않습니다.")
     if any(unquote(row["page_path"]) not in approved for row in chain(benefit_rows, projected_books)):
         raise ValueError("게시할 급여기준 이력 페이지가 없습니다.")
+    drug_sources = Counter(
+        (row["key"], row["sequence"], row["coverage_ordinal"]) for row in rows if "coverage_ordinal" in row
+    )
+    bound = set()
+    for member in view.get("date_members", ()):
+        if "attachment_ordinal" not in member:
+            continue
+        key = member["item_id"], member["revision_id"], member["attachment_ordinal"]
+        if drug_sources[key] != 1 or key in bound:
+            raise ValueError("약제 개정과 첨부 출처의 연결이 일치하지 않습니다.")
+        bound.add(key)
     documents = json.loads((staged / "documents-index.json").read_bytes())
     drug_rows = [row for row in rows if not row.get("series")]
     counts = {"37382": sum(not row.get("hira_url") for row in drug_rows),

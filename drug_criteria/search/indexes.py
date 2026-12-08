@@ -74,7 +74,7 @@ def build_index(documents: list[dict], names: dict[str, dict] | None = None, *,
 
 # Fields the search page reads. Hashes and the other bookkeeping fields stay in the SQLite snapshot.
 CRITERIA_INDEX_FIELDS = ("key", "title", "body", "action", "class_no", "class_header", "effective_date", "notice_number",
-                         "sequence", "source_name", "aliases", "hira_url", "table_views", "cited_codes", *SERIES_FIELDS)
+                         "sequence", "source_name", "coverage_ordinal", "aliases", "hira_url", "table_views", "cited_codes", *SERIES_FIELDS)
 DOCUMENT_INDEX_FIELDS = ("title", "body", "role", "ordinal", "effective_date", "notice_number", "sequence",
                          "table_views", "annex_path", "source_page", "attribution", "source_ordinal", "publisher",
                          "has_source_figure", "source_url")

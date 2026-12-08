@@ -12,6 +12,7 @@ from drug_criteria.search.products import product_index
 from drug_criteria.search.product_shards import product_shards
 from drug_criteria.site.annex import annex_pages
 from drug_criteria.site.assets import SITE_FILES, copy_static_files, static_files
+from drug_criteria.site.changes import FEED, PAGE, atom_feed, change_page, revision_changes
 from drug_criteria.site.coverage import coverage_page
 from drug_criteria.site.criterion import criteria_page, criterion_catalog, criterion_pages
 from drug_criteria.site.data import annex_documents, criteria_groups
@@ -30,6 +31,11 @@ def project_output(inputs: SiteInputs, emit, *, lookup=None, books=None):
     mfds_rows, mfds_build = project_mfds(inputs.mfds_items, lambda path, content: emit(f"mfds/{path}", content))
 
     drug_groups = criteria_groups(criteria_documents)
+    for editions in drug_groups:
+        for row in editions:
+            locator = f'{row["sequence"]}:{row["attachment_ordinal"]}:{row["identity"]}'
+            if restored := inputs.restored_drug_text.get((locator, row["attachment_sha256"])):
+                row["operative_body"] = restored
     names = criteria_names(drug_groups, [product_summary(item) for _, item in inputs.mfds_items or ()])
     groups = [*drug_groups, *criteria_groups(inputs.series_documents)]
     catalog = criterion_catalog(groups, inputs.class_headings)
@@ -43,7 +49,20 @@ def project_output(inputs: SiteInputs, emit, *, lookup=None, books=None):
         slugs = page_slugs(identifiers)
         new_paths = {entry["block_identity"]: f"criteria/{quote(slugs[entry['block_identity']])}.html"
                      for document in inputs.series_documents for entry in document["entries"] if entry["class_no"]}
+    coverage = json.loads(inputs.coverage) if inputs.coverage is not None else None
+    members = None
+    drug_editions = set()
+    if coverage:
+        members = {}
+        for row in (*coverage["benefit_members"], *coverage.get("date_members", ())):
+            key = row["item_id"], row["revision_id"]
+            if "attachment_ordinal" in row:
+                drug_editions.add(key)
+                key = (*key, row["attachment_ordinal"])
+            members[key] = row
     for record in index:
+        if (record["key"], record["sequence"]) in drug_editions:
+            record["coverage_ordinal"] = record["ordinal"]
         if record["key"] in new_paths:
             record["page_path"] = new_paths[record["key"]]
     product_codes = {row["insurance_code"].lower() for row in inputs.hira_products}
@@ -60,13 +79,11 @@ def project_output(inputs: SiteInputs, emit, *, lookup=None, books=None):
         product_bytes = product_shards(products, emit)
         product_digest = sha256(product_bytes).hexdigest()
         emit(PRODUCT_INDEX_FILE, product_bytes)
-    coverage = json.loads(inputs.coverage) if inputs.coverage is not None else None
     if coverage is not None:
         emit("coverage/phase1.json", inputs.coverage)
 
     footer = latest_notice_label(inputs.documents) + last_success_label(inputs.last_success_date)
-    members = {(row["item_id"], row["revision_id"]): row for row in coverage["benefit_members"]} if coverage else None
-    book_pages = approved_book_pages(books, inputs) if books is not None else {}
+    book_pages = approved_book_pages(books, inputs, members) if books is not None else {}
     for path, page in criterion_pages(groups, catalog, footer, names, members):
         emit(path, book_pages.pop(path, page).encode())
     if book_pages:
@@ -76,6 +93,10 @@ def project_output(inputs: SiteInputs, emit, *, lookup=None, books=None):
     for path, page in page_redirects(catalog, inputs.redirects):
         emit(path, page.encode())
     latest_notice = latest_notice_date(inputs.documents)
+    as_of = coverage["as_of"] if coverage else "19700101"
+    changes = revision_changes(groups, catalog, members or {}, as_of)
+    emit(PAGE, change_page(changes))
+    emit(FEED, atom_feed(changes, as_of))
     for path, content in crawler_files([(SITE_URL, latest_notice)] +
                                       [(SITE_URL + entry["path"], entry["lastmod"]) for entry in catalog]):
         emit(path, content.encode())
@@ -117,7 +138,7 @@ def build_output(public: Path, inputs: SiteInputs, *, lookup=None) -> tuple[int,
     return counts
 
 
-def approved_book_pages(books: dict, inputs: SiteInputs) -> dict[str, str]:
+def approved_book_pages(books: dict, inputs: SiteInputs, members: dict | None = None) -> dict[str, str]:
     groups = defaultdict(list)
     for row, notice_date in books.values():
         groups[row["page_path"]].append({
@@ -130,7 +151,7 @@ def approved_book_pages(books: dict, inputs: SiteInputs) -> dict[str, str]:
         records.sort(key=lambda row: (row["effective_date"], row["sequence"]), reverse=True)
         newest = records[0]
         page = criteria_page(newest, records, path, heading=f'{newest["title"]} · {newest["series_label"]}',
-                             class_label=newest["class_header"], coverage_members={}, notice_paths=paths)
+                             class_label=newest["class_header"], coverage_members=members or {}, notice_paths=paths)
         pages[unquote(path)] = page.replace(FOOTER_LABEL_PLACEHOLDER, footer) + "\n"
     return pages
 

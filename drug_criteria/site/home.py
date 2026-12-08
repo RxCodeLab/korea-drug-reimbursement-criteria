@@ -10,7 +10,7 @@ from drug_criteria.contracts.criteria_constants import ACTION_LABELS, FORM_SUFFI
 from drug_criteria.contracts.site_series import SERIES_LABELS
 from drug_criteria.search.names import PRODUCT_STRIPPED, iso_date, title_head
 from drug_criteria.site.assets import ASSETS, compact_css, search_script
-from drug_criteria.site.coverage import DATE_CONTROL, benefit_catalog, coverage_style, date_script, scope_markup
+from drug_criteria.site.coverage import benefit_catalog, coverage_style, date_control, date_script, scope_markup
 from drug_criteria.site.metadata import FOOTER_LABEL_PLACEHOLDER, json_ld, latest_effective_date, social_meta
 from drug_criteria.site.urls import DB_DOWNLOAD_URL, SITE_NAME, SITE_URL
 
@@ -31,7 +31,7 @@ __INTRO__
 <section id="search-filters" aria-label="검색 결과 필터" hidden></section>
 <div id="results"></div><div id="section-recovery"></div></main>
 <aside id="search-resources">__DRUG_CATALOG____SERIES_CATALOG____HIRA_PRODUCT_SOURCE__<p id="catalog-stats" class="meta"></p></aside>
-<footer>__FOOTER_LABEL__<a href="https://github.com/RxCodeLab/korea-reimbursement-criteria">데이터 수집·검증 과정 보기</a></footer>
+<footer>__FOOTER_LABEL__<a href="https://github.com/RxCodeLab/korea-reimbursement-criteria">데이터 수집·검증 과정 보기</a>__CHANGE_LINKS__</footer>
 __COVERAGE_SCRIPT__<script>
 __SEARCH_JS__
 </script></body></html>'''
@@ -151,6 +151,7 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
         digest = sha256(coverage_bytes).hexdigest()
         head += f'\n<meta name="coverage-phase1" content="coverage/phase1.json" data-sha256="{digest}">'
         scope = scope_markup(coverage)
+    head += '\n<link rel="alternate" type="application/atom+xml" title="월별 급여기준 변경" href="changes/atom.xml">'
     if lookup_bytes is not None:
         digest = sha256(lookup_bytes).hexdigest()
         head += f'\n<meta name="search-lookup" content="search-lookup.json" data-sha256="{digest}">'
@@ -161,7 +162,7 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
         .replace("__SCOPE__", scope)
         .replace("__HIRA_PRODUCT_SOURCE__", (f'<p class="meta">약가기준 출처 <a href="{SOURCE_PAGE}">'
                                              f'{SOURCE_CREDIT}</a></p>') if product_digest else "")
-        .replace("__DATE_CONTROL__", DATE_CONTROL if coverage is not None else "")
+        .replace("__DATE_CONTROL__", date_control(search=True) if coverage is not None else "")
         .replace("__COVERAGE_STYLE__", coverage_style() if coverage is not None else "")
         .replace("__COVERAGE_SCRIPT__", date_script() if coverage is not None else "")
         .replace("__MAIN_TITLE__", "급여기준 변경 이력 검색" if notes else SITE_NAME)
@@ -175,6 +176,8 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
         .replace("__MFDS_BUILD__", json.dumps(mfds_build))
         .replace("__PRODUCT_SUFFIXES__", json.dumps(product_suffixes, ensure_ascii=False, separators=(",", ":")))
         .replace(FOOTER_LABEL_PLACEHOLDER, footer_label)
+        .replace("__CHANGE_LINKS__", ' · <a href="changes/index.html" data-coverage-link>월별 급여기준 변경</a>'
+                 ' · <a href="changes/atom.xml">Atom 피드</a>')
         .replace("__DRUG_CATALOG__", static_drug_list([entry for entry in catalog if not entry.get("series")],
                                                      label="약제 기준 목록" if notes else "전체 수록 기준 목록",
                                                      coverage=coverage is not None))

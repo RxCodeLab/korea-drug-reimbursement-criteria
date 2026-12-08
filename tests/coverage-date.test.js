@@ -44,7 +44,7 @@ test('notice intervals keep earlier proved wording and deletion gaps like the Py
   const deletion={kind:'deletion',valid_from:'20260101',valid_to:'',unverified_from:'',conflicts:[],proof:[{checked_through:'20261207'}]};
   assert.equal(coverage.state(deletion,'20261207'),'종료');
   assert.equal(coverage.state(deletion,'20261208'),'해당일 확인 불가');
-  assert.equal(coverage.state({...deletion,proof:[]},'20261208'),'종료');
+  assert.equal(coverage.state({...deletion,proof:[]},'20261208'),'해당일 확인 불가');
   assert.equal(coverage.state({...member,proof:[{checked_through:'20260331'}]},'20260401'),'해당일 확인 불가');
 });
 
@@ -56,6 +56,14 @@ test('the search overlay binds each revision by series and exact identity',()=>{
   assert.equal(coverage.forRecord({...record,sequence:'214:def'},members),second);
   assert.equal(coverage.forRecord({...record,series:'hira_onc'},members),undefined);
   assert.equal(coverage.forRecord({...record,key:'other'},members),undefined);
+  const date='20251001';
+  const book={kind:'snapshot',valid_from:date,proof:[{checked_through:date}]};
+  const revision={series:'hira_onc',key:'hira_onc:item',sequence:'2025-210:edition'};
+  members.set(coverage.memberKey(revision.key,revision.sequence),book);
+  assert.equal(coverage.forRecord(revision,members),book);
+  assert.equal(coverage.state(book,date),'시행 중');
+  assert.equal(coverage.state(book,'20251002'),'해당일 확인 불가');
+  assert.equal(coverage.state({...book,proof:[]},date),'해당일 확인 불가');
 });
 
 function datePage(search='', time='2026-12-05T14:59:59Z', links=[], path='/'){
@@ -250,4 +258,17 @@ test('on a chosen care date the primary notice is the step in force on that date
   assert.deepEqual(targets.map(target=>target.textContent),
     ['2026-04-02 시행','공고 제2026-88호','공고 제2026-88호 원문 (심평원 게시판)']);
   assert.equal(targets[2].attributes.href,'https://www.hira.or.kr/b?no=2');
+});
+
+test('Atosiban deletion expires at reinstatement and respects the evidence horizon', () => {
+  const proof = [{checked_through: '20261208'}];
+  const removed = {kind: 'deletion', valid_from: '20250701', valid_to: '20251001', proof};
+  const reinstated = {kind: 'operative', valid_from: '20251001', valid_to: null, proof};
+  const cases = {'20250630': '해당일 확인 불가', '20250701': '종료', '20250930': '종료',
+    '20251001': '해당일 확인 불가', '20261209': '해당일 확인 불가'};
+  for (const [day, label] of Object.entries(cases)) assert.equal(coverage.state(removed, day), label, day);
+  assert.equal(coverage.state(reinstated, '20251001'), '시행 중');
+  assert.equal(coverage.state(reinstated, '20261209'), '해당일 확인 불가');
+  assert.equal(coverage.state({...removed, valid_to: null}, '20261208'), '종료');
+  assert.equal(coverage.state({...removed, valid_to: null}, '20261209'), '해당일 확인 불가');
 });

@@ -5,13 +5,14 @@ import re
 from html import escape as html_escape
 from urllib.parse import quote, unquote
 
+from drug_criteria.contracts.coverage_dates import notice_fragment, revision_fragment, revision_member
 from drug_criteria.contracts.site_series import (
     attachment_label, book_page_label, notice_heading, notice_history_lines, notice_member, series_evidence,
     series_revision_date,
 )
 from drug_criteria.search.names import HANGUL, iso_date, title_head
 from drug_criteria.site.assets import ASSETS, compact_css
-from drug_criteria.site.coverage import DATE_CONTROL, coverage_style, date_script, state_markup
+from drug_criteria.site.coverage import coverage_style, date_control, date_script, state_markup
 from drug_criteria.site.metadata import FOOTER_LABEL_PLACEHOLDER, json_ld, social_meta
 from drug_criteria.site.presentation.body import criterion_body_html
 from drug_criteria.site.urls import REPO_URL, SITE_NAME, SITE_URL, official_hira_url, page_slugs
@@ -60,10 +61,6 @@ def successor_markup(step, paths):
     return f' (대체 요법: {link}{scope})'
 
 
-def revision_anchor(number):
-    return f"revision-{number}"
-
-
 def succession_markup(link) -> str:
     relation, target = link
     effective = target["effective"]
@@ -85,20 +82,23 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                   heading: str | None = None, class_label: str | None = None, *,
                   coverage_members: dict | None = None, notice_paths: dict | None = None) -> str:
     title = newest["title"]
+    series = newest.get("series")
     members = coverage_members or {}
     def member_for(record):
-        if record.get("series") == "mohw_benefit":
-            return members.get((record["identity"], record["sequence"].rsplit(":", 1)[-1]))
-        return None
+        return notice_member(record) if record.get("series") == "hira_onc" else revision_member(record, members)
+
+    edition_members = [member_for(record) for record in items]
+    fragments = [revision_fragment(record, member) for record, member in zip(items, edition_members, strict=True)]
+    chain = {member["ledger_revision_id"]: index for index, member in enumerate(edition_members)
+             if member and member.get("ledger_revision_id")}
 
     layout = coverage_members is not None
     current = member_for(newest)
     succession_links = [(relation, member[relation]) for member in map(member_for, items) if member is not None
                         for relation in ("predecessor", "successor") if relation in member] if layout else []
-    if current is not None:
+    if current is not None and series == "mohw_benefit":
         heading = f'{current["title_display"]} · {newest["series_label"]}'
     heading = heading or page_heading(title_head(title) or title, names)
-    series = newest.get("series")
     description = page_description(items, names)
     crumb = html_escape(class_label or newest["class_header"] or "[" + newest["class_no"] + "]")
     site_name = "급여기준 변경 이력 검색" if series else SITE_NAME
@@ -134,10 +134,11 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         f'{crumb}</nav>',
         f"<main><h1>{html_escape(title)}</h1>",
     ]
-    if current is not None:
-        parts.append('<p class="meta"><a href="../coverage/index.html" data-coverage-link>수록 범위</a></p>' + DATE_CONTROL)
+    if current is not None and series == "mohw_benefit":
+        parts.append('<p class="meta"><a href="../coverage/index.html" data-coverage-link>수록 범위</a></p>'
+                     + date_control(benefit=True))
     elif layout:
-        parts.append(DATE_CONTROL.replace("보험급여 기준 이력에 적용", "진료일 기준"))
+        parts.append(date_control())
     if layout:
         sections = [("criterion-current", "기준")]
         if len(items) > 1:
@@ -156,8 +157,8 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         parts.extend(succession_markup(link) for link in succession_links)
     if not layout and series and len(items) > 1:
         revisions = "".join(
-            f'<li><a href="#{revision_anchor(i)}">{revision_date(record)}</a></li>'
-            for i, record in enumerate(items, 1)
+            f'<li><a href="#{fragment}">{revision_date(record)}</a></li>'
+            for fragment, record in zip(fragments, items, strict=True)
         )
         parts.append(f'<details class="catalog"><summary>시행일별 이력 {len(items)}건</summary><ul>{revisions}</ul></details>')
     context = []
@@ -174,8 +175,10 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             + (f" · 허가 품목: {brands} 등" if brands else "")
             + f'</p><p class="ingredient-search"><a href="../?q={quote(query)}">이 성분으로 검색</a></p>'
         )
+    any_diffs = False
     for number, record in enumerate(items, 1):
-        date = record["effective_date"]
+        member = member_for(record)
+        date = (member["valid_from"] if member and member["kind"] != "snapshot" and series != "hira_onc" else record["effective_date"]) or ""
         hira = bool(record.get("hira_url"))
         notice_url = ("https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq="
                       + quote(str(record["sequence"])))
@@ -186,7 +189,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         if series:
             notice_url = official_hira_url(record["source_url"]) if hira else record["source_url"]
             source_label = (f'{book_page_label(record)} · 심평원 PDF 원문'
-                            if record.get("book_pages") else "보건복지부 보험급여 고시 원문")
+                            if record.get("book_pages") else "심평원 공고 원문" if hira else "보건복지부 보험급여 고시 원문")
         source = (f'<a href="{html_escape(notice_url)}" target="_blank" rel="noopener">{html_escape(source_label)}</a>'
                   if notice_url else html_escape(source_label))
         history_html = ""
@@ -196,17 +199,28 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                       f'{html_escape(notice_heading(record))} 원문 (심평원 게시판)</a>'
                       + (f' · {source}' if record.get("book_pages") else ""))
             steps = "".join(
-                f'<li>{html_escape(line)}{successor_markup(step, notice_paths)} '
+                f'<li id="{notice_fragment(step)}">{html_escape(line)}{successor_markup(step, notice_paths)} '
                 f'<a href="{html_escape(official_hira_url(step["url"]))}" '
                 f'target="_blank" rel="noopener">게시판</a></li>'
                 for line, step in zip(notice_history_lines(record, iso_date, successor=False), record["notice_history"]))
             history_html = (f'<details class="catalog notice-history"><summary>공고별 이력 '
                             f'{len(record["notice_history"])}건</summary><ul>{steps}</ul></details>') if steps else ""
-        revision_id = revision_anchor(number)
-        member = member_for(record)
+        revision_id = fragments[number - 1]
+        legacy_anchor = f'<span id="revision-{number}"></span>'
         raw_body = record["body"]
         body, has_sections = ("", False) if record.get("link_only") else criterion_body_html(
             record, hira, revision_id, record["title"])
+        operative = (f'<pre hidden data-operative-text>\n{html_escape(record["operative_body"])}</pre>'
+                     if "operative_body" in record else "")
+        incomplete = ' data-operative-incomplete' if record.get("partial") or (member and member.get("partial")) else ""
+        diff = ""
+        preceding = chain.get(member.get("supersedes")) if chain and member else None
+        if not chain and number < len(items):
+            preceding = number
+        if preceding is not None and not (record.get("link_only") or items[preceding].get("link_only")):
+            diff = (f'<details class="revision-diff" data-diff-previous="{fragments[preceding]}">'
+                    '<summary>직전 개정과 비교</summary></details>')
+            any_diffs = True
         revision_title = (f'<p class="revision-title">{html_escape(record["title"])}</p>'
                           if not layout and record["title"] != title else "")
         back_link = ""
@@ -228,7 +242,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         stepped = bool(series and record.get("notice_url"))
         role = ' data-notice-role="notice"' if stepped else ""
         notice_html = f'<span class="revision-date"{role}>{html_escape(notice)}</span> ' if notice else ""
-        effective = revision_date(record)
+        effective = revision_date({**record, "effective_date": date})
         date_role = ' data-notice-role="date"' if stepped else ""
         scope = " data-notice-scope" if stepped else ""
         evidence = series_evidence(record, iso_date) if series else []
@@ -245,7 +259,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         recent = (f'<span>최근 개정 {html_escape(iso_date(newest["effective_date"]))} 시행</span>'
                   if number == 1 and record is not newest else "")
         heading_html = (
-            f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date"{date_role}>{html_escape(effective)}</span> '
+            f'<h2 id="{revision_id}" tabindex="-1">{legacy_anchor}<span class="revision-date"{date_role}>{html_escape(effective)}</span> '
             f'{notice_html}<span class="revision-badges">{badge}</span>{recent}</h2>'
         )
         if layout:
@@ -253,7 +267,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             edition_title = (f'<span class="edition-title">{html_escape(record["title"])}</span>'
                              if len(items) > 1 else "")
             heading_html = (
-                f'<h3 id="{revision_id}" tabindex="-1">{edition_title}'
+                f'<h3 id="{revision_id}" tabindex="-1">{legacy_anchor}{edition_title}'
                 f'<span class="edition-date"><span{date_role}>{html_escape(effective)}</span>{evidence_badge} '
                 f'{notice_html}</span>'
                 f'<span class="revision-badges">{badge}</span>{recent}</h3>'
@@ -266,10 +280,10 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             heading_html = ""
         parts.append(
             f'<article{scope} data-title="{html_escape(record["title"])}" data-date="{html_escape(date)}" '
-            f'data-notice="{html_escape(record["notice_number"])}" data-url="{html_escape(notice_url)}">'
+            f'data-notice="{html_escape(record["notice_number"])}" data-url="{html_escape(notice_url)}"{incomplete}>'
             f"{heading_html}"
             f'{revision_title}<p class="meta">{source}</p>{attachment}{credit_html}{evidence_html}{history_html}'
-            f'{body}{back_link}</article>'
+            f'{diff}{operative}{body}{back_link}</article>'
         )
         if layout:
             parts.append("</details>")
@@ -307,6 +321,9 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         parts.append(f'<script>{(ASSETS / "criterion-layout.js").read_text(encoding="utf-8")}</script>')
         if succession_links:
             parts.append(f'<script>{(ASSETS / "criterion-succession.js").read_text(encoding="utf-8")}</script>')
+    if any_diffs:
+        parts.append('<script>' + '\n'.join((ASSETS / file).read_text(encoding="utf-8")
+                                             for file in ("revision-diff-core.js", "revision-diff.js")) + '</script>')
     parts.append("</body></html>")
     return chr(10).join(parts)
 
@@ -353,8 +370,8 @@ def criterion_catalog(groups: list[list[dict]], class_headings: dict[str, str]) 
 
 def criterion_history(groups, catalog):
     pages = {entry["identity"]: entry["path"] for entry in catalog}
-    revisions = {record["sequence"].rsplit(":", 1)[-1]: f"{pages[record['identity']]}#{revision_anchor(number)}"
-                 for group in groups for number, record in enumerate(group, 1)}
+    revisions = {record["sequence"].rsplit(":", 1)[-1]: f"{pages[record['identity']]}#{revision_fragment(record)}"
+                 for group in groups for record in group}
     return pages, revisions
 
 

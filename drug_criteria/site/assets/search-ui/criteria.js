@@ -1,5 +1,5 @@
 let revisionId=0;
-const revisionKey=record=>JSON.stringify([record.key,record.sequence,record.effective_date]);
+const revisionKey=record=>JSON.stringify([record.key,record.sequence,record.effective_date,record.coverage_ordinal]);
 const criterionParts=new WeakMap();
 const baseCriteria=new WeakMap();
 function officialHiraUrl(url){
@@ -21,19 +21,14 @@ function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
   if(hira&&!record.series)badges.append(badge('수록 기준'));
   else if(!hira&&latest&&record.effective_date)badges.append(badge('최신','latest'));
   if(!hira||!record.series&&record.action!=='기준')badges.append(badge(actionLabel(record.action),record.action));
-  const member=record.coverageMember||(record.notice_deleted&&!record.effective_date?{kind:'deletion',
-    valid_from:record.notice_deleted,valid_to:'',unverified_from:'',conflicts:[],
-    proof:record.notice_checked_through?[{checked_through:record.notice_checked_through}]:[]}:null)||(record.notice_checked_through&&record.effective_date?{kind:'operative',
-    valid_from:record.effective_date,valid_to:record.valid_to||'',unverified_from:'',conflicts:[],
-    proof:[{checked_through:record.notice_checked_through}],earlier_unknown:Boolean(record.notice_earlier_unknown),
-    intervals:record.notice_intervals||[]}:null);
+  const member=careDateMember(record);
   const steps=(record.notice_history||[]).filter(step=>['최초 수록','문구 시행','전부개정 문구 시행','변경','삭제'].includes(step.kind))
     .map(({effective_date,notice,url,kind})=>({effective_date,notice,url,...(kind==='삭제'?{kind}:{})}));
   let state;
   if(member){
     state=el('span',undefined,'coverage-state');
     Object.assign(state.dataset,{coverageState:'',kind:member.kind,start:member.valid_from||'',
-      end:member.valid_to||'',unverified:member.unverified_from||'',
+      end:member.valid_to||'',knownFrom:member.known_from||'',unverified:member.unverified_from||'',
       checked:member.proof.reduce((latest,item)=>item.checked_through>latest?item.checked_through:latest,''),conflicts:JSON.stringify(member.conflicts||[]),
       intervals:JSON.stringify(member.intervals||[])});
     if(member.earlier_unknown)state.dataset.earlierUnknown='true';
@@ -41,6 +36,7 @@ function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
       state.dataset.steps=JSON.stringify(steps);state.dataset.noticeLabel=record.notice_label||'공고';
       revision.dataset.noticeScope='';
     }
+    if(member.kind==='snapshot')state.dataset.points=member.proof.map(item=>item.checked_through).join(',');
     coverageDates.paintState(state);
     badges.append(state);
   }
@@ -48,7 +44,11 @@ function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
     const status=el('span','해당일 확인 불가','coverage-state');
     badges.append(status);
   }
-  if(filterHost&&primary)head.append(el('span',criterionRevisionDate(record),'criterion-care-date'),badges);
+  if(filterHost&&primary){
+    const member=record.coverageMember;
+    const dated=member?.valid_from&&member.kind!=='snapshot'?{...record,effective_date:member.valid_from}:record;
+    head.append(el('span',criterionRevisionDate(dated),'criterion-care-date'),badges);
+  }
   else head.append(versionHeader(record,' '),badges);
   if(state?.dataset.steps){
     const dates=head.querySelectorAll('.criterion-care-date,.revision-date');
@@ -198,13 +198,24 @@ function criterionNode(items){
   let earlier=null;
   if(items.length>1){
     const older=items.slice(1);
-    earlier=lazyDetails(el('summary',`이전 개정 ${older.length.toLocaleString()}건`),details=>{
+    const label=latest&&newest!==latest?'다른 개정':'이전 개정';
+    earlier=lazyDetails(el('summary',`${label} ${older.length.toLocaleString()}건`),details=>{
       for(const record of older)details.append(drawRevision(record));
     },'older');
     article.append(earlier);
   }
   criterionParts.set(article,{items,tier:items.tier,latest,heading,earlier,partsByRevision});
   return article;
+}
+function careDateMember(record){
+  return record.series==='hira_onc'?CoverageDate.noticeMember(record):record.coverageMember;
+}
+function activeOnCareDate(record){
+  const member=careDateMember(record);
+  return Boolean(member&&CoverageDate.state(member,coverageDates.current())==='시행 중');
+}
+function dateFiltered(record){
+  return !coverageDates?.inForceOnly?.()||activeOnCareDate(record);
 }
 function effectiveSearchTerms(terms){
   return terms.map(phrase=>criteriaPhrase(phrase,data.hiraProducts.value?.aliases||{},data.lookup.value));
@@ -215,8 +226,27 @@ function filteredCriteria(terms){
   const records=(data.criteria.rows||[]).filter(record=>effective.some(term=>
     record.searchFields.some(field=>field.includes(term))||record.nameFields.some(field=>phraseIn(field,term)))
     ||brand&&titleNamesBrand(record.title,brand[0]));
-  return groupCriteria(records.filter(record=>matchesFilters(criterionFacets(record))),effective,
-    criteriaCandidates(effective),criterionRecordsOf,brand);
+  const candidates=criteriaCandidates(effective);
+  const exactEditions=new Map();
+  if(coverageDates?.inForceOnly?.()){
+    const code=codeKey(effective[0]||'')||effective[0];
+    for(const key of candidates.codes){
+      const editions=criterionRecordsOf(key).filter(record=>record.cited_codes?.includes(code)&&activeOnCareDate(record));
+      if(editions.length)exactEditions.set(key,editions);
+    }
+    candidates.codes=[...exactEditions.keys()];
+  }
+  const direct=records.filter(record=>dateFiltered(record)&&matchesFilters(criterionFacets(record))
+    &&(!exactEditions.has(record.key)||exactEditions.get(record.key).includes(record)));
+  for(const editions of exactEditions.values())for(const record of editions){
+    if(!direct.includes(record))direct.push(record);
+  }
+  const groups=groupCriteria(direct,effective,candidates,key=>criterionRecordsOf(key).filter(dateFiltered),brand);
+  if(coverageDates?.current?.())for(const items of groups){
+    const active=items.findIndex(activeOnCareDate);
+    if(active>0)items.unshift(items.splice(active,1)[0]);
+  }
+  return groups;
 }
 function countsComplete(){
   return data.criteria.state==='ready'&&data.documents.state==='ready'&&lookupSettled()&&hiraProductsSettled()&&
@@ -356,15 +386,16 @@ async function loadBenefitMembers(){
   if(hex!==coveragePin.dataset.sha256)throw new Error('수록 범위 자료의 버전이 다릅니다.');
   const view=JSON.parse(new TextDecoder().decode(bytes));
   if(view.schema_version!==1)throw new Error('수록 범위 자료 형식을 확인할 수 없습니다.');
-  return new Map(view.benefit_members.map(member=>[CoverageDate.memberKey(member.item_id,member.revision_id),member]));
+  return new Map([...view.benefit_members,...(view.date_members||[])].map(member=>
+    [CoverageDate.memberKey(member.item_id,member.revision_id,member.attachment_ordinal),member]));
 }
 function applyCriteria(){
   const {raw}=data.criteria;
   const {members}=data.coverage;
   const rows=raw.map(record=>{
     const member=members&&CoverageDate.forRecord(record,members);
-    if(member)return searchableCriterion({...record,title:member.title_display,
-      classDisplay:member.path_display.join(' › '),coverageMember:member});
+    if(member)return searchableCriterion({...record,title:member.title_display||record.title,
+      classDisplay:member.path_display?.join(' › '),coverageMember:member});
     if(!baseCriteria.has(record))baseCriteria.set(record,searchableCriterion(record));
     return baseCriteria.get(record);
   }),latest=new Map(),revisionsOf=new Map(),byKey=new Map();

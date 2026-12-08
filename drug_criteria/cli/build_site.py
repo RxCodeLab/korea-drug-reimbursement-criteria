@@ -8,7 +8,9 @@ from drug_criteria.contracts.site_series import SERIES_LABELS
 from drug_criteria.contracts.publication import (
     HiraPublicationError, PublicationInputError, PublicationRecords, SourceParagraphError,
 )
-from drug_criteria.infra.common import atomic_json, file_sha256, today_kst
+from drug_criteria.infra.common import atomic_json, file_sha256, today_kst, validate_credential_fields
+from drug_criteria.l1.drug_evidence import audit_current_references
+from drug_criteria.l1.mohw_drug import consolidate_notices, flag_reference_gaps, link_revisions
 from drug_criteria.parsing.documents import PARSER_VERSION
 from drug_criteria.site.build import approved_output, build_output
 from drug_criteria.site.inputs import load_site_inputs
@@ -16,6 +18,7 @@ from drug_criteria.site.publish import publish_output
 from drug_criteria.site.urls import page_slugs
 from drug_criteria.storage.criteria_db import IngestedWrapsError, database_snapshot, with_ingested_wraps
 from drug_criteria.storage.fingerprints import matches_ingest_run
+from drug_criteria.storage.l1 import read_json
 from drug_criteria.storage.normalized import load_normalized
 from drug_criteria.verify.book_text import BookText, record_texts, source_texts
 from drug_criteria.verify.coverage import assemble_coverage, book_metadata_texts, validate_staged
@@ -98,8 +101,20 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
             approved_spans = approved_criterion_spans(inputs, as_of) if phase1 else None
             lookup = lookup_builder(semantic_cache, semantic_threads, as_of, approved_spans)
         if phase1:
+            versions = data_root / "versions.json"
+            drug_rows = ()
+            if versions.is_file():
+                notices = read_json(versions)
+                histories, unplaced = consolidate_notices(notices, normalized, raw=data_root / "raw")
+                portal = data_root / "hira_portal" / "drug_items.json"
+                if portal.is_file():
+                    items = validate_credential_fields(read_json(portal)["items"])
+                    flag_reference_gaps(histories, audit_current_references(histories, items, notices), unplaced)
+                drug_rows = link_revisions(histories)
             coverage, books = assemble_coverage(publication, series_documents, series_notes, page_slugs,
-                                                mfds_count=len(inputs.mfds_items or ()),
+                                                mfds_count=len(inputs.mfds_items or ()), drug_rows=drug_rows,
+                                                collected_through=inputs.last_success_date,
+                                                hira_reviewed_through=inputs.hira_reviewed_through,
                                                 product_codes={row["insurance_code"].lower() for row in inputs.hira_products})
             restricted.allow(source_texts(publication.documents))
             restricted.allow(source_texts(publication.hira_documents))
@@ -107,7 +122,12 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
                                           if doc["entries"][0]["series"] == "mohw_benefit"))
             restricted.allow(book_metadata_texts(books))
             restricted.allow(record_texts([item for _, item in inputs.mfds_items or ()]))
-            inputs = replace(inputs, coverage=coverage)
+            restored = {
+                (row["source"]["locator"], row["source"]["attachment_sha256"]): row["text"]
+                for row in drug_rows if row["source"].get("restored_lines") and not row["source"].get("partial")
+            }
+            restricted.allow(restored.values())
+            inputs = replace(inputs, coverage=coverage, restored_drug_text=restored)
             approved = approved_output(inputs, books, lookup=lookup)
         counts = build_output(staged, inputs) if lookup is None else build_output(staged, inputs, lookup=lookup)
         if phase1:

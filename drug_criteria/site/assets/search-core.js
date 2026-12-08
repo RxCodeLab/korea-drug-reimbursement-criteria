@@ -116,9 +116,11 @@ function hiraProductResults(index,phrase){
 const classDisplayText=record=>typeof record.classDisplay==='string'?record.classDisplay:'';
 const searchableCriterion=record=>{
   const classDisplay=classDisplayText(record);
+  const member=record.coverageMember;
+  const effective=member?.valid_from&&member.kind!=='snapshot'?member.valid_from:record.effective_date;
   const searchFields=[
-    record.title,record.body,record.class_header||'',dateLabel(record.effective_date),
-    record.effective_date,criterionNoticeHeading(record),record.aliases||'',record.series_label||'',
+    record.title,record.body,record.class_header||'',dateLabel(effective),
+    effective,criterionNoticeHeading(record),record.aliases||'',record.series_label||'',
     record.baseline_date||'',dateLabel(record.baseline_date),classDisplay,
   ].map(normalizeSearchText);
   return {...record,classDisplay,searchFields,nameFields:[searchFields[0],searchFields[6]]};
@@ -577,6 +579,6 @@ function numberedLines(text){
     return(next===2&&!space?'':'\n')+number+'. ';
   }).replace(/^\n/,'');
 }
-return {queryShape,productQuery,compactName,hiraProductRoute,hiraProductGroups,productQueryKey,criteriaPhrase,brandQuery,titleNamesBrand,phraseIn,productsFirst,checkedProducts,hiraProductResults,MATCH_TIERS,TIER_LABELS,SIMILAR_NOTE,LOOKUP_LIMIT,lookupWords,checkedLookup,criterionCodePostings,lookupCandidates,aliasScores,termScores,exactTitleOrAlias,productBase,productBaseLabel,baseProductRows,groupRepresentative,shortProductName,numberedLines,MFDS_DETAIL_URL,GRAM_BUCKETS,searchTerms,NOTICE_TERM,FULL_INDEX_BLOCKS,MIN_PRODUCT_TERM,productTerms,gramsOf,gramBucket,candidateBlocks,mergeBlocks,productResults,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeading,baseName,brandName,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,ingredientParts,ingredientLabel,indicationGroups};
+return {codeKey,queryShape,productQuery,compactName,hiraProductRoute,hiraProductGroups,productQueryKey,criteriaPhrase,brandQuery,titleNamesBrand,phraseIn,productsFirst,checkedProducts,hiraProductResults,MATCH_TIERS,TIER_LABELS,SIMILAR_NOTE,LOOKUP_LIMIT,lookupWords,checkedLookup,criterionCodePostings,lookupCandidates,aliasScores,termScores,exactTitleOrAlias,productBase,productBaseLabel,baseProductRows,groupRepresentative,shortProductName,numberedLines,MFDS_DETAIL_URL,GRAM_BUCKETS,searchTerms,NOTICE_TERM,FULL_INDEX_BLOCKS,MIN_PRODUCT_TERM,productTerms,gramsOf,gramBucket,candidateBlocks,mergeBlocks,productResults,MFDS_GROUP_LIMIT,CRITERIA_LIMIT,TRUNCATED,dateLabel,criterionNoticeHeading,baseName,brandName,searchableCriterion,distinctClassHeader,byNewest,groupsBy,groupCriteria,buildMfdsIndex,matchMfds,materializeMfds,ingredientParts,ingredientLabel,indicationGroups};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=SearchCore;

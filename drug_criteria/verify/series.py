@@ -1,6 +1,6 @@
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date
 from hashlib import sha256
 from urllib.parse import urlsplit
@@ -15,6 +15,7 @@ from drug_criteria.infra.common import file_sha256, today_kst, validate_credenti
 from drug_criteria.l1.benefit_inputs import parse_notice
 from drug_criteria.l1.mohw_benefit import consolidate
 from drug_criteria.parsing.hira_dates import dates, notice_no
+from drug_criteria.parsing.hira_guideline import GuidelineBody, guideline_date
 from drug_criteria.parsing.hira_guideline_pdf import (
     GUIDELINE_BOOK, GUIDELINE_DIGEST, GUIDELINE_TITLE, GUIDELINE_URL, guideline_book_items,
 )
@@ -357,6 +358,81 @@ def notice_rows(latest, booked, dated):
             continue
         rows.append(new)
     return rows, unreadable
+def guideline_predecessor(body):
+    match = re.search(r"(?m)^\s*[■□○]?\s*(?:변경|개정)\s*전\s*공고(?:번호)?"
+                      r"(?:\s*\(시행일(?:자)?\))?\s*[:：]?[^\S\n]*(?:\n[^\S\n]*)?([^\n]+)", body)
+    if not match:
+        return None
+    reference = match[1]
+    number, day = notice_no(reference), guideline_date(reference)
+    return (number, day) if number and day else None
+
+
+def guideline_date_evidence(documents, revisions, predecessors, notice_urls):
+    by_title = defaultdict(list)
+    for row in revisions:
+        source = row["source"]
+        if (row["status"] == "in_force" and row["valid_from"] and source["notice_no"]
+                and not source.get("partial")
+                and source["locator"].get("date_basis") in (
+                    "본문 단독 시행일자", "관련근거와 일치하는 본문 시행일자")):
+            by_title[re.sub(r"\W+", "", row["title"])].append(row)
+    checkpoints, notices = {}, []
+    for doc in documents:
+        entry, = doc["entries"]
+        version = doc["version"]
+        rows = by_title[re.sub(r"\W+", "", entry["title"])]
+        matched = [row for row in rows if row["valid_from"] == version["시행일자"]
+                   and row["source"]["notice_no"] == version["발령번호"]]
+        if len(matched) != 1:
+            continue
+        anchor, = matched
+        item = entry["block_identity"]
+        checkpoints[item] = anchor["valid_from"]
+        eligible = {row["revision_id"]: row for row in rows
+                    if (row["source"]["notice_no"], row["source"].get("announcement_url")) in notice_urls}
+        if anchor["revision_id"] not in eligible:
+            continue
+        following, previous = {}, {}
+        for new_id, row in eligible.items():
+            candidates = [prior for prior in eligible.values() if prior["valid_from"] < row["valid_from"]
+                          and ((prior["revision_id"] == row["supersedes"] and prior["valid_to"] == row["valid_from"])
+                               or predecessors.get(new_id) == (prior["source"]["notice_no"], prior["valid_from"]))]
+            if len(candidates) == 1:
+                old_id = candidates[0]["revision_id"]
+                following.setdefault(old_id, []).append(new_id)
+                previous[new_id] = old_id
+        anchor_id = anchor["revision_id"]
+        chain = [anchor_id]
+        while current := previous.get(chain[0]):
+            if following[current] != [chain[0]]:
+                break
+            chain.insert(0, current)
+        while len(following.get(chain[-1], ())) == 1:
+            chain.append(following[chain[-1]][0])
+        if len(chain) == 1:
+            continue
+        del checkpoints[item]
+        for index, revision in enumerate(chain):
+            row = eligible[revision]
+            source = row["source"]
+            successor = eligible[chain[index + 1]] if index + 1 < len(chain) else None
+            end = successor["valid_from"] if successor else None
+            if row["valid_to"] and end and row["valid_to"] < end:
+                end = row["valid_to"]
+            number, url = source["notice_no"], source["announcement_url"]
+            notices.append({
+                "version": {"행정규칙일련번호": f"{number}:{revision}", "시행일자": row["valid_from"],
+                            "발령번호": number, "발령일자": source.get("issued") or source.get("posted") or ""},
+                "attachments": [{"ordinal": 1, "original_name": SERIES_LABELS["hira_guideline"],
+                                 "sha256": source["attachment_sha256"], "hira_url": url}],
+                "entries": [{key: entry[key] for key in ("title", "class_no", "class_header",
+                                                         "block_identity", "series", "series_label", "notice_label")}
+                            | {"body": "", "action": "변경" if revision in previous else "수록 기준",
+                               "attachment_ordinal": 1, "source_url": url, "hira_url": url,
+                               "valid_to": end or "", "status": "in_force", "link_only": True}],
+            })
+    return checkpoints, notices
 
 
 def load_series(data, series, *, hira_book_mode="links", record_book_text=None):
@@ -368,6 +444,7 @@ def load_series(data, series, *, hira_book_mode="links", record_book_text=None):
     ledger = items / f"{series}.jsonl"
     origins = hira_origins(data, series)
     revisions = set()
+    checked = []
     counts = Counter()
     latest = {}
     for row in read_jsonl(ledger):
@@ -390,6 +467,7 @@ def load_series(data, series, *, hira_book_mode="links", record_book_text=None):
         if key in revisions:
             raise ValueError(f"{series} 개정 ID 중복 ({row['revision_id']})")
         revisions.add(key)
+        checked.append(row)
         start, end = row["valid_from"], row["valid_to"]
         for value in (start, end, source.get("unverified_from")):
             if value is not None:
@@ -429,6 +507,20 @@ def load_series(data, series, *, hira_book_mode="links", record_book_text=None):
         for row in book_rows:
             record_book_text(row["text"])
     documents = [series_document(row, series, hira_book_mode=hira_book_mode) for row in book_rows]
+    if hira_book_mode == "links" and series == "hira_guideline":
+        root = data / "raw_hira"
+        predecessors = {}
+        for row in checked:
+            source = row["source"]
+            artifact = raw_hira_file(root, source["locator"]["artifact"])
+            raw = artifact.read_bytes()
+            if sha256(raw).hexdigest() == source["attachment_sha256"]:
+                predecessors[row["revision_id"]] = guideline_predecessor(GuidelineBody(raw.decode("utf-8", errors="replace")).body())
+        notice_urls = {(entry.get("notice_no"), entry["url"]) for entry in
+                       json.loads((root / "guideline_amendment.json").read_bytes())}
+        counts["dated_book"], notices = guideline_date_evidence(documents, checked, predecessors, notice_urls)
+        documents.extend(notices)
+        counts["review_only"] -= len(notices)
     counts["link_only"] = hira_book_mode == "links"
     if not documents:
         raise ValueError(f"{series} 원장이 비어 있습니다")

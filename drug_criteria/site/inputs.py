@@ -21,6 +21,8 @@ class SiteInputs:
     series_notes: dict[str, dict] = field(default_factory=dict)
     coverage: bytes | None = None
     hira_products: list[dict] = field(default_factory=list)
+    hira_reviewed_through: str = ""
+    restored_drug_text: dict = field(default_factory=dict)
 
 
 def read_last_success_date(path: Path) -> str:
@@ -37,7 +39,8 @@ def load_site_inputs(data_root: Path, *, publication: PublicationRecords | None 
                      series_notes: dict[str, dict] | None = None) -> SiteInputs:
     if publication is None:
         raise PublicationInputError()
-    validate_hira_documents(read_snapshot(data_root, required=include_hira), publication)
+    snapshot = read_snapshot(data_root, required=include_hira)
+    validate_hira_documents(snapshot, publication)
 
     names_path = data_root / CLASS_NAMES_PATH.name
     try:
@@ -52,7 +55,8 @@ def load_site_inputs(data_root: Path, *, publication: PublicationRecords | None 
         resolve_class_headings(publication.documents, names), redirects,
         read_last_success_date(data_root / "collection.json"),
         tuple(iter_mfds_records(items)) if items.is_dir() else None,
-        series_documents or [], series_notes or {}, hira_products=read_products(data_root),
+        series_documents or [], series_notes or {},
+        hira_reviewed_through=snapshot[1]["as_of"] if snapshot else "", hira_products=read_products(data_root),
     )
 
 

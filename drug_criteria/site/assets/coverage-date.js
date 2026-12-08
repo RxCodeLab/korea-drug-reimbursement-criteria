@@ -17,7 +17,10 @@ const CoverageDate=(()=>{
     const runs=member.intervals||[],within=([first,last])=>first<=value&&(!last||value<last);
     const horizon=member.proof.reduce((latest,item)=>item.checked_through>latest?item.checked_through:latest,'');
     if((runs.length||member.kind==='deletion')&&horizon&&horizon<value)return '해당일 확인 불가';
-    if(member.kind==='deletion')return start&&start<=value?'종료':'해당일 확인 불가';
+    if(member.kind==='snapshot')return member.proof.some(item=>item.checked_through===value)
+      ?'시행 중':'해당일 확인 불가';
+    if(member.kind==='deletion')return horizon&&start&&within([start,end],value)&&
+      (!member.unverified_from||value<member.unverified_from)?'종료':'해당일 확인 불가';
     if(runs.length){
       if(!runs.filter(span=>span.length===2).some(within)){
         if(runs.filter(span=>span.length>2).some(within))return '종료';
@@ -29,10 +32,20 @@ const CoverageDate=(()=>{
     }
     if(end&&end<=value)return '종료';
     if(member.kind!=='operative'||!start)return '해당일 확인 불가';
-    if(value<start)return member.earlier_unknown?'해당일 확인 불가':'시행 전';
+    if(value<start)return member.earlier_unknown||value<(member.known_from||'')?'해당일 확인 불가':'시행 전';
     if(member.conflicts?.some(([first,last])=>first<=value&&(!last||value<last)))return '이력 상충';
     if(member.unverified_from&&member.unverified_from<=value)return '해당일 확인 불가';
     return member.proof.some(item=>value<=item.checked_through)?'시행 중':'해당일 확인 불가';
+  }
+  function noticeMember(record){
+    if(record.series!=='hira_onc')return null;
+    const proof=record.notice_checked_through?[{checked_through:record.notice_checked_through}]:[];
+    if(record.notice_deleted&&!record.effective_date)return {
+      kind:'deletion',valid_from:record.notice_deleted,proof
+    };
+    if(!proof.length||!record.effective_date)return null;
+    return {kind:'operative',valid_from:record.effective_date,valid_to:record.valid_to,
+      earlier_unknown:Boolean(record.notice_earlier_unknown),intervals:record.notice_intervals,proof};
   }
   function noticeAt(steps,value){
     if(!valid(value)||!steps?.length)return null;
@@ -58,10 +71,10 @@ const CoverageDate=(()=>{
       else if(role==='link'){target.textContent=`${label} 제${step.notice}호 원문 (심평원 게시판)`;target.setAttribute('href',url);}
     }
   }
-  function memberKey(item,revision){return JSON.stringify(['mohw_benefit',item,revision])}
+  function memberKey(item,revision,ordinal){return JSON.stringify([item,revision,ordinal??null])}
   function forRecord(record,members){
-    if(record.series!=='mohw_benefit')return undefined;
-    return members.get(memberKey(record.key,record.sequence.split(':').at(-1)));
+    const revision=record.series==='mohw_benefit'?record.sequence.split(':').at(-1):record.sequence;
+    return members.get(memberKey(record.key,revision,record.coverage_ordinal))??members.get(memberKey(record.key,revision));
   }
   function init(){
     const input=document.getElementById('care-date'),initial=new URLSearchParams(location.search);
@@ -76,6 +89,7 @@ const CoverageDate=(()=>{
     const done=document.getElementById('care-date-done');
     const cancel=document.getElementById('care-date-cancel');
     const error=document.getElementById('care-date-error');
+    const inForceOnly=document.getElementById('in-force-only');
     const originalHrefs=new WeakMap(),listeners=[];
     function carry(anchor){
       if(!anchor)return;
@@ -87,16 +101,15 @@ const CoverageDate=(()=>{
       const params=new URLSearchParams(location.search);
       if(params.has('date'))url.searchParams.set('date',params.get('date'));
       if(params.has('q')&&!url.searchParams.has('q'))url.searchParams.set('q',params.get('q'));
-      for(const key of ['area','type','cancer','line']){
+      for(const key of ['area','type','cancer','line','in_force']){
         if(params.has(key)&&!url.searchParams.has(key))url.searchParams.set(key,params.get(key));
       }
       anchor.href=url.href;
     }
     function paintState(element){
-      const {kind,start,end,unverified,checked,conflicts,earlierUnknown,intervals}=element.dataset;
-      const text=state({kind,valid_from:start,valid_to:end,unverified_from:unverified,earlier_unknown:earlierUnknown==='true',
-                        conflicts:JSON.parse(conflicts||'[]'),intervals:JSON.parse(intervals||'[]'),
-                        proof:checked?[{checked_through:checked}]:[]},current());
+      const {kind,start,end,unverified,checked,conflicts,knownFrom,points,intervals,earlierUnknown}=element.dataset;
+      const text=state({kind,valid_from:start,valid_to:end,unverified_from:unverified,known_from:knownFrom,earlier_unknown:earlierUnknown==='true',
+                        conflicts:JSON.parse(conflicts||'[]'),intervals:JSON.parse(intervals||'[]'),proof:(points||checked||'').split(',').filter(Boolean).map(checked_through=>({checked_through}))},current());
       element.textContent=text;
       element.hidden=!text;
       element.dataset.active=String(text==='시행 중');
@@ -186,13 +199,23 @@ const CoverageDate=(()=>{
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDay()});
       refreshDay();
     }
+    if(inForceOnly){
+      inForceOnly.checked=initial.get('in_force')==='1';
+      inForceOnly.addEventListener('change',()=>{
+        const url=new URL(location.href);
+        if(inForceOnly.checked)url.searchParams.set('in_force','1');else url.searchParams.delete('in_force');
+        history.replaceState(null,'',url);
+        paint(false);
+      });
+    }
     const onLink=event=>carry(event.target.closest?.('a[href]'));
     document.addEventListener('click',onLink,true);
     document.addEventListener('auxclick',onLink,true);
     paint();
-    return {paintState,refreshLinks,carry,onChange:listener=>{listeners.push(listener);listener(current())}};
+    return {paintState,refreshLinks,carry,current,inForceOnly:()=>Boolean(inForceOnly?.checked),
+      onChange:listener=>{listeners.push(listener);listener(current())}};
   }
-  return {valid,today,iso,state,noticeAt,memberKey,forRecord,init};
+  return {valid,today,iso,state,noticeMember,noticeAt,memberKey,forRecord,init};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=CoverageDate;
 const coverageDate=typeof document==='undefined'?null:CoverageDate.init();

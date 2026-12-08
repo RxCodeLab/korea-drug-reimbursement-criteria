@@ -352,3 +352,111 @@ test('pagination restores an open card displaced by the overlay while focus is e
   assert.equal(restored.firstElementChild.textContent,'Alpha 049');
   assert.equal(details(restored).open,true);
 });
+
+test('in-force switch removes unsupported criterion cards from the rendered results', async () => {
+  const { createHash } = require('node:crypto');
+  const rows = [criterion, {...criterion, key: 'b', title: 'Alpha history'}];
+  const bytes = new TextEncoder().encode(JSON.stringify({schema_version: 1, benefit_members: [], date_members: [
+    {item_id: 'a', revision_id: '1', kind: 'operative', valid_from: '20260101',
+      proof: [{checked_through: '20261231'}]},
+  ]}));
+  const pin = {content: 'coverage/phase1.json', dataset: {sha256: createHash('sha256').update(bytes).digest('hex')}};
+  let enabled = false, update, day = '20260102';
+  const { document, run } = page('?q=Alpha', url => url === 'search-index.json' ? rows : [], {
+    pin, fetch: async () => ({ok: true, arrayBuffer: async () => bytes.buffer}),
+    controller: {current: () => day, inForceOnly: () => enabled,
+      onChange: callback => {update = callback}, paintState() {}, refreshLinks() {}},
+  }, {filters: true});
+  await settled();
+  await settled();
+  assert.equal(run('data.coverage.state'), 'ready');
+  assert.match(document.getElementById('sec-criteria').textContent, /Alpha history/);
+  enabled = true;
+  update(day);
+  assert.equal(run('view.criteria.length'), 1);
+  assert.doesNotMatch(document.getElementById('sec-criteria').textContent, /Alpha history/);
+  day = '20100101';
+  update(day);
+  assert.equal(document.getElementById('sec-criteria'), null);
+});
+
+test('oncology care-date filter excludes a regimen past the certified horizon', async () => {
+  const coverage = require('../drug_criteria/site/assets/coverage-date.js');
+  const row = {...criterion, series:'hira_onc', title:'Alpha regimen', link_only:true,
+    notice_checked_through:'20261207', notice_earlier_unknown:true, notice_intervals:[['20260101',null]]};
+  let day = '20261207', enabled = true, update;
+  const controller = {current:() => day, inForceOnly:() => enabled, onChange:callback => {update=callback},
+    paintState:node => {node.textContent=coverage.state(coverage.noticeMember(row),day)},refreshLinks() {}};
+  const {document,run} = page('?q=Alpha', url => url==='search-index.json'?[row]:[], {controller}, {filters:true});
+  await settled();
+  assert.equal(run('view.criteria.length'),1);
+  assert.match(document.getElementById('sec-criteria').textContent,/시행 중/);
+  day = '20261208';
+  update(day);
+  assert.equal(run('view.criteria.length'),0);
+  enabled = false;
+  update(day);
+  assert.match(document.getElementById('sec-criteria').textContent,/해당일 확인 불가/);
+});
+
+async function datedCriteriaPage(query, day, rows, dates) {
+  const {createHash} = require('node:crypto');
+  const dateMembers = rows.map((row, index) => ({
+    item_id: row.key, revision_id: row.sequence, kind: 'operative',
+    valid_from: dates[index][0], valid_to: dates[index][1],
+    proof: [{checked_through: '20261208'}],
+  }));
+  const bytes = new TextEncoder().encode(JSON.stringify({schema_version: 1, benefit_members: [], date_members: dateMembers}));
+  const pin = {content: 'coverage/phase1.json', dataset: {sha256: createHash('sha256').update(bytes).digest('hex')}};
+  const params = new URLSearchParams({q: query, date: day, in_force: '1'});
+  const result = page(`?${params}`, url => url === 'search-index.json' ? rows : [], {
+    pin, fetch: async () => ({ok: true, arrayBuffer: async () => bytes.buffer}),
+    controller: {current: () => day, inForceOnly: () => true, paintState() {}, refreshLinks() {}},
+  }, {filters: true});
+  for (let attempt = 0; attempt < 100 && result.run('data.coverage.state') !== 'ready'; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.equal(result.run('data.coverage.state'), 'ready');
+  return result;
+}
+
+test('dated exact codes and notice numbers belong to the active citing edition', async () => {
+  const edition = (key, sequence, date, notice, codes) => ({
+    ...criterion, key, sequence, effective_date: date, notice_number: notice, cited_codes: codes,
+  });
+  const rows = [
+    edition('Dupilumab', '1', '20250301', '2025-34', ['2025-34']),
+    edition('Dupilumab', '2', '20260101', '2025-224', ['2025-224', '가25']),
+    edition('Tocilizumab', '3', '20240101', '2023-296', ['2023-296']),
+    edition('Tocilizumab', '4', '20260401', '2026-69', ['2026-69']),
+  ];
+  const dates = [['20250301', '20260101'], ['20260101', null],
+    ['20240101', '20260401'], ['20260401', null]];
+  for (const [query, day] of [['가25', '20250501'], ['2026-69', '20240101']]) {
+    const {run} = await datedCriteriaPage(query, day, rows, dates);
+    assert.equal(run("view.criteria.filter(group=>group.tier==='exact_code').length"), 0, `${query} on ${day}`);
+  }
+  const {run, document} = await datedCriteriaPage('가25', '20260101', rows, dates);
+  assert.equal(run('view.criteria[0].tier'), 'exact_code');
+  assert.equal(run('view.criteria[0][0].notice_number'), '2025-224');
+  assert.match(document.getElementById('sec-criteria').textContent, /2025-224/);
+});
+
+test('search uses all nine verified start exceptions in place of the default notice date', async () => {
+  const groups = [
+    ['20191201', '20191205', '2019-252', ['Methylphenidate ER', 'Methylphenidate IR', 'Atomoxetine',
+      'Clonidine', 'Somatropin ER', 'Somatropin']],
+    ['20200501', '20200508', '2020-79', ['액제형 철분제제', '철분주사제']],
+    ['20240601', '20250101', '2024-100', ['GnRH agonist']],
+  ];
+  for (const [defaultDay, startDay, notice, titles] of groups) {
+    const rows = titles.map((title, index) => ({...criterion, key: title, title, sequence: String(index),
+      effective_date: defaultDay, notice_number: notice}));
+    const dates = titles.map(() => [startDay, null]);
+    const asQuery = day => day.replace(/^(....)(..)(..)$/, '$1-$2-$3');
+    const corrected = await datedCriteriaPage(asQuery(startDay), startDay, rows, dates);
+    assert.equal(corrected.run('view.criteria.length'), titles.length, notice);
+    const fallback = await datedCriteriaPage(asQuery(defaultDay), startDay, rows, dates);
+    assert.equal(fallback.run('view.criteria.length'), 0, notice);
+  }
+});

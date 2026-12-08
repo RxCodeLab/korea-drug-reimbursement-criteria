@@ -1,18 +1,23 @@
 import json
 import re
+import subprocess
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
+from hashlib import sha256
 from html import escape
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
-from drug_criteria.contracts.coverage_dates import member_state, parse_date, serialize_date, today_kst
+from drug_criteria.cli import build_site as publication_cli
+from drug_criteria.contracts.coverage_dates import member_state, parse_date, revision_fragment, serialize_date, today_kst
 from drug_criteria.contracts.coverage_display import benefit_path, title_display
 from drug_criteria.contracts.publication import PublicationRecords
 from drug_criteria.site import build as site_build
 from drug_criteria.site.build import approved_output, build_output
+from drug_criteria.site.changes import atom_feed, change_page
 from drug_criteria.site.coverage import coverage_page
 from drug_criteria.site.criterion import criteria_page
 from drug_criteria.site.home import render_index_page
@@ -20,10 +25,11 @@ from drug_criteria.site.inputs import SiteInputs
 from drug_criteria.site.urls import page_slugs
 from drug_criteria.verify.book_text import BookText, record_texts, source_texts
 from drug_criteria.verify.coverage import (
-    BENEFIT_SUCCESSIONS, BOOKS, LOOKUP_GZIP_LIMIT, assemble_coverage, check_lookup_size, load_registry, validate_staged,
+    BENEFIT_SUCCESSIONS, BOOKS, DRUG_REFERENCE_GAPS, LOOKUP_GZIP_LIMIT, assemble_coverage, check_lookup_size,
+    drug_date_members, load_registry, validate_staged,
 )
-from drug_criteria.verify.series import series_document
-from tests.site_test_support import normalized_document
+from drug_criteria.verify.series import load_series, series_document
+from tests.site_test_support import normalized_document, search_db_document
 
 
 def test_care_dates_use_korean_midnight_and_strict_calendar():
@@ -33,6 +39,105 @@ def test_care_dates_use_korean_midnight_and_strict_calendar():
     for invalid in ("20260229", "20261301", "2026-12-06", "00000001", "２０２６１２０６", "20261206\n"):
         with pytest.raises(ValueError):
             parse_date(invalid)
+
+
+def test_atom_limits_effective_dates_and_entry_count_without_trimming_html():
+    def change(day, number):
+        return (day, "약제", f"기준 {number}", "변경", "https://www.law.go.kr/", "2024-1",
+                f"criteria/{number}.html#revision-1")
+
+    def dates(changes):
+        feed = ElementTree.fromstring(atom_feed(changes, "20240229"))
+        return [entry.text[:10] for entry in feed.findall("a:entry/a:updated", {"a": "http://www.w3.org/2005/Atom"})]
+
+    boundary = [change("20240301", 1), change("20240229", 2), change("20230228", 3), change("20230227", 4)]
+    assert dates(boundary) == ["2024-02-29", "2023-02-28"]
+    history = [change("20240229", number) for number in range(5, 305)] + boundary[2:]
+    assert dates(history) == ["2024-02-29"] * 300
+    assert change_page(history).count(b"<time ") == 302
+
+
+def test_publication_binds_drug_revision_to_the_corrected_attachment(tmp_path, monkeypatch, site_class_names):
+    document = search_db_document()
+    document["complete"] = True
+    document["attachments"].append({
+        **document["attachments"][0], "ordinal": 3, "original_name": "별지 수정.hwpx", "sha256": "d" * 64,
+    })
+    document["entries"].append({
+        **document["entries"][0], "attachment_ordinal": 3, "attachment_sha256": "d" * 64, "body": "수정 기준",
+    })
+    version = document["version"]
+    normalized = tmp_path / "normalized"
+    normalized.mkdir()
+    (normalized / f'{version["행정규칙일련번호"]}.json').write_text(json.dumps(document))
+    (tmp_path / "versions.json").write_text(json.dumps([version]))
+    (tmp_path / "collection.json").write_text('{"last_success_date":"20260409"}')
+    monkeypatch.setattr(publication_cli, "prepare_publication",
+                        lambda *args, **kwargs: PublicationRecords([document], []))
+    public = tmp_path / "public"
+    publication_cli.publish(tmp_path, public, phase1=True)
+    view = json.loads((public / "coverage/phase1.json").read_bytes())
+    revision, = view["date_members"]
+    assert revision["attachment_ordinal"] == 3
+    assert member_state(revision, "20100101") == "해당일 확인 불가"
+    assert member_state(revision, "20260401") == "시행 중"
+    rows = json.loads((public / "search-index.json").read_bytes())
+    assert {row["coverage_ordinal"] for row in rows} == {1, 3}
+    assert (public / "changes/index.html").read_text().count("<time ") == 1
+
+
+def test_reviewed_drug_reference_gap_stops_positive_evidence_at_cutoff():
+    claim = next(row for row in json.loads(DRUG_REFERENCE_GAPS.read_bytes()) if "alemtuzumab" in row["locator"])
+    row = dict(item_id="[119]alemtuzumab주사제", revision_id="e89b4de0f2706e11", action="변경", status="in_force",
+               valid_from="20200601", valid_to=None,
+               source={**claim, "notice_no": "2020-107", "baseline_missing": True})
+    member, = drug_date_members([row], "20261208")
+    assert member_state(member, "20210131") == "시행 중"
+    assert member_state(member, "20210201") == "해당일 확인 불가"
+    assert member_state(member, "20100101") == "해당일 확인 불가"
+
+
+
+def test_generated_revision_toggle_renders_effective_text_and_marks_table_merges():
+    record = {"title": "예시", "class_no": "219", "class_header": "", "action": "변경",
+              "notice_date": "20260401", "notice_number": "2026-1", "sequence": "01",
+              "effective_date": "20260401", "identity": "item", "body": "신규"}
+    older = {**record, "sequence": "00", "notice_number": "2025-1", "effective_date": "20250101"}
+    html = criteria_page(record, [record, older], "criteria/item.html", coverage_members={})
+    assert f'data-diff-previous="{revision_fragment(older)}"' in html
+    scripts = [script for script in re.findall(r"<script(?: [^>]*)?>(.*?)</script>", html, re.S)
+               if "const RevisionDiff=" in script]
+    subprocess.run(["node", "-e", """
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const node = tag => ({tag, textContent:'', children:[], append(child){this.children.push(child)}});
+const newArticle = {dataset:{title:'새 이름'}}, prior = {dataset:{title:'이전 이름'}};
+for(const [article,span] of [[newArticle,2],[prior,1]]){
+  article.querySelector = selector => selector==='[data-operative-text]' && article===newArticle
+    ? {textContent:'유지된 시행 조건'} : null;
+  article.querySelectorAll = selector => selector==='.notice-body'
+    ? [{textContent:article===newArticle?'(현행과 같음)':'유지된 시행 조건'}]
+    : [{closest:()=>null,rows:[{cells:[{textContent:'검사',rowSpan:span,colSpan:1}]}]}];
+}
+let toggle;
+const panel = {...node('details'), open:true, childElementCount:1, dataset:{diffPrevious:'revision-2'},
+  closest:()=>newArticle, addEventListener(type,callback){if(type==='toggle')toggle=callback}};
+const document = {querySelectorAll:()=>[panel], createElement:node,
+  getElementById:()=>({closest:()=>({matches:()=>true,...prior})})};
+vm.runInNewContext(fs.readFileSync(0,'utf8'), {document});
+assert.equal(typeof toggle,'function','generated toggle must have a handler');
+toggle();
+const marked = branch => branch.flatMap(n=>['ins','del'].includes(n.tag)?[n.textContent]:marked(n.children));
+assert.deepEqual(marked(panel.children).slice(0,2), ['이전 이름','새 이름']);
+assert.ok(marked(panel.children).includes('검사'));
+panel.children=[];
+newArticle.querySelector = ()=>null;
+newArticle.querySelectorAll = selector => selector==='.notice-body' ? [{textContent:'유지된 시행 조건'}]
+  : [{closest:()=>null,rows:[{cells:[{textContent:'검사',rowSpan:2,colSpan:1}]}]}];
+toggle();
+assert.ok(marked(panel.children).includes('검사 (2행 병합)'));
+"""], input="\n".join(scripts), text=True, check=True)
 
 
 def test_benefit_state_requires_positive_evidence_and_excludes_deletion():
@@ -48,6 +153,40 @@ def test_benefit_state_requires_positive_evidence_and_excludes_deletion():
     assert member_state({**row, "kind": "deletion"}, "20260101") == "종료"
     assert member_state({**row, "valid_to": None, "unverified_from": None,
                          "proof": [{"checked_through": "20260101"}]}, "20260102") == "해당일 확인 불가"
+
+
+def test_drug_deletion_expires_at_reinstatement_and_at_the_evidence_horizon():
+    def edition(revision, start, end, action, status):
+        return dict(item_id="[259]atosiban주사제", revision_id=revision, valid_from=start, valid_to=end,
+                    action=action, status=status, source={"locator": f"{revision}:1:[259]atosiban주사제",
+                    "attachment_sha256": "b" * 64, "notice_no": "2025-102" if end else "2025-169"})
+
+    rows = [edition("1", "20250701", "20251001", "삭제", "deleted"),
+            edition("2", "20251001", None, "신설", "in_force")]
+    removed, reinstated = drug_date_members(rows, "20261208")
+    assert removed["proof"] == [{"checked_through": "20261208"}]
+    expected = {"20250630": "해당일 확인 불가", "20250701": "종료", "20250930": "종료",
+                "20251001": "해당일 확인 불가", "20261209": "해당일 확인 불가"}
+    assert {day: member_state(removed, day) for day in expected} == expected
+    assert member_state(reinstated, "20251001") == "시행 중"
+    assert member_state(reinstated, "20261209") == "해당일 확인 불가"
+    horizon, = drug_date_members([{**rows[0], "valid_to": None}], "20261208")
+    assert member_state(horizon, "20261208") == "종료"
+    assert member_state(horizon, "20261209") == "해당일 확인 불가"
+    assert member_state({**removed, "proof": []}, "20250701") == "해당일 확인 불가"
+
+
+def test_benefit_deletion_has_checked_evidence(series_inputs):
+    _, _, inputs, _ = series_inputs
+    deleted = deepcopy(inputs.series_documents[0])
+    entry, = deleted["entries"]
+    entry.update(action="삭제", status="deleted", valid_to="20260901")
+    content, _ = assemble_coverage(PublicationRecords([], []), [deleted], inputs.series_notes,
+                                   page_slugs, as_of="20261208", reviewed_conflicts=[], reviewed_successions=[])
+    member, = json.loads(content)["benefit_members"]
+    assert member["proof"][0]["checked_through"] == "20261130"
+    assert member_state(member, "20260831") == "종료"
+    assert member_state(member, "20260901") == "해당일 확인 불가"
 
 
 def test_display_aliases_are_scoped_to_series_and_parent():
@@ -160,7 +299,9 @@ def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series
         if path.is_file():
             assert all(marker.encode() not in path.read_bytes() for marker in sentinels)
     view = json.loads(content)
-    assert set(view) == {"schema_version", "build_id", "as_of", "sources", "benefit_members"}
+    assert set(view) == {"schema_version", "build_id", "as_of", "sources", "benefit_members", "date_members"}
+    assert all(row["kind"] == "snapshot" and row["proof"] == [{"checked_through": row["valid_from"]}]
+               for row in view["date_members"])
     member, = view["benefit_members"]
     assert '<a href="../#mohw_benefit" data-coverage-link>' in (staged / member["page_path"]).read_text()
     assert member["title_display"] == "코일 색전술"
@@ -168,7 +309,13 @@ def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series
     assert member["proof"][0]["checked_through"] == "20261130"
     assert (staged / "coverage" / "phase1.json").read_bytes() == content
     home = (staged / "index.html").read_text()
-    assert f'<a href="{member["page_path"]}#revision-1" data-coverage-link>코일 색전술</a>' in home
+    changes = (staged / "changes/index.html").read_text()
+    feed = (staged / "changes/atom.xml").read_text()
+    assert all(f'href="changes/{name}"' in home for name in ("index.html", "atom.xml"))
+    assert '<time datetime="2026-01-01">' in changes
+    assert '2026-01-01T00:00:00+09:00' in feed and feed.count("<entry>") == 1
+    assert member["official_url"] in changes and member["official_url"] in feed
+    assert f'<a href="{member["page_path"]}#revision-{member["revision_id"]}" data-coverage-link>코일 색전술</a>' in home
     for row, _ in books.values():
         assert f'<a href="{row["page_path"]}" data-coverage-link>{row["title"]}</a>' in home
     assert "보험급여 기준 이력에 적용" in (staged / Path(member["page_path"])).read_text()
@@ -198,6 +345,200 @@ def test_staged_index_matches_the_projection_of_a_notice_only_oncology_row(tmp_p
     staged = tmp_path / "staged"
     approved = stage_fixture(staged, content, books, inputs)
     validate_staged(staged, content, books, approved, restricted=BookText())
+
+
+def test_oncology_no_active_rows_without_published_intervals(tmp_path, series_inputs, monkeypatch):
+    _, _, inputs, _ = series_inputs
+    onc = inputs.series_documents[1]
+    existing, = onc["entries"]
+    version = onc["version"]
+    digest = onc["attachments"][0]["sha256"]
+    url = existing["source_url"].split("#")[0]
+    book = {"item_id": "a" * 24, "revision_id": digest[:16], "title": existing["title"], "path": ["공개 분류"],
+            "text": "책자 예시", "action": "baseline", "status": "snapshot", "valid_from": None,
+            "valid_to": None, "source": {"attachment_sha256": digest, "notice_no": None, "url": url,
+            "locator": {"page": 38}, "baseline_date": "20260701", "end_unknown": True}}
+    from drug_criteria.verify import series as series_verify
+    amendment_url = "https://www.hira.or.kr/bbsDummy.do?brdBltNo=45654"
+    ledger = [
+        {**book, "series": "hira_onc", "status": "in_force", "valid_from": "20260701", "valid_to": "20260801",
+         "supersedes": None},
+        {**book, "series": "hira_onc", "status": "in_force", "valid_from": "20260801", "action": "변경",
+         "revision_id": "b" * 16, "supersedes": digest[:16],
+         "source": {**book["source"], "url": amendment_url, "notice_no": "2026-88"}},
+    ]
+    monkeypatch.setattr(series_verify, "onc_book", lambda *args, **kwargs: ([book], 0, 0))
+    monkeypatch.setattr(series_verify, "hira_origins", lambda *args: {(url, digest, None), (amendment_url, digest, None)})
+    monkeypatch.setattr(series_verify, "read_jsonl", lambda path: iter(()) if "unplaced" in path.name else iter(ledger))
+    documents, notes = load_series(tmp_path, "hira_onc")
+    assert len(documents) == 1
+    coverage, books = assemble_coverage(PublicationRecords([], []), documents, {"hira_onc": notes}, page_slugs,
+                                        as_of="20261208")
+    assert not json.loads(coverage)["date_members"]
+    assert all(row["sequence"] == version["행정규칙일련번호"] for row, _ in books.values())
+    html = criteria_page(
+        {**existing, "sequence": version["행정규칙일련번호"], "notice_date": "", "notice_number": "", "effective_date": ""},
+        [{**existing, "sequence": version["행정규칙일련번호"], "notice_date": "", "notice_number": "", "effective_date": ""}],
+        "criteria/item.html", coverage_members={})
+    assert '<span class="coverage-state">해당일 확인 불가</span>' in html
+
+
+def test_oncology_monthly_and_atom_include_only_proved_notice_steps(tmp_path, series_inputs):
+    _, _, inputs, _ = series_inputs
+    onc = deepcopy(inputs.series_documents[1])
+    entry, = onc["entries"]
+    url = "https://www.hira.or.kr/bbsDummy.do?brdBltNo=45654"
+    onc["version"].update(시행일자="20260901", 발령번호="2026-99")
+    entry.update(notice_url=url, notice_checked_through="20261115", notice_earlier_unknown=True,
+                 valid_to="20261101", notice_intervals=[["20260901", "20261101"], ["20261101", None, "종료"]],
+                 notice_history=[
+                     {"effective_date": day, "kind": kind, "notice": notice, "url": url}
+                     for day, kind, notice in [("20260901", "최초 수록", "2026-99"), ("20261001", "문구 재수록", "2026-111"),
+                                               ("20261101", "삭제", "2026-120"), ("20261201", "변경", "2026-121")]
+                 ])
+    notes = {"hira_onc": inputs.series_notes["hira_onc"]}
+    data, books = assemble_coverage(PublicationRecords([], []), [onc], notes, page_slugs, as_of="20261208")
+    public = tmp_path / "public"
+    staged = stage_fixture(public, data, books, replace(inputs, series_documents=[onc], series_notes=notes))
+    validate_staged(public, data, books, staged, restricted=BookText())
+    html = (public / "changes/index.html").read_text()
+    feed = ElementTree.parse(public / "changes/atom.xml")
+    events = feed.findall("{*}entry")
+    assert len(events) == html.count("<time ") == 2
+    for event, notice, label in zip(events, ("2026-120", "2026-99"), ("삭제", "시행"), strict=True):
+        assert f" {label} · HIRA 항암요법 · {notice}" in event.findtext("{*}summary")
+        link = event.find("{*}link[@rel='alternate']").get("href")
+        anchor = link.rsplit("#", 1)[1]
+        row, _ = next(iter(books.values()))
+        assert anchor in html and f'id="{anchor}"' in (public / row["page_path"]).read_text()
+        assert event.find("{*}link[@rel='related']").get("href") == url
+
+
+
+def test_corroborated_bladder_pressure_date_survives_coverage_assembly(series_inputs):
+    _, _, inputs, _ = series_inputs
+    book = deepcopy(next(doc for doc in inputs.series_documents if doc["entries"][0]["series"] == "hira_guideline"))
+    entry, = book["entries"]
+    entry.update(title="방광내압 및 요누출압 측정시 검사방법")
+    book["version"]["시행일자"] = "20090101"
+    notes = {"hira_guideline": {**inputs.series_notes["hira_guideline"],
+                               "dated_book": {entry["block_identity"]: "20090101"}}}
+    content, _ = assemble_coverage(PublicationRecords([], []), [book], notes, page_slugs, as_of="20261208")
+    member, = json.loads(content)["date_members"]
+    assert member_state(member, "20090101") == "시행 중"
+    assert member_state(member, "20090102") == "해당일 확인 불가"
+    assert member_state(member, "20260701") == "시행 중"
+
+
+def test_guideline_popup_succession_reaches_monthly_and_atom(tmp_path, series_inputs, monkeypatch):
+    _, _, inputs, sentinels = series_inputs
+    _, book_url, digest, offset, _ = BOOKS["hira_guideline"]
+    book = {"item_id": "a" * 24, "revision_id": digest[:16], "title": "공개 책자 항목", "path": ["공개 분류"],
+            "text": sentinels[0], "action": "baseline", "status": "snapshot", "valid_from": "20240901",
+            "valid_to": None, "source": {"attachment_sha256": digest, "notice_no": "2024-195", "url": book_url,
+            "locator": {"page": offset + 5}, "baseline_date": "20260701", "end_unknown": True}}
+    url = "https://www.hira.or.kr/rc/drug/insuadtcrtr/bbsView.do?brdBltNo="
+    first, later = "a" * 16, "b" * 16
+    rows, announcements, origins = [], [], set()
+    raw = tmp_path / "raw_hira"
+    raw.mkdir()
+    for revision, day, notice, board in [(first, "20240901", "2024-195", "1"), (later, "20261201", "2026-269", "2")]:
+        popup = "https://www.hira.or.kr/rc/insu/insuadtcrtr/InsuAdtCrtrPopup.do?sno=" + board
+        raw_text = '<div class="view"><p>■ 개정전 공고번호(시행일)</p><p>공고 제2024-195호(2024.9.1.시행)</p></div>'
+        artifact = revision + ".html"
+        file_bytes = (raw_text if revision == later else '<div class="view">기준</div>').encode()
+        (raw / artifact).write_bytes(file_bytes)
+        checksum = sha256(file_bytes).hexdigest()
+        origins.add((popup, checksum, None))
+        announcements.append({"notice_no": notice, "url": url + board})
+        rows.append({
+            "series": "hira_guideline", "item_id": revision, "revision_id": revision, "title": "공개 책자 항목",
+            "valid_from": day, "valid_to": None, "supersedes": None, "status": "in_force", "action": "baseline",
+            "path": ["공개 분류"],
+            "source": {"notice_no": notice, "announcement_url": url + board, "url": popup,
+                       "attachment_sha256": checksum, "locator": {
+                           "date_basis": "관련근거와 일치하는 본문 시행일자", "artifact": artifact}},
+            "text": sentinels[0],
+        })
+    (raw / "guideline_amendment.json").write_text(json.dumps(announcements))
+    from drug_criteria.verify import series as series_verify
+    monkeypatch.setattr(series_verify, "guideline_book", lambda *args: ([book], 0))
+    monkeypatch.setattr(series_verify, "hira_origins", lambda *args: origins)
+    monkeypatch.setattr(series_verify, "read_jsonl", lambda path: iter(()) if "unplaced" in path.name else iter(rows))
+    documents, notes = load_series(tmp_path, "hira_guideline")
+    assert len(documents) == 3
+    notes = {"hira_guideline": notes}
+    coverage, books = assemble_coverage(PublicationRecords([], []), documents, notes, page_slugs, as_of="20261208")
+    members = {row["revision_id"]: row for row in json.loads(coverage)["date_members"]}
+    assert member_state(members[f"2024-195:{first}"], "20240901") == "시행 중"
+    assert member_state(members[f"2024-195:{first}"], "20261201") == "종료"
+    assert member_state(members[f"2026-269:{later}"], "20261201") == "시행 중"
+    assert member_state(members[f"2026-269:{later}"], "20261202") == "해당일 확인 불가"
+    public = tmp_path / "public"
+    approved = stage_fixture(public, coverage, books, replace(inputs, series_documents=documents, series_notes=notes))
+    validate_staged(public, coverage, books, approved, restricted=BookText())
+    for path in ("changes/index.html", "changes/atom.xml"):
+        page = (public / path).read_text()
+        assert url + "2" in page
+        assert later in page
+        assert all(marker not in page for marker in sentinels)
+
+
+def test_corrected_attachment_diff_uses_ledger_predecessor():
+    record = {"title": "예시", "class_no": "219", "class_header": "", "action": "변경",
+              "notice_date": "20220301", "notice_number": "2022-56", "sequence": "10", "attachment_ordinal": 3,
+              "effective_date": "20220301", "identity": "item", "body": "수정"}
+    original = {**record, "attachment_ordinal": 4, "body": "수정 전"}
+    older = {**record, "notice_number": "2019-171", "sequence": "05", "body": "이전 시행 기준"}
+    first, later = "bfde94d34055cad8", "31f413e8cefc017b"
+    member = {"kind": "operative", "valid_from": "20220301", "valid_to": None, "unverified_from": None, "proof": []}
+    coverage = {("item", "10", 3): {**member, "ledger_revision_id": later, "supersedes": first},
+                ("item", "05", 3): {**member, "ledger_revision_id": first, "supersedes": None}}
+    html = criteria_page(record, [record, original, older], "criteria/item.html", coverage_members=coverage)
+    assert re.findall(r'data-diff-previous="([^"]+)"', html) == [f"revision-{first}"]
+
+
+def test_benefit_comparison_marks_partial_wording_without_requiring_a_prior_start():
+    item = "mohw_benefit:item"
+    revision = {"title": "뇌 SPECT", "class_no": "219", "class_header": "", "action": "변경",
+                "notice_date": "20230401", "notice_number": "2023-56", "sequence": "210:new",
+                "effective_date": "20230401", "identity": item, "body": "개정 후 검사 기준",
+                "series": "mohw_benefit", "series_label": "보험급여", "source_url": "https://www.law.go.kr/",
+                "valid_to": None}
+    prior = {**revision, "sequence": "210:prior", "effective_date": "", "body": "개정 전 검사 기준"}
+    date = {"kind": "operative", "valid_from": "20230401", "valid_to": None,
+            "unverified_from": None, "proof": [], "title_display": revision["title"]}
+    members = {(item, "new"): date, (item, "prior"): {**date, "kind": "observation", "valid_from": None}}
+
+    def render(previous):
+        return criteria_page(revision, [revision, previous], "criteria/brain-spect.html", coverage_members=members)
+
+    complete = render(prior)
+    assert "data-diff-previous" in complete
+    assert "data-operative-incomplete>" not in complete
+    partial = render({**prior, "partial": True})
+    assert partial.count("data-operative-incomplete>") == 1
+
+
+def test_atom_revision_href_stays_bound_when_an_amendment_is_inserted():
+    from drug_criteria.site.changes import revision_changes
+    first = {"sequence": "1", "attachment_ordinal": 3, "identity": "item", "title": "기준", "action": "변경",
+             "notice_number": "2026-117"}
+    later = {**first, "sequence": "2", "notice_number": "2026-242"}
+    member = {"kind": "operative", "valid_from": "20260601", "valid_to": None, "unverified_from": None,
+              "proof": [{"checked_through": "20261208"}], "official_url": "https://www.law.go.kr/first",
+              "ledger_revision_id": "a" * 16}
+    members = {("item", "1", 3): member, ("item", "2", 3): {**member, "valid_from": "20261201",
+                "official_url": "https://www.law.go.kr/later", "ledger_revision_id": "b" * 16}}
+    catalog = [{"path": "criteria/item.html"}]
+
+    def first_link(rows):
+        feed = ElementTree.fromstring(atom_feed(revision_changes([rows], catalog, members, "20261208"), "20261208"))
+        entries = feed.findall("{http://www.w3.org/2005/Atom}entry")
+        return entries[-1].find("{http://www.w3.org/2005/Atom}link").attrib["href"]
+
+    assert first_link([first]) == first_link([later, first])
+    assert first_link([later, first]).endswith("#revision-" + "a" * 16)
 
 
 def test_stage_rejects_added_search_derivative_and_changed_coverage(tmp_path, series_inputs):
@@ -268,7 +609,7 @@ def test_unreviewed_coil_conflict_preserves_published_histories(tmp_path, coil_i
         assert (tmp_path / "public" / member["page_path"]).is_file()
     old, new, observation = (members[revision] for _, revision, _, _, _ in revisions)
     assert member_state(old, "20191031") == "시행 중"
-    assert member_state(new, "20191031") == "시행 전"
+    assert member_state(new, "20191031") == "해당일 확인 불가"
     assert member_state(old, "20191101") == member_state(new, "20191101") == "이력 상충"
     for member in (old, new):
         assert member_state(member, "20261130") == "이력 상충"
@@ -325,10 +666,10 @@ def test_reviewed_coil_succession_closes_procedure_and_links_existing_pages(tmp_
     assert not any("conflicts" in member for member in members.values())
     procedure, material = (f"criteria/mohw-benefit-{item}.html" for item, *_ in revisions[:2])
     assert old["successor"] == {"item_id": new["item_id"], "revision_id": new["revision_id"],
-                                "page_path": material + "#revision-1", "domain": "치료재료",
+                                "page_path": material + "#revision-" + new["revision_id"], "domain": "치료재료",
                                 "title_display": "Detachable coil의 급여기준", "effective": "20191101"}
     assert old["valid_to"] == new["predecessor"]["effective"] == "20191101"
-    assert new["predecessor"]["page_path"] == procedure + "#revision-1"
+    assert new["predecessor"]["page_path"] == procedure + "#revision-" + old["revision_id"]
     assert "successor" not in observation and "predecessor" not in observation
     output, unadopted = tmp_path / "public", tmp_path / "unadopted"
     build_output(output, replace(inputs, series_documents=documents, coverage=content))
@@ -340,11 +681,11 @@ def test_reviewed_coil_succession_closes_procedure_and_links_existing_pages(tmp_
     procedure_page, material_page = ((output / path).read_text() for path in (procedure, material))
     assert ('data-relation="successor" data-effective="20191101" data-status="선택한 진료일에는 이 기준이 '
             '종료되고 치료재료 기준으로 이어졌습니다.">2019-11-01부터 이어지는 기준: <a href="mohw-benefit-'
-            f'{revisions[1][0]}.html#revision-1" data-coverage-link>Detachable coil의 급여기준 · 치료재료</a>'
+            f'{revisions[1][0]}.html#revision-{revisions[1][1]}" data-coverage-link>Detachable coil의 급여기준 · 치료재료</a>'
             ) in procedure_page
     assert ('data-relation="predecessor" data-effective="20191101" data-status="선택한 진료일은 이 기준의 '
             '시행 전입니다. 이전 행위 기준을 확인하세요.">2019-11-01 이전 기준: <a href="mohw-benefit-'
-            f'{revisions[0][0]}.html#revision-1" data-coverage-link>Detachable coil의 급여기준 · 행위</a>'
+            f'{revisions[0][0]}.html#revision-{revisions[0][1]}" data-coverage-link>Detachable coil의 급여기준 · 행위</a>'
             ) in material_page
     assert 'data-start="20190801" data-end="20191101"' in procedure_page
     for page in (procedure_page, material_page):
