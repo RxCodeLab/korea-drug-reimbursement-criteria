@@ -7,8 +7,11 @@ from urllib.parse import urlsplit
 
 import pdfplumber
 
+from drug_criteria.contracts.onc_titles import (
+    disambiguate, dropped_words, item_parts, regimen_field, regimen_head, regimen_title, title_unknown,
+)
 from drug_criteria.contracts.site_series import SERIES_LABELS, hira_attribution
-from drug_criteria.infra.common import file_sha256, validate_credential_fields
+from drug_criteria.infra.common import file_sha256, today_kst, validate_credential_fields
 from drug_criteria.l1.benefit_inputs import parse_notice
 from drug_criteria.l1.mohw_benefit import consolidate
 from drug_criteria.parsing.hira_dates import dates, notice_no
@@ -23,6 +26,7 @@ from drug_criteria.parsing.hira_onc_pdf import (
 from drug_criteria.sources.hira.boards import detail_attachments, notice_detail_hash, validate_detail
 from drug_criteria.sources.hira.cache import decode_cache_text, format_of, missing_attachment
 from drug_criteria.sources.law.benefit import version_dir
+from drug_criteria.verify.onc_notices import UNPROVED_NOTE, notice_additions, notice_history
 
 
 def read_jsonl(path):
@@ -189,16 +193,19 @@ def onc_book(root, *, links=False):
         tumor_title = tumor_contents.get(draft["tumor"], "")
         if tumor_title and tumor_title not in classification[2]:
             classification[2] += f" (목차: {tumor_title})"
-        rows.append({
-            "item_id": key, "revision_id": ONC_DIGEST[:16],
-            "title": regimen_name(draft["regimen"]), "path": classification,
-            "text": "\n".join(body), "action": "baseline", "status": "snapshot",
-            "valid_from": None, "valid_to": None,
-            "source": {**source, "notice_no": None, "locator": draft["locator"], "start_unknown": True,
-                       "end_unknown": True, "baseline_date": coverage_date,
-                       "partial": bool(draft["unresolved"]),
-                       "attribution": credit},
-        })
+        text = "\n".join(body)
+        parts = item_parts(key, text) or [(key, regimen_head(regimen_field(text)), None)]
+        for part, head, _ in parts:
+            rows.append({
+                "item_id": part, "revision_id": ONC_DIGEST[:16],
+                "title": checked_title(head), "path": classification,
+                "text": text, "action": "baseline", "status": "snapshot",
+                "valid_from": None, "valid_to": None,
+                "source": {**source, "notice_no": None, "locator": draft["locator"], "start_unknown": True,
+                           "end_unknown": True, "baseline_date": coverage_date,
+                           "partial": bool(draft["unresolved"]),
+                           "attribution": credit, **({"part_of": key} if part != key or len(parts) > 1 else {})},
+            })
     sections = list(onc_book_sections(path))
     if links:
         sections.extend((section, title, "", first, last) for section, title, first, last in ONC_LINK_SECTIONS)
@@ -257,8 +264,14 @@ def series_document(row, series, *, hira_book_mode="links", attachment_name=None
     locator = source["locator"]
     link_only = hira and hira_book_mode == "links"
     ordinal = source.get("attachment_ordinal") if not hira else 1
-    evidence = {field: source[field] for field in ("end_unknown", "unverified_from", "partial", "baseline_date") if field in source}
-    if hira:
+    evidence = {field: source[field] for field in ("end_unknown", "unverified_from", "partial", "baseline_date",
+                                                   "notice_url", "notice_history", "notice_checked_through",
+                                                   "notice_earlier_unknown", "notice_deleted", "date_note",
+                                                   "notice_intervals")
+                if field in source}
+    if hira and "page" not in locator:
+        evidence["link_only"] = True
+    elif hira:
         page = locator["page"]
         last_page = max([locator.get("last_page", page), *(step["page"] for step in locator.get("continuations", []))])
         offset = 33 if series == "hira_onc" else 8
@@ -295,6 +308,57 @@ def series_document(row, series, *, hira_book_mode="links", attachment_name=None
     }
 
 
+def apply_notice_dates(row, notice):
+    source = row["source"]
+    if notice is None:
+        source["date_note"] = UNPROVED_NOTE
+        return
+    row["valid_from"], row["valid_to"] = notice["valid_from"], notice["valid_to"]
+    if notice["valid_from"]:
+        source.pop("start_unknown", None)
+    else:
+        source["notice_deleted"] = notice["valid_to"]
+    source.update(notice_no=notice["notice"], notice_url=notice["url"], notice_history=notice["history"])
+    if notice["valid_to"]:
+        source["end_unknown"] = False
+    if notice["checked_through"]:
+        source["notice_checked_through"] = notice["checked_through"]
+    if notice["earlier_unknown"]:
+        source["notice_earlier_unknown"] = True
+    if notice.get("intervals"):
+        source["notice_intervals"] = notice["intervals"]
+
+
+def checked_title(head):
+    title = regimen_title(head)
+    unknown, dropped = title_unknown(title), dropped_words(head, title)
+    if not title or unknown or dropped:
+        raise ValueError(f"심평원 항암요법 제목을 약제명으로 확정하지 못했습니다 ({unknown or dropped or head[:40]})")
+    return title
+
+
+def notice_name(title):
+    return checked_title(regimen_name(title))
+
+
+def notice_rows(latest, booked, dated):
+    candidates = {item: row for item, row in latest.items() if item not in booked and item in dated}
+    rows, unreadable = [], {}
+    for item, row in sorted(candidates.items()):
+        name = notice_name(row["title"])
+        notice = dated[item]
+        source = {"notice_no": None, "url": notice["url"], "attachment_sha256": notice["sha256"],
+                  "locator": {"notice_attachment": notice["attachment"]}, "end_unknown": not notice["valid_to"]}
+        new = {"item_id": item, "revision_id": notice["sha256"][:16], "title": name, "path": row["path"], "text": "",
+               "action": "baseline", "status": "snapshot", "valid_from": None, "valid_to": None, "source": source}
+        apply_notice_dates(new, notice)
+        if new["valid_from"] is None and not source.get("notice_deleted"):
+            unreadable[item] = "시행 공고를 확정하지 못함"
+            continue
+        rows.append(new)
+    return rows, unreadable
+
+
 def load_series(data, series, *, hira_book_mode="links", record_book_text=None):
     if hira_book_mode not in ("links", "body"):
         raise ValueError("심평원 책자 게시 방식이 올바르지 않습니다")
@@ -305,7 +369,9 @@ def load_series(data, series, *, hira_book_mode="links", record_book_text=None):
     origins = hira_origins(data, series)
     revisions = set()
     counts = Counter()
+    latest = {}
     for row in read_jsonl(ledger):
+        latest[row["item_id"]] = row
         source = row["source"]
         digest = source["attachment_sha256"]
         url = source["url"]
@@ -338,6 +404,25 @@ def load_series(data, series, *, hira_book_mode="links", record_book_text=None):
             counts["review_only"] += 1
     if series == "hira_onc":
         book_rows, counts["book_unplaced"], counts["book_outside_pages"] = onc_book(data / "raw_hira", links=hira_book_mode == "links")
+        dated = notice_history(data, origins, today_kst())
+        if dated is not None:
+            for row in book_rows:
+                apply_notice_dates(row, dated.get(row["item_id"]))
+            counts["notice_dated"] = sum(row["valid_from"] is not None for row in book_rows)
+            counts["notice_deleted"] = sum(bool(row["source"].get("notice_deleted")) for row in book_rows)
+            counts["notice_unproved"] = sum(bool(row["source"].get("date_note")) for row in book_rows)
+            added, unreadable = notice_rows({**latest, **notice_additions(data, latest)},
+                                            {row["item_id"] for row in book_rows}, dated)
+            book_rows.extend(added)
+            counts["notice_only"] = len(added)
+            counts["notice_only_unproved"] = len(unreadable)
+        disambiguate([row for row in book_rows if row["item_id"].startswith("Ⅰ/")])
+        titles = {row["item_id"]: row["title"] for row in book_rows}
+        for row in book_rows:
+            for step in row["source"].get("notice_history") or ():
+                if step.get("successor"):
+                    step["successor_title"] = titles[step["successor"]]
+                    step["successor"] = f'{series}:{step["successor"]}'
     else:
         book_rows, counts["book_unplaced"] = guideline_book(data / "raw_hira")
     if record_book_text is not None:

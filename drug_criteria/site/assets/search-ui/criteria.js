@@ -21,21 +21,40 @@ function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
   if(hira&&!record.series)badges.append(badge('수록 기준'));
   else if(!hira&&latest&&record.effective_date)badges.append(badge('최신','latest'));
   if(!hira||!record.series&&record.action!=='기준')badges.append(badge(actionLabel(record.action),record.action));
-  if(record.coverageMember){
-    const member=record.coverageMember;
-    const state=el('span',undefined,'coverage-state');
+  const member=record.coverageMember||(record.notice_deleted&&!record.effective_date?{kind:'deletion',
+    valid_from:record.notice_deleted,valid_to:'',unverified_from:'',conflicts:[],
+    proof:record.notice_checked_through?[{checked_through:record.notice_checked_through}]:[]}:null)||(record.notice_checked_through&&record.effective_date?{kind:'operative',
+    valid_from:record.effective_date,valid_to:record.valid_to||'',unverified_from:'',conflicts:[],
+    proof:[{checked_through:record.notice_checked_through}],earlier_unknown:Boolean(record.notice_earlier_unknown),
+    intervals:record.notice_intervals||[]}:null);
+  const steps=(record.notice_history||[]).filter(step=>['최초 수록','문구 시행','전부개정 문구 시행','변경','삭제'].includes(step.kind))
+    .map(({effective_date,notice,url,kind})=>({effective_date,notice,url,...(kind==='삭제'?{kind}:{})}));
+  let state;
+  if(member){
+    state=el('span',undefined,'coverage-state');
     Object.assign(state.dataset,{coverageState:'',kind:member.kind,start:member.valid_from||'',
       end:member.valid_to||'',unverified:member.unverified_from||'',
-      checked:member.proof.reduce((latest,item)=>item.checked_through>latest?item.checked_through:latest,''),conflicts:JSON.stringify(member.conflicts||[])});
+      checked:member.proof.reduce((latest,item)=>item.checked_through>latest?item.checked_through:latest,''),conflicts:JSON.stringify(member.conflicts||[]),
+      intervals:JSON.stringify(member.intervals||[])});
+    if(member.earlier_unknown)state.dataset.earlierUnknown='true';
+    if(member.kind==='operative'&&steps.length&&record.notice_url){
+      state.dataset.steps=JSON.stringify(steps);state.dataset.noticeLabel=record.notice_label||'공고';
+      revision.dataset.noticeScope='';
+    }
     coverageDates.paintState(state);
     badges.append(state);
   }
-  if(filterHost&&!record.coverageMember){
+  if(filterHost&&!member){
     const status=el('span','해당일 확인 불가','coverage-state');
     badges.append(status);
   }
   if(filterHost&&primary)head.append(el('span',criterionRevisionDate(record),'criterion-care-date'),badges);
   else head.append(versionHeader(record,' '),badges);
+  if(state?.dataset.steps){
+    const dates=head.querySelectorAll('.criterion-care-date,.revision-date');
+    if(dates[0])dates[0].dataset.noticeRole='date';
+    if(dates[1])dates[1].dataset.noticeRole='notice';
+  }
   if(recent)head.append(el('span',`${recent.series?"최근 기록":"최근 개정"} ${criterionRevisionDate(recent)}`,'recent-revision'));
   head.id=`revision-${++revisionId}`;head.tabIndex=-1;
   const source=el('p',undefined,'meta revision-source');
@@ -45,12 +64,19 @@ function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
       const [first,last]=record.book_pages;
       label=`책자 ${first===last?first:`${first}~${last}`}쪽 · 심평원 PDF 원문`;
     }
-    const url=officialHiraUrl(record.hira_url);
+    const board=record.notice_url&&officialHiraUrl(record.notice_url);
+    if(board){
+      const link=el('a',`${criterionNoticeHeading(record)} 원문 (심평원 게시판)`);
+      link.href=board;link.target='_blank';link.rel='noopener';source.append(link);
+      if(state?.dataset.steps)link.dataset.noticeRole='link';
+      if(record.book_pages)source.append(' · ');
+    }
+    const url=board&&!record.book_pages?'':officialHiraUrl(record.hira_url);
     if(url){
       const link=el('a',label);
       link.href=url;link.target='_blank';link.rel='noopener';source.append(link);
       if(tierLabel)link.setAttribute('aria-label',`${label} ${tierLabel}`);
-    }else source.append(label);
+    }else if(!board)source.append(label);
   }else{
     const sourceName=record.series?'보건복지부 보험급여 고시 원문':'보건복지부 고시 원문';
     const link=noticeLink(record.sequence,filterHost&&primary?criterionNoticeHeading(record)||sourceName:sourceName);
@@ -92,8 +118,30 @@ function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
     record.end_unknown?'종료일 미확인':'',
     record.unverified_from?`${dateLabel(record.unverified_from)} 이후 적용 미확인`:'',
     record.partial?'본문 일부만 확인':'',
+    record.date_note||'',
   ].filter(Boolean);
   if(evidence.length)revision.append(el('p',evidence.join(' · '),'meta'));
+  if(record.notice_history?.length){
+    const steps=el('ul');
+    for(const step of record.notice_history){
+      const item=el('li',`${dateLabel(step.effective_date)} ${step.kind} · 공고 제${step.notice}호`+
+        (step.disposition?` · ${step.disposition}`:''));
+      if(step.successor_title){
+        const path=data.criteria.latest.get(step.successor)?.page_path;
+        const name=path?el('a',step.successor_title):document.createTextNode(step.successor_title);
+        if(path){name.href=path;name.dataset.coverageLink='';coverageDates?.carry?.(name);}
+        item.append(' (대체 요법: ',name,step.successor_scope?` · ${step.successor_scope})`:')');
+      }
+      item.append(' ');
+      const stepUrl=officialHiraUrl(step.url);
+      if(stepUrl){const link=el('a','게시판');link.href=stepUrl;link.target='_blank';link.rel='noopener';item.append(link);}
+      steps.append(item);
+    }
+    const history=el('details',undefined,'catalog notice-history');
+    history.append(el('summary',`공고별 이력 ${record.notice_history.length}건`),steps);
+    revision.append(history);
+  }
+  if(state?.dataset.steps)coverageDates.paintState(state);
   if(record.link_only){if(filterHost&&primary&&attachment)revision.append(attachment);return revision;}
   if(record.series&&record.attribution)revision.append(credit);
   revision.append(lazyDetails(summary,details=>{

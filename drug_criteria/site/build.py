@@ -124,12 +124,13 @@ def approved_book_pages(books: dict, inputs: SiteInputs) -> dict[str, str]:
             **row, "notice_date": notice_date, "class_no": row["series_label"],
         })
     footer = latest_notice_label(inputs.documents) + last_success_label(inputs.last_success_date)
+    paths = {row["key"]: row["page_path"].removeprefix("criteria/") for row, _ in books.values()}
     pages = {}
     for path, records in groups.items():
         records.sort(key=lambda row: (row["effective_date"], row["sequence"]), reverse=True)
         newest = records[0]
         page = criteria_page(newest, records, path, heading=f'{newest["title"]} · {newest["series_label"]}',
-                             class_label=newest["class_header"], coverage_members={})
+                             class_label=newest["class_header"], coverage_members={}, notice_paths=paths)
         pages[unquote(path)] = page.replace(FOOTER_LABEL_PLACEHOLDER, footer) + "\n"
     return pages
 

@@ -6,7 +6,8 @@ from html import escape as html_escape
 from urllib.parse import quote, unquote
 
 from drug_criteria.contracts.site_series import (
-    attachment_label, book_page_label, notice_heading, series_evidence, series_revision_date,
+    attachment_label, book_page_label, notice_heading, notice_history_lines, notice_member, series_evidence,
+    series_revision_date,
 )
 from drug_criteria.search.names import HANGUL, iso_date, title_head
 from drug_criteria.site.assets import ASSETS, compact_css
@@ -49,6 +50,16 @@ def page_description(items: list[dict], names: dict | None) -> str:
     return text if len(text) <= 160 else text[:159].rstrip() + "…"
 
 
+def successor_markup(step, paths):
+    if not step.get("successor_title"):
+        return ""
+    path = (paths or {}).get(step.get("successor"))
+    name = html_escape(step["successor_title"])
+    link = f'<a href="{html_escape(path)}" data-coverage-link>{name}</a>' if path else name
+    scope = f' · {html_escape(step["successor_scope"])}' if step.get("successor_scope") else ""
+    return f' (대체 요법: {link}{scope})'
+
+
 def revision_anchor(number):
     return f"revision-{number}"
 
@@ -72,7 +83,7 @@ def succession_markup(link) -> str:
 def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | None = None,
                   related: list[tuple[str, str]] = (), siblings: list[tuple[str, str]] = (),
                   heading: str | None = None, class_label: str | None = None, *,
-                  coverage_members: dict | None = None) -> str:
+                  coverage_members: dict | None = None, notice_paths: dict | None = None) -> str:
     title = newest["title"]
     members = coverage_members or {}
     def member_for(record):
@@ -178,6 +189,19 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                             if record.get("book_pages") else "보건복지부 보험급여 고시 원문")
         source = (f'<a href="{html_escape(notice_url)}" target="_blank" rel="noopener">{html_escape(source_label)}</a>'
                   if notice_url else html_escape(source_label))
+        history_html = ""
+        if series and record.get("notice_url"):
+            board = official_hira_url(record["notice_url"])
+            source = (f'<a href="{html_escape(board)}" target="_blank" rel="noopener" data-notice-role="link">'
+                      f'{html_escape(notice_heading(record))} 원문 (심평원 게시판)</a>'
+                      + (f' · {source}' if record.get("book_pages") else ""))
+            steps = "".join(
+                f'<li>{html_escape(line)}{successor_markup(step, notice_paths)} '
+                f'<a href="{html_escape(official_hira_url(step["url"]))}" '
+                f'target="_blank" rel="noopener">게시판</a></li>'
+                for line, step in zip(notice_history_lines(record, iso_date, successor=False), record["notice_history"]))
+            history_html = (f'<details class="catalog notice-history"><summary>공고별 이력 '
+                            f'{len(record["notice_history"])}건</summary><ul>{steps}</ul></details>') if steps else ""
         revision_id = revision_anchor(number)
         member = member_for(record)
         raw_body = record["body"]
@@ -196,11 +220,17 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
             badge += f'<span class="badge" data-kind="{action}">{action}</span>'
         if member is not None:
             badge += state_markup(member)
+        elif layout and notice_member(record):
+            badge += state_markup(notice_member(record))
         elif layout:
             badge += '<span class="coverage-state">해당일 확인 불가</span>'
         notice = "" if hira and not series else notice_heading(record)
-        notice_html = f'<span class="revision-date">{html_escape(notice)}</span> ' if notice else ""
+        stepped = bool(series and record.get("notice_url"))
+        role = ' data-notice-role="notice"' if stepped else ""
+        notice_html = f'<span class="revision-date"{role}>{html_escape(notice)}</span> ' if notice else ""
         effective = revision_date(record)
+        date_role = ' data-notice-role="date"' if stepped else ""
+        scope = " data-notice-scope" if stepped else ""
         evidence = series_evidence(record, iso_date) if series else []
         attachment = (f'<p class="meta">{html_escape(attachment_label(record))}</p>'
                       if record.get("attachment_name") else "")
@@ -215,7 +245,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         recent = (f'<span>최근 개정 {html_escape(iso_date(newest["effective_date"]))} 시행</span>'
                   if number == 1 and record is not newest else "")
         heading_html = (
-            f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date">{html_escape(effective)}</span> '
+            f'<h2 id="{revision_id}" tabindex="-1"><span class="revision-date"{date_role}>{html_escape(effective)}</span> '
             f'{notice_html}<span class="revision-badges">{badge}</span>{recent}</h2>'
         )
         if layout:
@@ -224,20 +254,21 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                              if len(items) > 1 else "")
             heading_html = (
                 f'<h3 id="{revision_id}" tabindex="-1">{edition_title}'
-                f'<span class="edition-date">{html_escape(effective)}{evidence_badge} {notice_html}</span>'
+                f'<span class="edition-date"><span{date_role}>{html_escape(effective)}</span>{evidence_badge} '
+                f'{notice_html}</span>'
                 f'<span class="revision-badges">{badge}</span>{recent}</h3>'
             )
             if number == 2:
                 parts.append('</section><section id="criterion-history"><h2 tabindex="-1">개정 이력</h2>')
             opened = " open" if number == 1 else ""
-            parts.append(f'<details class="criterion-edition" data-criterion-edition{opened}>'
+            parts.append(f'<details class="criterion-edition"{scope} data-criterion-edition{opened}>'
                          f'<summary>{heading_html}</summary>')
             heading_html = ""
         parts.append(
-            f'<article data-title="{html_escape(record["title"])}" data-date="{html_escape(date)}" '
+            f'<article{scope} data-title="{html_escape(record["title"])}" data-date="{html_escape(date)}" '
             f'data-notice="{html_escape(record["notice_number"])}" data-url="{html_escape(notice_url)}">'
             f"{heading_html}"
-            f'{revision_title}<p class="meta">{source}</p>{attachment}{credit_html}{evidence_html}'
+            f'{revision_title}<p class="meta">{source}</p>{attachment}{credit_html}{evidence_html}{history_html}'
             f'{body}{back_link}</article>'
         )
         if layout:
@@ -334,6 +365,7 @@ def criterion_pages(groups, entries, footer_label, names, coverage_members):
         by_class[entry["class_no"]].append(entry)
     general = by_class.get("일반원칙", [])
     own = lambda other: other["path"].removeprefix("criteria/")
+    paths = {entry["identity"]: own(entry) for entry in entries if entry.get("series")}
     for items, entry in zip(groups, entries):
         newest = items[0]
         # A criterion cites the general principles it depends on as '[일반원칙] 이름'.
@@ -344,5 +376,6 @@ def criterion_pages(groups, entries, footer_label, names, coverage_members):
                     if not entry.get("series") and entry["class_no"] != "미상" and other is not entry]
         page = criteria_page(newest, items, entry["path"], names.get(entry["identity"]), related, siblings,
                              (f'{entry["title"]} · {newest["series_label"]}' if entry.get("series")
-                              else titles[entry["identity"]]), entry["class_header"], coverage_members=coverage_members)
+                              else titles[entry["identity"]]), entry["class_header"], coverage_members=coverage_members,
+                             notice_paths=paths)
         yield unquote(entry["path"]), page.replace(FOOTER_LABEL_PLACEHOLDER, footer_label) + "\n"

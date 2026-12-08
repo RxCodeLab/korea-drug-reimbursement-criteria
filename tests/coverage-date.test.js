@@ -20,6 +20,32 @@ test('date state uses checked spans and never activates a deletion or observatio
   assert.equal(coverage.state({...member,kind:'observation'},'20260101'),'해당일 확인 불가');
   assert.equal(coverage.state({...member,kind:'deletion'},'20260101'),'종료');
   assert.equal(coverage.state({...member,proof:[]},'20260101'),'해당일 확인 불가');
+  assert.equal(coverage.state({...member,earlier_unknown:true},'20251231'),'해당일 확인 불가');
+  assert.equal(coverage.state({...member,earlier_unknown:true},'20260101'),'시행 중');
+});
+
+test('notice intervals keep earlier proved wording and deletion gaps like the Python evaluator',()=>{
+  const member={kind:'operative',valid_from:'20260402',valid_to:'',unverified_from:'',conflicts:[],
+    proof:[{checked_through:'20261208'}],intervals:[['20260101',null]]};
+  assert.equal(coverage.state(member,'20251231'),'시행 전');
+  assert.equal(coverage.state(member,'20260101'),'시행 중');
+  assert.equal(coverage.state(member,'20261209'),'해당일 확인 불가');
+  assert.equal(coverage.state({...member,earlier_unknown:true},'20251231'),'해당일 확인 불가');
+  const gap={...member,intervals:[['20250101','20250601'],['20250601','20260101','종료'],['20260101',null]]};
+  assert.equal(coverage.state(gap,'20250701'),'종료');
+  assert.equal(coverage.state(gap,'20250531'),'시행 중');
+  const unread={...member,intervals:[['20060109','20120501'],['20141201',null]]};
+  assert.equal(coverage.state(unread,'20060109'),'시행 중');
+  assert.equal(coverage.state(unread,'20131001'),'해당일 확인 불가');
+  assert.equal(coverage.state(unread,'20141201'),'시행 중');
+  const ended={...member,intervals:[['20250605','20261101'],['20261101',null,'종료']],proof:[{checked_through:'20261207'}]};
+  assert.equal(coverage.state(ended,'20261207'),'종료');
+  assert.equal(coverage.state(ended,'20261208'),'해당일 확인 불가');
+  const deletion={kind:'deletion',valid_from:'20260101',valid_to:'',unverified_from:'',conflicts:[],proof:[{checked_through:'20261207'}]};
+  assert.equal(coverage.state(deletion,'20261207'),'종료');
+  assert.equal(coverage.state(deletion,'20261208'),'해당일 확인 불가');
+  assert.equal(coverage.state({...deletion,proof:[]},'20261208'),'종료');
+  assert.equal(coverage.state({...member,proof:[{checked_through:'20260331'}]},'20260401'),'해당일 확인 불가');
 });
 
 test('the search overlay binds each revision by series and exact identity',()=>{
@@ -195,4 +221,33 @@ test('an invalid date from the address is quoted in the error until the user edi
   page.change.input();
   assert.doesNotMatch(page.error.textContent,/20261399/);
   assert.match(page.error.textContent,/입력한 진료일은 실제 날짜가 아닙니다/);
+});
+
+test('on a chosen care date the primary notice is the step in force on that date',()=>{
+  const steps=[{effective_date:'20260402',notice:'2026-88',url:'https://www.hira.or.kr/b?no=2'},
+               {effective_date:'20260101',notice:'2025-272',url:'https://www.hira.or.kr/b?no=1'}];
+  assert.equal(coverage.noticeAt(steps,'20260101').notice,'2025-272');
+  assert.equal(coverage.noticeAt(steps,'20260401').notice,'2025-272');
+  assert.equal(coverage.noticeAt(steps,'20260402').notice,'2026-88');
+  assert.equal(coverage.noticeAt(steps,'20251231').notice,'2025-272');
+  assert.equal(coverage.noticeAt([], '20260101'),null);
+  const page=datePage('?date=2026-01-01');
+  const node=(role,text,href)=>({dataset:{noticeRole:role},textContent:text,attributes:href?{href}:{},
+    hasAttribute(name){return name in this.attributes},getAttribute(name){return this.attributes[name]},
+    setAttribute(name,value){this.attributes[name]=value}});
+  const targets=[node('date','2026-04-02 시행'),node('notice','공고 제2026-88호'),
+                 node('link','공고 제2026-88호 원문 (심평원 게시판)','https://www.hira.or.kr/b?no=2')];
+  const scope={querySelectorAll(){return targets}};
+  const state={dataset:{kind:'operative',start:'20260402',checked:'20261208',intervals:'[["20260101",null]]',
+    steps:JSON.stringify(steps),noticeLabel:'공고'},closest(){return scope}};
+  page.badges.push(state);
+  page.input.value='2026-01-01';page.change.input();
+  assert.deepEqual(targets.map(target=>target.textContent),
+    ['2026-01-01 시행','공고 제2025-272호','공고 제2025-272호 원문 (심평원 게시판)']);
+  assert.equal(targets[2].attributes.href,'https://www.hira.or.kr/b?no=1');
+  assert.equal(state.textContent,'시행 중');
+  page.input.value='2026-05-01';page.change.input();
+  assert.deepEqual(targets.map(target=>target.textContent),
+    ['2026-04-02 시행','공고 제2026-88호','공고 제2026-88호 원문 (심평원 게시판)']);
+  assert.equal(targets[2].attributes.href,'https://www.hira.or.kr/b?no=2');
 });

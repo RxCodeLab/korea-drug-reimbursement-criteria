@@ -105,12 +105,14 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
     monkeypatch.setattr(fetch_hira, "ONC_DIGEST", hashlib.sha256(book).hexdigest())
     monkeypatch.setattr(cache.AttachmentRefresh, "reason", lambda *args: None)
     monkeypatch.setattr(cache, "today_kst", lambda: "20261206")
+    monkeypatch.setattr(fetch_hira, "today_kst", lambda: "20261206")
     monkeypatch.setattr(cache, "http_get", response)
     monkeypatch.setattr(cache.time, "sleep", lambda seconds: None)
     raw = tmp_path / "raw_hira"
     collect(cache.Cache(raw, publication=True))
 
     listings = json.loads((raw / "listings.json").read_text())
+    assert listings["onc_board_checked_on"] == "20261206"
     assert [row["id"] for row in listings["onc"]] == ["1"]
     assert [row["id"] for row in listings["guideline"]] == ["20251101-5-0003"]
     assert [row["id"] for row in listings["guideline_search"]] == ["2"]
@@ -145,8 +147,10 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
     assert requests == [COMPILATION_URL, *lists, onc_address, popup["url"], entry["url"],
                         *[item["url"] for item in entry["attachments"]]]
     requests.clear()
+    monkeypatch.setattr(fetch_hira, "today_kst", lambda: "20261207")
     collect(cache.Cache(raw, offline=True, publication=True))
     assert requests == []
+    assert json.loads((raw / "listings.json").read_text())["onc_board_checked_on"] == "20261206"
 
     output = tmp_path / "items"
     hira_guideline.run(raw, output)

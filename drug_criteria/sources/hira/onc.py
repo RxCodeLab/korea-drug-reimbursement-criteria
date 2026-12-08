@@ -4,6 +4,21 @@ from drug_criteria.parsing.hira_dates import DATE, first_date
 from drug_criteria.parsing.hira_onc_history import COMPILATION
 
 
+RENDITION_ORDER = {"hwpx": 0, "hwp": 1, "": 2, "pdf": 3}
+
+
+def ledger_renditions(attachments):
+    parts = {}
+    for file in attachments:
+        if file["role"] != "full":
+            continue
+        stem = re.sub(r"[\W_]+", "", file.get("name", ""))
+        rank = (RENDITION_ORDER.get(file.get("hint", ""), 2), int(file["ordinal"]))
+        if stem not in parts or rank < parts[stem][0]:
+            parts[stem] = (rank, file)
+    return [file["url"] for _, file in sorted(parts.values(), key=lambda item: (item[1].get("name", ""), item[0]))]
+
+
 def attachment_dates(entry, root):
     from drug_criteria.parsing.documents import ExtractionError, extract_document
 

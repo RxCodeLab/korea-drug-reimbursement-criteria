@@ -363,6 +363,7 @@ jobs:
           python -m drug_criteria.cli.parse_benefit
           python -m drug_criteria.cli.consolidate_benefit
           python -m drug_criteria.cli.parse_hira_onc
+          python -m drug_criteria.cli.hira_onc_notices build
           python -m drug_criteria.cli.parse_hira_guideline
       - name: Normalize and build SQLite
         run: python -m drug_criteria.cli.ingest
@@ -468,6 +469,7 @@ jobs:
               audit_roots.append(product_snapshot)
           audit_roots.extend(Path("data/mfds").glob("*.json"))
           audit_roots.extend(Path("data/items").glob("*"))
+          audit_roots.extend(Path("data/ledgers").glob("hira_onc_notices.json"))
           audit_roots.extend(Path("data/normalized_benefit").glob("*.json"))
           git_roots = ["data/normalized"]
           if Path("data/mfds/items").is_dir():

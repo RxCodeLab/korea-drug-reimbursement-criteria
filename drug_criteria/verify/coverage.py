@@ -11,6 +11,7 @@ from drug_criteria.contracts.hira_products import PRODUCT_INDEX_FILE
 from drug_criteria.contracts.coverage_dates import parse_date, serialize_date, today_kst
 from drug_criteria.contracts.coverage_display import BENEFIT_SERIES, benefit_path, title_display
 from drug_criteria.contracts.paths import DATA
+from drug_criteria.contracts.onc_titles import public_title_unknown
 from drug_criteria.contracts.site_series import SERIES_FIELDS
 from drug_criteria.infra.common import file_sha256, validate_credential_fields
 from drug_criteria.l1.benefit_succession import CriterionFact, SourceLocator, compare_succession, succession_acceptance
@@ -272,8 +273,39 @@ def adopt_benefit_successions(members, revision_sources, reviewed, conflicts) ->
         new["predecessor"] = succession_link(old, paths[prior_id], effective)
 
 
+NOTICE_ONLY_FIELDS = {
+    "title", "body", "action", "class_no", "class_header", "block_identity", "attachment_ordinal",
+    "series", "series_label", "source_url", "notice_label", "valid_to", "status", "end_unknown", "link_only",
+    "hira_url", "notice_url", "notice_history",
+}
+
+
+def approved_notice_record(document: dict, entry: dict, page: str) -> dict:
+    version = document["version"]
+    attachment, = document["attachments"]
+    optional = {"notice_checked_through", "notice_earlier_unknown", "notice_deleted", "notice_intervals"}
+    if (entry["series"] != "hira_onc" or not NOTICE_ONLY_FIELDS <= entry.keys() <= NOTICE_ONLY_FIELDS | optional
+            or entry["body"] != "" or entry["link_only"] is not True or entry["status"] != "snapshot"
+            or not version["발령번호"] or not (version["시행일자"] or entry.get("notice_deleted"))
+            or any(entry["notice_url"] != value for value in (entry["source_url"], entry["hira_url"], attachment["hira_url"]))):
+        raise ValueError("심평원 항암요법 공고 링크의 게시 허용 범위를 확인할 수 없습니다.")
+    for url in [entry["notice_url"], *(step["url"] for step in entry["notice_history"])]:
+        official_endpoint(url)
+    return {
+        "key": entry["block_identity"], "title": entry["title"], "body": "", "action": entry["action"],
+        "class_header": entry["class_header"], "effective_date": version["시행일자"],
+        "notice_number": version["발령번호"], "sequence": version["행정규칙일련번호"],
+        "source_name": attachment["original_name"], "hira_url": entry["notice_url"], "page_path": page,
+        **{key: entry[key] for key in SERIES_FIELDS if key in entry},
+    }
+
+
 def approved_book_record(document: dict, entry: dict, page: str, product_codes=()) -> dict:
     series = entry["series"]
+    if series == "hira_onc" and regimen_record(entry["block_identity"]) and public_title_unknown(entry["title"]):
+        raise ValueError(f"심평원 항암요법 제목에 약제명 밖의 문구가 있습니다 ({public_title_unknown(entry['title'])}).")
+    if series == "hira_onc" and "book_pages" not in entry:
+        return approved_notice_record(document, entry, page)
     _, book_url, digest, offset, _ = BOOKS[series]
     version = document["version"]
     attachment, = document["attachments"]
@@ -284,7 +316,20 @@ def approved_book_record(document: dict, entry: dict, page: str, product_codes=(
         "series", "series_label", "source_url", "notice_label", "valid_to", "status",
         "end_unknown", "baseline_date", "link_only", "book_pages", "hira_url",
     }
+    notice_fields = {"notice_url", "notice_history"}
+    optional_notice = {"notice_checked_through", "notice_earlier_unknown", "notice_deleted", "date_note",
+                       "notice_intervals"}
+    if series == "hira_onc":
+        for url in [entry.get("notice_url"), *(step["url"] for step in entry.get("notice_history", ()))]:
+            if url is not None:
+                official_endpoint(url)
+        if ((notice_fields & entry.keys() and (not notice_fields <= entry.keys() or "date_note" in entry
+                                               or not (version["시행일자"] or entry.get("notice_deleted"))
+                                               or not version["발령번호"]))
+                or ("notice_checked_through" in entry and "notice_url" not in entry)):
+            raise ValueError("심평원 항암요법 공고 시행 근거를 확인할 수 없습니다.")
     if (not expected_fields <= entry.keys() <= expected_fields | {"partial", "aliases"}
+            | (notice_fields | optional_notice if series == "hira_onc" else set())
             or entry["body"] != "" or entry["link_only"] is not True or entry["status"] != "snapshot"
             or entry.get("aliases", "") != (ONC_SECTION_ALIASES.get(entry["title"], "") if series == "hira_onc" else "")
             or version["행정규칙일련번호"].rsplit(":", 1)[-1] != digest[:16]
@@ -374,9 +419,13 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
         if not by_series[series]:
             continue
         source = by_id[family]
-        date = max(row["baseline_date"] for row in by_series[series])
-        note_source(source, len(by_series[series]), notes[series]["ledger_rows"],
-                    "확인한 책자 1판 · 이전 및 이후 이력 미수록", "책자 링크", edition)
+        date = max(row["baseline_date"] for row in by_series[series] if row.get("baseline_date"))
+        rows = by_series[series]
+        dated = sum(bool(row.get("notice_url")) for row in rows)
+        history = (f"확인한 책자 1판 · 공고 연결 {dated:,}건 · 나머지 해당일 확인 불가" if dated
+                   else "확인한 책자 1판 · 이전 및 이후 이력 미수록")
+        note_source(source, len(rows), notes[series]["ledger_rows"], history, "공고·책자 링크" if dated else "책자 링크",
+                    edition)
         source.update(ledger_unit="감사 원장 개정", edition_url=url, edition_sha256=digest, baseline_date=date)
     material = by_id["hira-material-file"]
     material.update(official_url=next(feed["official_url"] for feed in material["feeds"] if feed["role"] == "link"),
@@ -403,9 +452,15 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
     return canonical_json(view), books
 
 
+def regimen_record(identity):
+    return identity.startswith("hira_onc:Ⅰ/")
+
+
 def book_metadata_texts(books):
     pages = Counter(row["page_path"] for row, _ in books.values())
     for row, _ in books.values():
+        if row.get("series") == "hira_onc" and regimen_record(row["key"]) and public_title_unknown(row["title"]):
+            raise ValueError(f"심평원 항암요법 제목에 약제명 밖의 문구가 있습니다 ({public_title_unknown(row['title'])}).")
         yield row["title"]
         yield row["class_header"]
         if row.get("aliases"):

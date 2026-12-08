@@ -4,6 +4,7 @@ from pathlib import Path
 
 from drug_criteria.contracts.research_paths import HIRA_RAW
 from drug_criteria.infra.checked_files import write_manifest
+from drug_criteria.infra.common import today_kst
 from drug_criteria.parsing.hira_guideline_pdf import GUIDELINE_BOOK, GUIDELINE_DIGEST, GUIDELINE_URL
 from drug_criteria.parsing.hira_onc_history import COMPILATION, COMPILATION_URL, ONC_DIGEST, compilation_history
 from drug_criteria.sources.hira.boards import (
@@ -17,7 +18,7 @@ from drug_criteria.sources.hira.boards import (
 )
 from drug_criteria.sources.hira.cache import Cache
 from drug_criteria.sources.hira.guideline import collect_guideline_list, guideline_address
-from drug_criteria.sources.hira.onc import apply_history, attachment_dates
+from drug_criteria.sources.hira.onc import apply_history, attachment_dates, ledger_renditions
 
 
 REVIEWED_NOTICE_WITHDRAWALS = {"onc": frozenset(), "guideline": frozenset(), "guideline_amendment": frozenset()}
@@ -36,6 +37,13 @@ def previous_notices(cache, folder):
     return {row["id"]: row for row in rows if not row.get("error")}
 
 
+def previous_board_check(cache):
+    try:
+        return json.loads((cache.root / "listings.json").read_text(encoding="utf-8")).get("onc_board_checked_on")
+    except FileNotFoundError:
+        return None
+
+
 def collect(cache):
     cache.get(COMPILATION_URL, COMPILATION, revision=ONC_DIGEST,
               pinned_sha256=ONC_DIGEST if cache.publication else None, attachment_date="20260105")
@@ -43,6 +51,7 @@ def collect(cache):
     manifests = {"onc": [], "guideline": [], "guideline_amendment": []}
     previous = {folder: previous_notices(cache, folder) for folder in manifests}
     required = {folder: rows.keys() - REVIEWED_NOTICE_WITHDRAWALS[folder] for folder, rows in previous.items()}
+    board_checked = previous_board_check(cache) if cache.offline else today_kst()
     _, onc_rows = checked_board(cache, "onc", lambda page: url(
         ONC, pgmid=ONC_MENU, pageUnit=30, pageIndex=page, pageIndex2=page
     ), required_ids=required["onc"])
@@ -80,9 +89,11 @@ def collect(cache):
                                  or (cache.publication and (prior is None or prior.get("full_attachments_required"))))
                 if cache.publication and folder == "onc" and download_full:
                     entry["full_attachments_required"] = True
+                notice_text = set(ledger_renditions(entry["attachments"])) if folder == "onc" else set()
                 entry["attachments"] = [
                     save_attachment(cache, folder, row, attachment, detail_hash)
                     if (download_full or attachment["role"] == "amendment" or attachment["url"] in required_files
+                        or attachment["url"] in notice_text
                         or (cache.root / folder / "attachments" / f"{row['id']}-{attachment['ordinal']}.bin").is_file())
                     else attachment for attachment in entry["attachments"]
                 ]
@@ -103,8 +114,11 @@ def collect(cache):
         cache.attachments.check_limit("심평원")
     for folder, entries in manifests.items():
         write_manifest(cache.root / f"{folder}.json", entries)
-    write_manifest(cache.root / "listings.json", {"onc": onc_rows, "guideline": guide_rows,
-                   "guideline_search": amendment_rows, "onc_compilation_history": history})
+    listings = {"onc": onc_rows, "guideline": guide_rows, "guideline_search": amendment_rows,
+                "onc_compilation_history": history}
+    if board_checked:
+        listings["onc_board_checked_on"] = board_checked
+    write_manifest(cache.root / "listings.json", listings)
 
 
 def main():

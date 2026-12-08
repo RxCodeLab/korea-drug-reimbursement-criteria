@@ -156,19 +156,25 @@ class Assignment:
 class FirstListing:
     date: str
     evidence: Locator
+    until: str | None = None
 
     def __post_init__(self):
         parse_date(self.date)
+        if self.until is not None and parse_date(self.until) <= parse_date(self.date):
+            raise ValueError("A first listing must end after it starts")
 
 
 @dataclass(frozen=True)
 class Disposition:
     value: str
     evidence: Locator
+    successor: str | None = None
 
     def __post_init__(self):
         if self.value not in DISPOSITIONS:
             raise ValueError("Unknown delete disposition")
+        if self.successor is not None:
+            _text(self.successor)
 
 
 @dataclass(frozen=True)
@@ -473,9 +479,9 @@ def _assignment(*, evidence, uncertainty=None, note=None, **data):
 
 def _event(*, key, evidence, patch=(), effective_evidence=None, first_listing=None, disposition=None, **data):
     if first_listing is not None:
-        first_listing = FirstListing(first_listing["date"], _locator(first_listing["evidence"]))
+        first_listing = FirstListing(first_listing["date"], _locator(first_listing["evidence"]), first_listing.get("until"))
     if disposition is not None:
-        disposition = Disposition(disposition["value"], _locator(disposition["evidence"]))
+        disposition = Disposition(disposition["value"], _locator(disposition["evidence"]), disposition.get("successor"))
     return Event(key=Identity(**key), evidence=_locator(evidence), disposition=disposition,
                  effective_evidence=_locator(effective_evidence) if effective_evidence is not None else None,
                  patch=tuple(_assignment(**field) for field in patch), first_listing=first_listing, **data)

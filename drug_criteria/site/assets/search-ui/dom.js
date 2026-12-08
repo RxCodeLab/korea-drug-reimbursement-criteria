@@ -2,8 +2,8 @@ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefine
 const actionLabels=__ACTION_LABELS__;
 const actionLabel=action=>actionLabels[action]??action;
 const criterionRevisionDate=record=>[
-  record.baseline_date?`${dateLabel(record.baseline_date)} 기준 수록`:'',
-  record.effective_date?`${dateLabel(record.effective_date)} 시행`:'시행일 미상',
+  record.baseline_date&&!record.notice_url?`${dateLabel(record.baseline_date)} 기준 수록`:'',
+  record.effective_date?`${dateLabel(record.effective_date)} 시행`:record.notice_deleted?`${dateLabel(record.notice_deleted)} 삭제`:record.date_note?'해당일 확인 불가':'시행일 미상',
 ].filter(Boolean).join(' · ');
 const versionHeader=(record,separator=' · ')=>{
   const header=document.createDocumentFragment();

@@ -5,7 +5,7 @@ import urllib.parse
 from drug_criteria.contracts.criteria_constants import ACTION_LABELS
 from drug_criteria.contracts.hira_products import PRODUCT_CARD_PREVIEW, SOURCE_CREDIT, SOURCE_PAGE
 from drug_criteria.contracts.site_series import (
-    attachment_label, book_page_label, notice_heading, series_evidence, series_revision_date,
+    attachment_label, book_page_label, notice_heading, notice_history_lines, series_evidence, series_revision_date,
 )
 from drug_criteria.search.local import (
     SIMILAR_NOTE, TIER_LABELS, CriterionGroup, date_label, group_documents, rank_criteria, role_rank, search_phrase,
@@ -148,14 +148,17 @@ def build_html_report(terms: list[str], records: list[dict],
                     credit += f' · {html.escape(attribution["terms"])}'
                 credit += "</p>"
             url = record.get("source_url") or record.get("hira_url") or notice_url(record["sequence"])
-            heading = " · ".join(filter(None, (effective, notice, "" if record.get("book_pages") else label)))
+            heading = " · ".join(filter(None, (effective, notice, "" if record.get("book_pages") or record.get("notice_url") else label)))
             link_label = ("심평원 PDF 원문 보기" if record.get("book_pages")
                           else "건강보험심사평가원 원문 보기" if record.get("hira_url")
                           else "국가법령정보센터 원문 보기")
             if record.get("book_pages"):
                 link_label = f"{book_page_label(record)} · {link_label}"
             link = f"<p><a href='{html.escape(url, quote=True)}' target='_blank' rel='noopener'>{link_label}</a></p>"
-            details = series_evidence(record, date_label)
+            if record.get("notice_url"):
+                link = (f"<p><a href='{html.escape(record['notice_url'], quote=True)}' target='_blank' rel='noopener'>"
+                        f"{html.escape(notice)} 원문 (심평원 게시판)</a></p>" + (link if record.get("book_pages") else ""))
+            details = series_evidence(record, date_label) + notice_history_lines(record, date_label)
             if record.get("attachment_name"):
                 details.append(attachment_label(record))
             facts = f'<p>{html.escape(" · ".join(details))}</p>' if details else ""

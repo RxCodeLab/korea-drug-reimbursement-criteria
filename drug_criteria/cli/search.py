@@ -6,7 +6,7 @@ from pathlib import Path
 
 from drug_criteria.contracts.hira_products import PRODUCT_CARD_PREVIEW, product_route
 from drug_criteria.contracts.paths import DATA
-from drug_criteria.contracts.site_series import attachment_label, book_page_label, notice_heading, series_evidence
+from drug_criteria.contracts.site_series import attachment_label, book_page_label, notice_heading, notice_history_lines, series_evidence
 from drug_criteria.search.local import (
     SIMILAR_NOTE, TIER_LABELS, CriterionGroup, checked_lookup, collapse_search_whitespace, date_label, group_documents, lookup_candidates, matches,
     rank_criteria, role_rank, search_phrase,
@@ -151,13 +151,17 @@ def main() -> None:
             label = action_label(record["action"])
             if record.get("series"):
                 facts = [revision_date(record), notice_heading(record), *series_evidence(record, date_label)]
+                if record.get("notice_url"):
+                    facts.append(record["notice_url"])
                 if record.get("book_pages"):
                     facts.extend((book_page_label(record), record["source_url"]))
-                else:
+                elif not record.get("notice_url"):
                     facts.append(label)
                     if record.get("attachment_name"):
                         facts.append(attachment_label(record))
                 print("  " + " · ".join(filter(None, facts)))
+                for line in notice_history_lines(record, date_label):
+                    print("    " + line)
             else:
                 print(f"  {revision_header(record['effective_date'], record['notice_number'])} · {label}")
     print_products(grouped_products[1:] if lead_products else grouped_products)

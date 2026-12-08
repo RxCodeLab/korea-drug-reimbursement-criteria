@@ -444,10 +444,11 @@ def test_old_dated_new_hira_notice_downloads_mandatory_full_text(tmp_path, monke
     monkeypatch.setattr(fetch_hira, "save_attachment", saved)
     monkeypatch.setattr(fetch_hira, "apply_history", lambda entry, _: entry)
     fetch_hira.collect(reader)
-    assert [call.args[2]["id"] for call in saved.call_args_list] == ["first", "unseen"]
+    assert [call.args[2]["id"] for call in saved.call_args_list] == ["first", "known", "unseen"]
     rows = {row["id"]: row for row in json.loads((tmp_path / "onc.json").read_text())}
     assert rows["unseen"]["full_attachments_required"] is True
-    assert "file" not in rows["known"]["attachments"][0]
+    assert rows["known"]["attachments"][0]["file"] == "known.bin"
+    assert "full_attachments_required" not in rows["known"]
     saved.side_effect = lambda c, folder, row, item, digest: {**item, "error": "첨부 수집 실패"}
     with pytest.raises(ValueError, match="필수 첨부"):
         fetch_hira.collect(reader)

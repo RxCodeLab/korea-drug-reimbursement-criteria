@@ -43,7 +43,13 @@ def state_markup(member: dict) -> str:
     proof = max((item["checked_through"] for item in member["proof"]), default="")
     fields = {"kind": member["kind"], "start": member["valid_from"], "end": member["valid_to"],
               "unverified": member["unverified_from"], "checked": proof,
-              "conflicts": json.dumps(member.get("conflicts", []), separators=(",", ":"))}
+              "conflicts": json.dumps(member.get("conflicts", []), separators=(",", ":")),
+              "intervals": json.dumps(member.get("intervals", []), separators=(",", ":"))}
+    if member.get("earlier_unknown"):
+        fields["earlier-unknown"] = "true"
+    if member.get("steps"):
+        fields["steps"] = json.dumps(member["steps"], ensure_ascii=False, separators=(",", ":"))
+        fields["notice-label"] = member["notice_label"]
     attributes = " ".join(f'data-{name}="{escape(value or "")}"' for name, value in fields.items())
     return f'<span class="coverage-state" data-coverage-state {attributes} hidden></span>'
 
