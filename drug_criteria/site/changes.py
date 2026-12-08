@@ -7,7 +7,7 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 from drug_criteria.contracts.coverage_dates import member_state, notice_fragment, parse_date, revision_fragment, revision_member, serialize_date
 from drug_criteria.contracts.site_series import WORDING_STEPS, notice_member
 from drug_criteria.search.names import iso_date
-from drug_criteria.site.assets import compact_css
+from drug_criteria.site.assets import compact_css, icon_links
 from drug_criteria.site.urls import SITE_URL
 
 
@@ -69,7 +69,7 @@ def change_page(changes):
     return (
         '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f'<title>{TITLE}</title><link rel="canonical" href="{SITE_URL}{PAGE}">'
+        f'<title>{TITLE}</title>{icon_links("../")}<link rel="canonical" href="{SITE_URL}{PAGE}">'
         f'<link rel="alternate" type="application/atom+xml" title="{TITLE}" href="atom.xml">'
         f'<style>{compact_css("site.css")}</style></head><body>'
         '<nav><a href="../">급여기준 검색</a> · <a href="atom.xml">Atom 피드</a></nav>'

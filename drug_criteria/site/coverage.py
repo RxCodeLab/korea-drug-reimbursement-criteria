@@ -4,7 +4,7 @@ from collections import defaultdict
 from html import escape
 
 from drug_criteria.contracts.coverage_display import BENEFIT_DOMAINS
-from drug_criteria.site.assets import ASSETS, compact_css
+from drug_criteria.site.assets import ASSETS, compact_css, icon_links
 
 
 MODE_LABELS = {"full": "본문", "link": "공식 링크", "audit": "검증 전용", "uncollected": "미수록"}
@@ -133,7 +133,7 @@ def coverage_page(view: dict) -> str:
     return (
         '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f'<title>수록 범위</title><style>{compact_css("site.css")}</style>{coverage_style()}'
+        f'<title>수록 범위</title>{icon_links("../")}<style>{compact_css("site.css")}</style>{coverage_style()}'
         '</head><body><nav aria-label="탐색"><a href="../" data-coverage-link>급여기준 검색</a></nav>'
         f'<main><h1>수록 범위</h1><p class="meta">게시 자료 기준일 {view["as_of"]} (한국 시간)</p>'
         '<div class="coverage-legend">'

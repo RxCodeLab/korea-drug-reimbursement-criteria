@@ -18,7 +18,7 @@ MARKUP = re.compile(r"""<!--.*?-->|</?([A-Za-z][\w:-]*)(?:"[^"]*"|'[^']*'|[^'"<>
 ATTRIBUTE = re.compile(r"""\s+[^\s=/>]+(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?""")
 INLINE_TAGS = {"a", "abbr", "b", "br", "em", "i", "mark", "s", "small", "span", "strong", "sub", "sup", "u", "wbr"}
 JS_ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))")
-BINARY_SUFFIXES = {".bin", ".onnx", ".png", ".wasm"}
+BINARY_SUFFIXES = {".bin", ".ico", ".onnx", ".png", ".wasm"}
 
 
 def normalized(text):

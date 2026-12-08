@@ -11,7 +11,7 @@ from drug_criteria.contracts.site_series import (
     series_revision_date,
 )
 from drug_criteria.search.names import HANGUL, iso_date, title_head
-from drug_criteria.site.assets import ASSETS, compact_css
+from drug_criteria.site.assets import ASSETS, compact_css, icon_links
 from drug_criteria.site.coverage import coverage_style, date_control, date_script, state_markup
 from drug_criteria.site.metadata import FOOTER_LABEL_PLACEHOLDER, json_ld, social_meta
 from drug_criteria.site.presentation.body import criterion_body_html
@@ -125,6 +125,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         f"<title>{html_escape(heading)}</title>",
         f'<meta name="description" content="{html_escape(description)}">',
         '<meta name="robots" content="index,follow">',
+        icon_links("../"),
         *social_meta(heading, description, canonical, "article"),
         f'<link rel="canonical" href="{html_escape(canonical)}">',
         json_ld({"@context": "https://schema.org", "@graph": graph}),

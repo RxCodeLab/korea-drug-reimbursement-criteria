@@ -9,7 +9,7 @@ from drug_criteria.contracts.hira_products import PRODUCT_INDEX_FILE, SOURCE_CRE
 from drug_criteria.contracts.criteria_constants import ACTION_LABELS, FORM_SUFFIX, ROLE_ORDER
 from drug_criteria.contracts.site_series import SERIES_LABELS
 from drug_criteria.search.names import PRODUCT_STRIPPED, iso_date, title_head
-from drug_criteria.site.assets import ASSETS, compact_css, search_script
+from drug_criteria.site.assets import ASSETS, compact_css, icon_links, search_script
 from drug_criteria.site.coverage import benefit_catalog, coverage_style, date_control, date_script, scope_markup
 from drug_criteria.site.metadata import FOOTER_LABEL_PLACEHOLDER, json_ld, latest_effective_date, social_meta
 from drug_criteria.site.urls import DB_DOWNLOAD_URL, SITE_NAME, SITE_URL
@@ -113,9 +113,10 @@ def intro_html(documents: list[dict]) -> str:
     return f'<section id="intro" class="intro"><p class="examples">예시 {search_chips(chips)}</p></section>'
 
 
-INDEX_DESCRIPTION = ("건강보험 약제 급여기준(보건복지부 고시 「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」)의 "
-                     "신설·변경·삭제 이력을 성분명(한글·영문), 제품명, 시행일, 고시번호로 조회합니다. "
-                     "식약처 허가 효능·효과(적응증)와 그 변경 이력도 함께 보여 줍니다.")
+INDEX_DESCRIPTION = ("건강보험 급여기준이 언제 어떻게 바뀌었는지 시행일별로 찾아봅니다. "
+                     "보건복지부 고시(약제·보험급여)와 심평원 항암요법·심사지침을 성분명, 제품명, 보험코드, 고시번호로 검색하고 "
+                     "진료일에 시행 중이던 기준과 직전 개정과의 차이를 볼 수 있습니다. "
+                     "식약처 허가 효능·효과와 심평원 약가기준 품목 정보도 함께 보여 줍니다.")
 
 
 def index_head(latest_notice: str) -> str:
@@ -132,6 +133,7 @@ def index_head(latest_notice: str) -> str:
     return chr(10).join([
         f'<meta name="description" content="{INDEX_DESCRIPTION}">',
         '<meta name="robots" content="index,follow">',
+        icon_links(""),
         *social_meta(SITE_NAME, INDEX_DESCRIPTION, SITE_URL, "website"),
         f'<link rel="canonical" href="{SITE_URL}">',
         json_ld({"@context": "https://schema.org", "@graph": [website, dataset]}),

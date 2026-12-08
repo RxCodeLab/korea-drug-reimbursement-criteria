@@ -7,6 +7,12 @@ SITE_FILES = Path(__file__).resolve().parent / "static"
 OG_IMAGE = "og.png"
 
 
+def icon_links(root: str) -> str:
+    return (f'<link rel="icon" href="{root}favicon.ico" sizes="any">'
+            f'<link rel="icon" type="image/png" sizes="32x32" href="{root}favicon-32.png">'
+            f'<link rel="apple-touch-icon" href="{root}apple-touch-icon.png">')
+
+
 def compact_css(name: str) -> str:
     return "".join((ASSETS / name).read_text(encoding="utf-8").splitlines())
 

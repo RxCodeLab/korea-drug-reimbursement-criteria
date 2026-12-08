@@ -115,7 +115,7 @@ def test_failed_build_keeps_live_output_and_success_replaces_it(redirect_build, 
     broken.unlink()
     (public / "retired.html").touch()
     publication_cli.publish(public.parent, public)
-    assert "약제 급여기준 변경 이력 검색" in live.read_text(encoding="utf-8")
+    assert "급여기준 변경 이력 검색" in live.read_text(encoding="utf-8")
     assert not (public / "retired.html").exists()
 
 
