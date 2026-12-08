@@ -272,3 +272,12 @@ test('Atosiban deletion expires at reinstatement and respects the evidence horiz
   assert.equal(coverage.state({...removed, valid_to: null}, '20261208'), '종료');
   assert.equal(coverage.state({...removed, valid_to: null}, '20261209'), '해당일 확인 불가');
 });
+
+test('withdrawn HIRA baselines end on the withdrawal date without claiming earlier days',()=>{
+  const ended={kind:'operative',valid_from:'20170701',valid_to:'20171001',earlier_unknown:true,proof:[]};
+  const cases={'20170630':'해당일 확인 불가','20170930':'해당일 확인 불가','20171001':'종료','20261203':'종료'};
+  for(const [date,label] of Object.entries(cases))assert.equal(coverage.state(ended,date),label);
+  const deletionPosting={...ended,valid_from:'20151201',valid_to:'20151201'};
+  assert.equal(coverage.state(deletionPosting,'20151130'),'해당일 확인 불가');
+  assert.equal(coverage.state(deletionPosting,'20151201'),'종료');
+});

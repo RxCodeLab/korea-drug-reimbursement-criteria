@@ -44,5 +44,6 @@ def hira_document(row: dict) -> dict:
             "block_identity": row["item_id"], "attachment_ordinal": 1,
             "attachment_sha256": checksum, "hira_url": url,
             "attribution": notice_attribution(row["notice_no"], url),
+            **({"valid_to": row["valid_to"]} if row.get("valid_to") else {}),
         }],
     }

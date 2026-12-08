@@ -199,7 +199,7 @@
   "item_id": "[미상]carvedilol6.25mg경구제",
   "class_no": "미상",
   "effective": "20151201",
-  "valid_to": null,
+  "valid_to": "20151201",
   "date_evidence": {
    "kind": "popup",
    "reference": {
@@ -207,6 +207,11 @@
     "effective": "20151201"
    },
    "sha256": "a8c9b0b2142a18a57f12f624dc6416a7fdb2e216335d3bc3de6b23253a6cc95c"
+  },
+  "end_evidence": {
+   "notice_no": "2015-205",
+   "effective": "20151201",
+   "url": "https://www.hira.or.kr/cms/inform/01/1343082_27106.html"
   }
  },
  {
@@ -559,7 +564,7 @@
   "item_id": "[219]fimasartan+rosuvatatin경구제",
   "class_no": "219",
   "effective": "20161101",
-  "valid_to": null,
+  "valid_to": "20171001",
   "date_evidence": {
    "kind": "popup",
    "reference": {
@@ -567,6 +572,12 @@
     "effective": "20161101"
    },
    "sha256": "c0313eaae1a82255efc14065bcdab843f8a7d4063dc5d947f3929ed7b324dae7"
+  },
+  "end_evidence": {
+   "notice_no": "2017-180",
+   "effective": "20171001",
+   "url": "https://law.go.kr/flDownload.do?flSeq=31500385",
+   "attachment_sha256": "30cea43112d460979af84555e638cb3f6156ce1eefcdf066284ac9a4841f4158"
   }
  },
  {
@@ -937,7 +948,7 @@
   "item_id": "[219]amlodipine+atorvastatin경구제",
   "class_no": "219",
   "effective": "20170701",
-  "valid_to": null,
+  "valid_to": "20171001",
   "date_evidence": {
    "kind": "popup",
    "reference": {
@@ -945,6 +956,12 @@
     "effective": "20170701"
    },
    "sha256": "de75caa9b377d4d4cf3558623323457c6694065f832b264a754fb703b28abf2a"
+  },
+  "end_evidence": {
+   "notice_no": "2017-180",
+   "effective": "20171001",
+   "url": "https://law.go.kr/flDownload.do?flSeq=31500385",
+   "attachment_sha256": "30cea43112d460979af84555e638cb3f6156ce1eefcdf066284ac9a4841f4158"
   }
  },
  {
@@ -958,7 +975,7 @@
   "item_id": "[미상]irbesartan+atorvastatin경구제",
   "class_no": "미상",
   "effective": "20170701",
-  "valid_to": null,
+  "valid_to": "20171001",
   "date_evidence": {
    "kind": "popup",
    "reference": {
@@ -966,6 +983,12 @@
     "effective": "20170701"
    },
    "sha256": "de75caa9b377d4d4cf3558623323457c6694065f832b264a754fb703b28abf2a"
+  },
+  "end_evidence": {
+   "notice_no": "2017-180",
+   "effective": "20171001",
+   "url": "https://law.go.kr/flDownload.do?flSeq=31500385",
+   "attachment_sha256": "30cea43112d460979af84555e638cb3f6156ce1eefcdf066284ac9a4841f4158"
   }
  },
  {
@@ -979,7 +1002,7 @@
   "item_id": "[미상]olmesartan+rosuvastatincalcium경구제",
   "class_no": "미상",
   "effective": "20170701",
-  "valid_to": null,
+  "valid_to": "20171001",
   "date_evidence": {
    "kind": "popup",
    "reference": {
@@ -987,6 +1010,12 @@
     "effective": "20170701"
    },
    "sha256": "de75caa9b377d4d4cf3558623323457c6694065f832b264a754fb703b28abf2a"
+  },
+  "end_evidence": {
+   "notice_no": "2017-180",
+   "effective": "20171001",
+   "url": "https://law.go.kr/flDownload.do?flSeq=31500385",
+   "attachment_sha256": "30cea43112d460979af84555e638cb3f6156ce1eefcdf066284ac9a4841f4158"
   }
  },
  {
@@ -1000,7 +1029,7 @@
   "item_id": "[219]rosuvastatincalcium+valsartan",
   "class_no": "219",
   "effective": "20170701",
-  "valid_to": null,
+  "valid_to": "20171001",
   "date_evidence": {
    "kind": "popup",
    "reference": {
@@ -1008,6 +1037,12 @@
     "effective": "20170701"
    },
    "sha256": "de75caa9b377d4d4cf3558623323457c6694065f832b264a754fb703b28abf2a"
+  },
+  "end_evidence": {
+   "notice_no": "2017-180",
+   "effective": "20171001",
+   "url": "https://law.go.kr/flDownload.do?flSeq=31500385",
+   "attachment_sha256": "30cea43112d460979af84555e638cb3f6156ce1eefcdf066284ac9a4841f4158"
   }
  },
  {
@@ -1021,7 +1056,7 @@
   "item_id": "[미상]telmisartan+rosuvastatincalcium경구제",
   "class_no": "미상",
   "effective": "20170701",
-  "valid_to": null,
+  "valid_to": "20171001",
   "date_evidence": {
    "kind": "popup",
    "reference": {
@@ -1029,6 +1064,12 @@
     "effective": "20170701"
    },
    "sha256": "de75caa9b377d4d4cf3558623323457c6694065f832b264a754fb703b28abf2a"
+  },
+  "end_evidence": {
+   "notice_no": "2017-180",
+   "effective": "20171001",
+   "url": "https://law.go.kr/flDownload.do?flSeq=31500385",
+   "attachment_sha256": "30cea43112d460979af84555e638cb3f6156ce1eefcdf066284ac9a4841f4158"
   }
  },
  {
@@ -1042,7 +1083,7 @@
   "item_id": "[219]valsartan+pitavastatin경구제",
   "class_no": "219",
   "effective": "20170701",
-  "valid_to": null,
+  "valid_to": "20171001",
   "date_evidence": {
    "kind": "popup",
    "reference": {
@@ -1050,6 +1091,12 @@
     "effective": "20170701"
    },
    "sha256": "de75caa9b377d4d4cf3558623323457c6694065f832b264a754fb703b28abf2a"
+  },
+  "end_evidence": {
+   "notice_no": "2017-180",
+   "effective": "20171001",
+   "url": "https://law.go.kr/flDownload.do?flSeq=31500385",
+   "attachment_sha256": "30cea43112d460979af84555e638cb3f6156ce1eefcdf066284ac9a4841f4158"
   }
  },
  {
@@ -1063,7 +1110,7 @@
   "item_id": "[미상]candesartan+rosuvastatin경구제",
   "class_no": "미상",
   "effective": "20170801",
-  "valid_to": null,
+  "valid_to": "20171001",
   "date_evidence": {
    "kind": "popup",
    "reference": {
@@ -1071,6 +1118,12 @@
     "effective": "20170801"
    },
    "sha256": "9c73250e74aa2b0191bb97a4f7359272115acbebd6fceb7a2e04292547ffa31b"
+  },
+  "end_evidence": {
+   "notice_no": "2017-180",
+   "effective": "20171001",
+   "url": "https://law.go.kr/flDownload.do?flSeq=31500385",
+   "attachment_sha256": "30cea43112d460979af84555e638cb3f6156ce1eefcdf066284ac9a4841f4158"
   }
  },
  {

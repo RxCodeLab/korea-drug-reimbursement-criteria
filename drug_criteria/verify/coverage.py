@@ -436,6 +436,14 @@ def snapshot_date_member(item, revision, day):
             "valid_to": None, "unverified_from": None, "proof": [{"checked_through": day}]}
 
 
+def ended_baseline_member(entry, version):
+    start, end = version["시행일자"], entry["valid_to"]
+    if parse_date(start) > parse_date(end):
+        raise ValueError("HIRA 기준의 시행일과 종료일 순서가 올바르지 않습니다.")
+    return {"item_id": entry["block_identity"], "revision_id": version["행정규칙일련번호"], "kind": "operative",
+            "valid_from": start, "valid_to": end, "earlier_unknown": True, "unverified_from": None, "proof": []}
+
+
 def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_count=0, as_of=None,
                       drug_rows=(), collected_through=None, hira_reviewed_through=None,
                       reviewed_conflicts=None, reviewed_successions=None, product_codes=()):
@@ -467,6 +475,9 @@ def assemble_coverage(publication, series_documents, notes, page_slugs, *, mfds_
             if not version["시행일자"] or version["시행일자"] > hira_reviewed_through:
                 continue
             for entry in document["entries"]:
+                if entry.get("valid_to"):
+                    date_members.append(ended_baseline_member(entry, version))
+                    continue
                 date_members.append(snapshot_date_member(entry["block_identity"], version["행정규칙일련번호"],
                                                          hira_reviewed_through))
     benefit_note = notes.get(BENEFIT_SERIES, {})

@@ -62,6 +62,10 @@ def fetch_model(cache):
     return model_files(target, None)
 
 
+def in_force(row, as_of):
+    return row["action"] != "삭제" and not (row.get("valid_to") and row["valid_to"] <= as_of)
+
+
 def span_receipt(item):
     return ({key: value for key, value in item.items() if key not in {"text", "path"}},
             tuple(item["path"]), digest(item["text"].encode()))
@@ -100,7 +104,7 @@ def approved_criterion_spans(inputs, as_of):
     headings = {**inputs.class_headings, "일반원칙": "일반원칙"}
     approved = {}
     for identity, (order, row, attachment) in active.items():
-        if row["action"] == "삭제":
+        if not in_force(row, as_of):
             continue
         record = {**criterion_text(row, attachment), "effective_date": order[0], "sequence": order[1]}
         class_no = newest[identity][1]
@@ -114,7 +118,7 @@ def current_criteria(groups, catalog, as_of):
     pages = {entry["identity"]: entry for entry in catalog}
     for records in groups:
         record = next((row for row in records if row["effective_date"] and row["effective_date"] <= as_of), None)
-        if record is None or record["action"] == "삭제":
+        if record is None or not in_force(record, as_of):
             continue
         identity = record["identity"]
         yield source_item(identity, record, pages[identity])

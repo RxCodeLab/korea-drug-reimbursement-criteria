@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import re
 
@@ -13,8 +14,9 @@ from drug_criteria.l1.drug_evidence import (
     mohw_index,
     predecessor_links,
     successor_chain,
+    withdrawal_evidence,
 )
-from drug_criteria.parsing.hira_drug import parse_popup, popup_dates, popup_url
+from drug_criteria.parsing.hira_drug import DATE, parse_popup, popup_dates, popup_url
 from drug_criteria.sources.hira.cache import (
     PORTAL,
     cached_handbooks,
@@ -28,6 +30,23 @@ from drug_criteria.storage.normalized import load_normalized
 from drug_criteria.storage.hira_snapshot import digest, write_snapshot
 from drug_criteria.verify.hira_audit import validate_audit_sources
 from drug_criteria.verify.hira_snapshot import handbook_date, validate_snapshot
+
+
+def verify_withdrawal(evidence, body, data, popup_id):
+    notice, effective = evidence["notice_no"], evidence["effective"]
+    if "attachment_sha256" not in evidence:
+        pattern = rf"제\s*{re.escape(notice)}\s*호\s*\(\s*{DATE.pattern}\s*\.?\s*\)[^\n]{{0,20}}삭제"
+        return any(f"{int(year):04d}{int(month):02d}{int(day):02d}" == effective
+                   for year, month, day in re.findall(pattern, body))
+    for meta_path in sorted((data / "raw_law_pre2018").glob(f"{effective}_{notice}/meta.json")):
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        for attachment in meta["attachments"]:
+            if (attachment["source_url"] == evidence["url"]
+                    and attachment["sha256"] == evidence["attachment_sha256"]
+                    and meta["version"]["발령번호"] == notice and meta["version"]["시행일자"] == effective):
+                payload = (meta_path.parent / attachment["stored_name"]).read_bytes()
+                return hashlib.sha256(payload).hexdigest() == evidence["attachment_sha256"]
+    raise ValueError(f"HIRA 기준 삭제 고시 원문을 찾을 수 없습니다 [{popup_id}]")
 
 
 def refresh_snapshot(documents, as_of, data=DATA):
@@ -92,6 +111,12 @@ def refresh_snapshot(documents, as_of, data=DATA):
         else:
             raise ValueError(f"HIRA 팝업 시행일을 확인할 수 없습니다 [{popup_id}]")
         row["date_evidence"] = {"kind": kind, "reference": reference, "sha256": digest(reference)}
+        ending = withdrawal_evidence(popup_id, as_of)
+        if ending:
+            if ending["effective"] < effective or not verify_withdrawal(ending, body, data, popup_id):
+                raise ValueError(f"HIRA 기준 삭제 고시 근거가 일치하지 않습니다 [{popup_id}]")
+            row["valid_to"] = ending["effective"]
+            row["end_evidence"] = ending
         return row
 
     index = mohw_index(documents)

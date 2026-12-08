@@ -50,6 +50,28 @@ SITE_EQUIVALENTS = {
 PRODUCT_ALIASES = {
     "20171201/0007/1": {"쎄레브렉스캡슐", "쎄레브렉스캡슐200밀리그람", "세레브렉스캡슐"},
 }
+WITHDRAWAL_2017_180 = "https://law.go.kr/flDownload.do?flSeq=31500385"
+WITHDRAWAL_2017_180_SHA256 = "30cea43112d460979af84555e638cb3f6156ce1eefcdf066284ac9a4841f4158"
+REVIEWED_WITHDRAWALS = {
+    "20151201/0005/1": {"notice_no": "2015-205", "effective": "20151201",
+                        "url": "https://www.hira.or.kr/cms/inform/01/1343082_27106.html"},
+    "20161101/0004/1": {"notice_no": "2017-180", "effective": "20171001", "url": WITHDRAWAL_2017_180,
+                        "attachment_sha256": WITHDRAWAL_2017_180_SHA256},
+    "20170701/0013/1": {"notice_no": "2017-180", "effective": "20171001", "url": WITHDRAWAL_2017_180,
+                        "attachment_sha256": WITHDRAWAL_2017_180_SHA256},
+    "20170701/0014/1": {"notice_no": "2017-180", "effective": "20171001", "url": WITHDRAWAL_2017_180,
+                        "attachment_sha256": WITHDRAWAL_2017_180_SHA256},
+    "20170701/0015/1": {"notice_no": "2017-180", "effective": "20171001", "url": WITHDRAWAL_2017_180,
+                        "attachment_sha256": WITHDRAWAL_2017_180_SHA256},
+    "20170701/0016/1": {"notice_no": "2017-180", "effective": "20171001", "url": WITHDRAWAL_2017_180,
+                        "attachment_sha256": WITHDRAWAL_2017_180_SHA256},
+    "20170701/0017/1": {"notice_no": "2017-180", "effective": "20171001", "url": WITHDRAWAL_2017_180,
+                        "attachment_sha256": WITHDRAWAL_2017_180_SHA256},
+    "20170701/0018/1": {"notice_no": "2017-180", "effective": "20171001", "url": WITHDRAWAL_2017_180,
+                        "attachment_sha256": WITHDRAWAL_2017_180_SHA256},
+    "20170801/0002/1": {"notice_no": "2017-180", "effective": "20171001", "url": WITHDRAWAL_2017_180,
+                        "attachment_sha256": WITHDRAWAL_2017_180_SHA256},
+}
 EXCLUSION_REASONS = {
     "hira_successor": "후속 HIRA 팝업",
     "unknown_effective": "시행일 미확인",
@@ -229,6 +251,11 @@ def successor_chain(popup_id, history, links, as_of):
     if ending and (ending["effective"] is None or ending["effective"] <= as_of):
         successors.append(ending)
     return successors
+
+
+def withdrawal_evidence(popup_id, as_of):
+    evidence = REVIEWED_WITHDRAWALS.get(popup_id)
+    return dict(evidence) if evidence and evidence["effective"] <= as_of else None
 
 
 def exclusion_reason(item):

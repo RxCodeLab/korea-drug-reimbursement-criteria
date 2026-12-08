@@ -12,6 +12,7 @@ from drug_criteria.l1.drug_evidence import (
     mohw_copy_evidence,
     mohw_exclusion,
     mohw_index,
+    withdrawal_evidence,
 )
 from drug_criteria.parsing.hira_drug import (
     CLASS_PREFIX,
@@ -41,11 +42,19 @@ def validate_urls(value):
         validate_credential_urls(value)
 
 
+def validate_end(row, as_of):
+    ending = withdrawal_evidence(row["popup_id"], as_of)
+    if ending is None:
+        return row["valid_to"] is None and "end_evidence" not in row
+    return (row.get("end_evidence") == ending and row["valid_to"] == ending["effective"]
+            and row["effective"] <= row["valid_to"])
+
+
 def validate_date(row, notices, as_of):
     evidence = row["date_evidence"]
     reference = evidence["reference"]
     date = row["effective"]
-    if date_ok(date) and date <= as_of and row["valid_to"] is None and digest(reference) == evidence["sha256"]:
+    if date_ok(date) and date <= as_of and validate_end(row, as_of) and digest(reference) == evidence["sha256"]:
         if evidence["kind"] == "popup":
             if reference == {"notice_no": row["notice_no"], "effective": date}:
                 return
@@ -149,7 +158,7 @@ REVIEWED_MEMBERSHIP = {
     "20150801/0012/1": ("included", "bd575e57e39aa3c345708c837ebfc109f117551effa550454af039b59b308b77"),
     "20151101/0009/1": ("included", "8d7cb571fb45620f4392154f33ee1faf67a7c9656c62a3cecadf88a8b507b879"),
     "20151201/0002/1": ("included", "21c9ca6f5dcf7bfe3f1cf570941342b8cd1f1d37bcfc57a5679f15be626faecb"),
-    "20151201/0005/1": ("included", "f22db3637dc08702c2caa56944b80ff048ed4bd9051e9cd881c6ca25932af7fd"),
+    "20151201/0005/1": ("included", "7ada2e273918a15dffaa0383c33bf149fd623d94ef3e6ca3ee4e7da1cdc726cc"),
     "20160101/0002/2": ("included", "6ad5fa59f68c8ef51bcf3ea05caa1994c687e7ac3ee898a8dc15b11f8bd32280"),
     "20160101/0005/2": ("included", "5879f8e2b0ba71872cba2075f7ff7c26806eb242f6f45952e09682adf7a56f35"),
     "20160201/0008/1": ("included", "d1aaeb4a57baddb21fd7738be3eb79d71850640cd157370f234095d600709907"),
@@ -167,7 +176,7 @@ REVIEWED_MEMBERSHIP = {
     "20160801/0002/2": ("included", "830ce5dffe4386851e2f94ee2d9750d9a0f19b2dfdd16ac3109acceb0cc81915"),
     "20160801/0003/2": ("included", "956749dae43b220fdc3a1236f2982775ab9d5605447bbec20d109c584760b910"),
     "20161101/0003/1": ("included", "d20dae0c29136dd4cdc709d1ad7378f9135e3f48e1da5ba3d6abe03720e85f3e"),
-    "20161101/0004/1": ("included", "a82932387f1f412aee9f32d52301032ff7e9daaffc8fd2dba547d2a01540ca4e"),
+    "20161101/0004/1": ("included", "635e686bd46579b28f3fc3418e3f5a660a5f997b71f28e42eff6cc4b628e3ac6"),
     "20161201/0004/1": ("included", "9d9dc1dfb7dd69efa837c4d3f48770172f4934849d3be6cc03e429ee4b7e70ee"),
     "20161201/0005/1": ("included", "b4af3cc76500ce7fc53e66ca835e69a00e3c765ed0f219e26a047bf9c2dffdea"),
     "20170101/0003/1": ("included", "60e81b75e10fe7cad515a03f266e7fa4a27deca87bad88ab6e879ebbec2815af"),
@@ -185,13 +194,13 @@ REVIEWED_MEMBERSHIP = {
     "20170701/0004/1": ("included", "97cbad970f25e2204c0d7f2f14329c98cd349a5ba22d15bc2cdd220bcee4bf22"),
     "20170701/0005/1": ("included", "1b4245365b2f049f6c7b4233356ef3805a7263b08550c4e1e9f990025136633f"),
     "20170701/0009/1": ("included", "f805910bc2bc6cd9ae64225c5a71ef786b4e44cfbf4418934034ecf986c1bbd9"),
-    "20170701/0013/1": ("included", "f52e9d09fb7ad2e73b217b179ae76d509fb9d046203abc3548e93f021bd6ae0f"),
-    "20170701/0014/1": ("included", "ec6c153e6c2d7ef4d879f7c7fcffe141ea58ca41a91c9c11d24d2a2af2f20f2e"),
-    "20170701/0015/1": ("included", "caf00361b5c8b7ec9b56db1f9bb92d55114e14b1830156f4c7facca5b54240cd"),
-    "20170701/0016/1": ("included", "45b559ffcd1c1ba9377b1fe1d73e51011c683fe11f76d533d915019080eb4fd3"),
-    "20170701/0017/1": ("included", "9d338cf1c79fab9354811c0b590fa482e89a8c08af1038294af7c98248ef6712"),
-    "20170701/0018/1": ("included", "730556d9cbf908a0506a7256994470559f165246d513eda5cfe644e9cfe14d68"),
-    "20170801/0002/1": ("included", "31e9015f78e1a1bbfafc702b3fda7f4c16bd835dd08c2a2b0c7dbafd7f0f211e"),
+    "20170701/0013/1": ("included", "2929a600564347e0997a9d41fb51444e2c971761d2dda20119d8221faa39335a"),
+    "20170701/0014/1": ("included", "e7ee6a80b509be5a40174210b7bcd94b0938f124973ba6fc17d9be0f38081428"),
+    "20170701/0015/1": ("included", "0a1085ae158ee42700c3841f92803a714c4b8c998ba5fcc17c39052abb540347"),
+    "20170701/0016/1": ("included", "156b52ac9a9370a50e3005a2f252e96829162bc6d40c1966f0dea0a22b8863e1"),
+    "20170701/0017/1": ("included", "9052e7d72676355318d124e797f24697ef6ba3f31eb06d7d73f5b190baba8743"),
+    "20170701/0018/1": ("included", "56645963674296b6a6af2640d986ed1fd128bb39c7d44fa5ac626a09a5da4f90"),
+    "20170801/0002/1": ("included", "6a35fb856590d619e014f3e4dd377b6adcbe60e769b941e70418b9ad33dda081"),
     "20170801/0015/1": ("included", "5f0aa0d6a14e34dc3878e9d8b5fdf30270fe496f771592ae7831d747369fc05a"),
     "20170901/0001/1": ("included", "e32c27412fc41d0cdbe7af4f1d970ce394da5e133559506a0fb9c27727c31334"),
     "20170901/0003/1": ("included", "0e7febdcb6240c6c5e7f6df98b33cb234335c90476a6f88eeb8f88fce6bc4389"),
