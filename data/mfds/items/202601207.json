@@ -7,21 +7,47 @@
  "permit_date": "20260424",
  "cancel_date": "",
  "status": "정상",
- "main_item_ingr": "[M097492]에제티미브|[M102119]피타바스타틴칼슘",
+ "main_item_ingr": "[M102119]피타바스타틴칼슘|[M097492]에제티미브",
  "main_item_ingr_eng": "Ezetimibe/Pitavastatin Calcium",
  "edi_code": "642204920",
  "atc_code": "C10BA13",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202601207",
- "history_fetched_at": "2026-08-27T13:26:54Z",
+ "history_fetched_at": "2026-12-08T23:45:02Z",
  "revisions": [
   {
    "revision_id": "202601207-77e46e17",
    "content_sha256": "77e46e175681cb76c394e115cdd352411d49cb8cdb0279d692a67211e2b6915a",
    "ee_text": "원발성 고콜레스테롤혈증 원발성 고콜레스테롤혈증(이형접합 가족형 및 비가족형) 또는 혼합형 이상지질혈증 환자의 상승된 총 콜레스테롤(total-C), LDL-콜레스테롤(LDL-C), 아포 B 단백(Apo B), 트리글리세라이드(TG) 및 non-HDL-콜레스테롤을 감소시키고, HDL-콜레스테롤(HDL-C)을 증가시키기 위한 식이요법의 보조제로서 이 약을 투여한다.",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202601207/EE",
+   "ee_doc_id": "1",
    "first_observed_at": "2026-08-27T13:26:54Z",
-   "last_observed_at": "2026-11-28T21:15:34Z",
-   "normalizer_version": 3
+   "last_observed_at": "2026-12-08T23:45:02Z",
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202601207/EE",
+   "official_revision_date": "2026-04-24"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "202601207-a5cc470a",
+   "content_sha256": "a5cc470adefb0e0373f0da7eef1212e54a0eddcf6903aca11c836fdabecf15b6",
+   "text": "성인 이 약은 식사와 관계없이 1 일 1 회 투여한다. 이 약을 투여하기 전 또는 투여 중인 환자는 반드시 표준 콜레스테롤 저하식을 지속적으로 해야 한다. 이 약의 투여량은 환자의 LDL-콜레스테롤의 기저치, 권장되는 치료목표치 및 환자의 반응에 따라 조절되어야 한다. 이 약은 초회용량으로 1 일 1 회 1/10 ~ 2/10mg 이 권장된다. LDL-콜레스테롤치의 저하효과가 충분하지 않은 경우 1 일 최대 4/10mg 까지 증량할 수 있다. LDL-콜레스테롤치, 치료 목표 및 환자의 반응에 따라 4주 또는 그 이상의 간격을 두고 용량을 적절히 조절한다. 피타바스타틴칼슘과 에제티미브를 병용으로 복용하고 있는 환자인 경우, 복용의 편리함을 위하여 이 약(개개의 주성분 함량이 동일한 복합제)으로 전환할 수 있다. 간장애 환자에 대한 투여 : 간장애 환자의 경우, 피타바스타틴칼슘의 초회용량으로 1 일 1 밀리그램이 권장되므로, 이 약(피타바스타틴칼슘/에제티미브 복합제) 초회용량으로 1/10mg 이 권장된다. 최대 투여량은 1 일 2/10mg 으로 한다. 중등증 간장애 환자의 경우 이 약(피타바스타틴칼슘/에제티미브 복합제) 투여가 권장되지 않는다. 중증 간장애 환자의 경우 이 약(피타바스타틴칼슘/에제티미브 복합제)을 투여하지 않는다.",
+   "doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-08T23:45:02Z",
+   "last_observed_at": "2026-12-08T23:45:02Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202601207/UD",
+   "official_revision_date": "20260424"
+  }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "77e46e175681cb76c394e115cdd352411d49cb8cdb0279d692a67211e2b6915a",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202601207/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-08T23:47:30Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "a5cc470adefb0e0373f0da7eef1212e54a0eddcf6903aca11c836fdabecf15b6",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202601207/UD"
  ]
 }

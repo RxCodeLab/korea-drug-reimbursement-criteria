@@ -12,7 +12,6 @@
  "edi_code": "",
  "atc_code": "D11AX11",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200303264",
- "history_fetched_at": "2026-09-08T08:37:16Z",
  "revisions": [
   {
    "revision_id": "200303264-0b7862e9",
@@ -21,8 +20,44 @@
    "ee_doc_id": "13",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-08T08:37:16Z",
-   "last_observed_at": "2026-11-28T21:15:12Z",
+   "last_observed_at": "2026-12-08T23:45:01Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200303264/EE",
    "official_revision_date": "2017-09-23"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "200303264-6f5741cd",
+   "content_sha256": "6f5741cd188dea36a6ddfc7c18b0395b42fab74e4513ed7ca00cc3933898be96",
+   "text": "히드로퀴논으로서 4%로 1일 1-2회(아침, 취침 전) 환부에 바른다.",
+   "doc_id": "34",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-08T23:45:01Z",
+   "last_observed_at": "2026-12-08T23:45:01Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200303264/UD",
+   "official_revision_date": "20261208"
+  },
+  {
+   "revision_id": "200303264-3d9a44ca",
+   "content_sha256": "3d9a44ca7041d36c2b0640b26964270fe239ab4bba83acb2cc1a8e427dbcde3d",
+   "text": "히드로퀴논으로서 2%, 4%로 1일 1-2회(아침, 취침 전) 환부에 바른다.",
+   "doc_id": "13",
+   "normalizer_version": 3,
+   "official_revision_date": "20170923",
+   "first_observed_at": "2026-12-08T23:47:37Z",
+   "last_observed_at": "2026-12-08T23:47:37Z"
+  }
+ ],
+ "history_fetched_at": "2026-12-08T23:45:01Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "0b7862e95915f85e028f5c69a5b12debfc978c9f0a8bba718584b7c609aa67bb",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200303264/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-08T23:47:37Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "6f5741cd188dea36a6ddfc7c18b0395b42fab74e4513ed7ca00cc3933898be96",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200303264/UD"
  ]
 }

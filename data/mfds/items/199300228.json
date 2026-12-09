@@ -12,7 +12,6 @@
  "edi_code": "",
  "atc_code": "P02CA05",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199300228",
- "history_fetched_at": "2026-09-08T08:28:42Z",
  "revisions": [
   {
    "revision_id": "199300228-fde38b74",
@@ -21,8 +20,44 @@
    "ee_doc_id": "10",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-08T08:28:42Z",
-   "last_observed_at": "2026-11-28T21:15:09Z",
+   "last_observed_at": "2026-12-08T23:45:01Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199300228/EE",
    "official_revision_date": "2017-09-23"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "199300228-2503cc90",
+   "content_sha256": "2503cc900d42a924cac65f786db7a7643ff5b4e5a5a9fc7ee012fc42d3a61228",
+   "text": "(정제) 성인 및 소아 구별없이 500mg을 단회 복용한다. (현탁액) 성인 및 소아 구별없이 500mg(15mL)을 단회 복용한다.",
+   "doc_id": "29",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-08T23:45:01Z",
+   "last_observed_at": "2026-12-08T23:45:01Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199300228/UD",
+   "official_revision_date": "20261208"
+  },
+  {
+   "revision_id": "199300228-ccd95d32",
+   "content_sha256": "ccd95d3252081464be372c6f8e57f28c93b0496b4a4b2c5e490b4a547448a40c",
+   "text": "(정제) 성인 및 소아 구별없이 500mg을 단회 복용한다. (현탁액) 성인 및 소아 구별없이 500mg(15mL)를 단회 복용한다.",
+   "doc_id": "10",
+   "normalizer_version": 3,
+   "official_revision_date": "20170923",
+   "first_observed_at": "2026-12-08T23:47:35Z",
+   "last_observed_at": "2026-12-08T23:47:35Z"
+  }
+ ],
+ "history_fetched_at": "2026-12-08T23:45:01Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "fde38b74a741521c6aecdafdd8894160fd681f324d52a294df2416ec9ade237f",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199300228/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-08T23:47:35Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "2503cc900d42a924cac65f786db7a7643ff5b4e5a5a9fc7ee012fc42d3a61228",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199300228/UD"
  ]
 }

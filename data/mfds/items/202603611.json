@@ -2,12 +2,12 @@
  "schema_version": 1,
  "complete": true,
  "item_seq": "202603611",
- "item_name": "슈퍼라민파워정",
+ "item_name": "스타라민파워정",
  "entp_name": "(주)한풍제약",
  "permit_date": "20261126",
  "cancel_date": "",
  "status": "정상",
- "main_item_ingr": "[M244748]판토텐산칼슘|[M204304]피리독신염산염|[M050436]메코발라민|[M236913]제피아스코르브산|[M244365]셀레늄함유건조효모|[M091374]무수인산수소칼슘|[M040064]니코틴산아미드|[M040133]리보플라빈|[M040262]산화마그네슘|[M243785]산화아연|[M051233]유비데카레논|[M280700]d-비오틴|[M223289]폴산|[M051415]푸르설티아민",
+ "main_item_ingr": "[M091374]무수인산수소칼슘|[M244365]셀레늄함유건조효모|[M236913]제피아스코르브산|[M050436]메코발라민|[M204304]피리독신염산염|[M244748]판토텐산칼슘|[M040064]니코틴산아미드|[M040133]리보플라빈|[M040262]산화마그네슘|[M243785]산화아연|[M051233]유비데카레논|[M280700]d-비오틴|[M223289]폴산|[M051415]푸르설티아민",
  "main_item_ingr_eng": "Anhydrous Dibasic Calcium Phosphate/Ascorbic Acid Coated/Calcium Pantothenate/D-Biotin/Folic Acid/Fursultiamine/Magnesium Oxide/Mecobalamin/Nicotinamide/Pyridoxine Hydrochloride/Riboflavin/Selenium In Dried Yeast/Ubidecarenone/Zinc Oxide",
  "edi_code": "",
  "atc_code": "",
@@ -20,9 +20,34 @@
    "ee_doc_id": "1",
    "normalizer_version": 3,
    "first_observed_at": "2026-11-28T21:17:27Z",
-   "last_observed_at": "2026-11-28T21:17:27Z",
+   "last_observed_at": "2026-12-08T23:45:03Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202603611/EE",
    "official_revision_date": "2026-11-26"
   }
  ],
- "history_fetched_at": "2026-11-28T21:17:27Z"
+ "usage_revisions": [
+  {
+   "revision_id": "202603611-b0f7c8dc",
+   "content_sha256": "b0f7c8dc3329e8f6065cf8a66d9c6c2d8eb03824608aeb0e3c984cd7f2e87516",
+   "text": "만 8세 이상 및 성인 : 1일 1회, 1회 1정 복용",
+   "doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-08T23:45:03Z",
+   "last_observed_at": "2026-12-08T23:45:03Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202603611/UD",
+   "official_revision_date": "20261126"
+  }
+ ],
+ "history_fetched_at": "2026-12-08T23:45:03Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "eb1e59dfccc4133f17fcbeed85a1444c52034fc9a9bfdbdb6f674792dc7ff111",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202603611/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-08T23:47:34Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "b0f7c8dc3329e8f6065cf8a66d9c6c2d8eb03824608aeb0e3c984cd7f2e87516",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202603611/UD"
+ ]
 }

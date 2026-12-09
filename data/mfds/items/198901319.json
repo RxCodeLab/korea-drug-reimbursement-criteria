@@ -12,16 +12,23 @@
  "edi_code": "644301270",
  "atc_code": "C01DX16",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198901319",
- "history_fetched_at": "2026-08-27T12:03:38Z",
+ "history_fetched_at": "2026-12-08T23:45:46Z",
  "revisions": [
   {
    "revision_id": "198901319-be199dc7",
    "content_sha256": "be199dc75e57c0bee0937f0e1ebab6d6b80ddee8fa8785fce5a19523f3604a82",
    "ee_text": "협심증",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198901319/EE",
+   "ee_doc_id": "12",
    "first_observed_at": "2026-08-27T12:03:38Z",
    "last_observed_at": "2026-11-28T21:15:08Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198901319/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "be199dc75e57c0bee0937f0e1ebab6d6b80ddee8fa8785fce5a19523f3604a82",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/198901319/EE"
  ]
 }

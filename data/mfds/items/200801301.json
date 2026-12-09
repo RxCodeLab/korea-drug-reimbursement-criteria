@@ -2,7 +2,7 @@
  "schema_version": 1,
  "complete": true,
  "item_seq": "200801301",
- "item_name": "아시박탐주1.5그램",
+ "item_name": "아시박탐주1.5그램(수출용)",
  "entp_name": "(주)펜믹스",
  "permit_date": "20080130",
  "cancel_date": "",
@@ -12,7 +12,6 @@
  "edi_code": "",
  "atc_code": "J01CR02",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200801301",
- "history_fetched_at": "2026-08-28T13:24:16Z",
  "revisions": [
   {
    "revision_id": "200801301-3984fdca",
@@ -20,9 +19,35 @@
    "ee_text": "1. 유효균종 황색포도구균, 표피포도구균, 부생포도구균, 화농성연쇄구균, 폐렴연쇄구균, 헤모필루스 인플루엔자, 대장균*, 클레브시엘라속*, 프로테우스 미라빌리스*, 임균*, 박테로이드속(박테로이디즈 프라질리스 포함), 모락셀라 카타라리스 (암피실린 및 아목시실린에 내성이 있는 : 락타마제 생성균주 포함) 2. 적응증 상기도 감염증 : 중이염, 부비강염, 인두염, 후두염 하기도 감염증 : 기관지염, 폐렴 상하부 요로 감염증 피부 및 상처 감염증 산부인과 감염증 복부 감염증",
    "ee_doc_id": "11",
    "first_observed_at": "2026-08-28T13:24:16Z",
-   "last_observed_at": "2026-11-28T21:15:15Z",
-   "official_revision_date": "2017-09-23",
-   "normalizer_version": 3
+   "last_observed_at": "2026-12-08T23:45:01Z",
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200801301/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "200801301-b7420e98",
+   "content_sha256": "b7420e98d04b45c1c3afecdf178917534ac80e7f03c91ad78d02761f30933802",
+   "text": "성인 및 12세 이상의 어린이 : 아목시실린 나트륨 및 설박탐 나트륨으로서 1500㎎(역가)을 매 8시간 마다 정맥주사, 점적정맥주사, 깊게 근육주사한다. 어린이 : 아목시실린 나트륨 및 설박탐 나트륨을서 60-75㎎/㎏(역가)을 1일 2-3회 정맥주사, 점적정맥주사, 깊게 근육주사한다. 어린이 연령별에 대한 투여량은 아래와 같다. - 6-12세의 어린이 : 아목시실린 나트륨 및 설박탐 나트륨으로서 750㎎(역가)을 6-8시간마다 정맥주사, 점적정맥주사, 깊게 근육주사한다. - 2-6 세의 어린이 : 아목시실린 나트륨 및 설박탐 나트륨으로서 375㎎(역가)을 6-8시간마다 정맥주사, 점적정맥주사, 깊게 근육주사한다. - 2세 이하의 소아 및 유아 : 아목시실린 나트륨 및 설박탐 나트륨으로서 187.5-375㎎(역가)을 8-12 시간마다 정맥주사, 점적정맥주사, 깊게 근육주사한다. 중증의 감염증 특히 그람음성균에 의한 감염증에는 1 일 아목시실린 나트륨 및 설박탐 나트륨으로서 150㎎/㎏(역가)으로 증량투여할 수 있다. 투여방법 근육주사 및 정맥주사시에는 주사용수 375㎎ 은 2.5mL, 750, 1500㎎ 은 최소한 3.5mL 에 녹여 사용한다. 용해액은 조제후 60분안에 사용하고 시간이 경과한 액은 버려야 한다. 점적정맥주사시에는 아래의 용액에 용해하여 사용하고 시간이 경과한 액은 버려야 한다. 용해액 최고농도(㎎/mL) 용해후 유효기간(시간) 25℃ 4℃(냉장보관) Sterile water 45 8 48 Sodium chloride 0.9% 45 8 48 Ringer lactate 45 8 24 Dextrose 5% 30 2 4 Sodium lactate 1/6M 45 8 8 Dextrose 5% in saline solution 3 4 - *:아목시실린 나트륨 및 설박탐 나트륨의 농도",
+   "doc_id": "15",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-08T23:45:01Z",
+   "last_observed_at": "2026-12-08T23:45:01Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200801301/UD",
+   "official_revision_date": "20180102"
+  }
+ ],
+ "history_fetched_at": "2026-12-08T23:45:01Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "3984fdcaf583a6b6729c6b8023cff31bf1f36f1469082dbc078a8dfd48ec9f1e",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200801301/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-08T23:47:38Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "b7420e98d04b45c1c3afecdf178917534ac80e7f03c91ad78d02761f30933802",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200801301/UD"
  ]
 }

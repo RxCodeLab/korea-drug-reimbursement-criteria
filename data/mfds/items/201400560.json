@@ -2,7 +2,7 @@
  "schema_version": 1,
  "complete": true,
  "item_seq": "201400560",
- "item_name": "글루치온주(글루타티온(환원형))",
+ "item_name": "글루치온주600밀리그램(글루타티온(환원형))",
  "entp_name": "알리코제약(주)",
  "permit_date": "20140207",
  "cancel_date": "",
@@ -12,7 +12,6 @@
  "edi_code": "",
  "atc_code": "V03AB32",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201400560",
- "history_fetched_at": "2026-09-08T08:46:46Z",
  "revisions": [
   {
    "revision_id": "201400560-50ff23fd",
@@ -21,8 +20,34 @@
    "ee_doc_id": "9",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-08T08:46:46Z",
-   "last_observed_at": "2026-11-28T21:15:19Z",
+   "last_observed_at": "2026-12-08T23:45:01Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201400560/EE",
    "official_revision_date": "2017-09-23"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "201400560-8c04feec",
+   "content_sha256": "8c04feecc5815d99b1e94e97ed0318ca81a516b3cc162f35fc86387f144d2553",
+   "text": "중증의 경우 1일 600-1200mg을 근육 주사 또는 점적 정맥 주사한다. 수일에 걸쳐 치료하는 경우 또는 경미한 경우에는 1일 300-600mg을 근육 주사 또는 점적 정맥 주사한다.",
+   "doc_id": "9",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-08T23:45:01Z",
+   "last_observed_at": "2026-12-08T23:45:01Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201400560/UD",
+   "official_revision_date": "20170923"
+  }
+ ],
+ "history_fetched_at": "2026-12-08T23:45:01Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "50ff23fd44391a1e90c83759233e15543d4217e5c45ae1bdd690909c0fff4750",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201400560/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-08T23:47:39Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "8c04feecc5815d99b1e94e97ed0318ca81a516b3cc162f35fc86387f144d2553",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201400560/UD"
  ]
 }

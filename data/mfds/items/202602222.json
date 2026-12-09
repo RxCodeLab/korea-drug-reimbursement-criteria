@@ -12,7 +12,6 @@
  "edi_code": "",
  "atc_code": "C10AA08",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202602222",
- "history_fetched_at": "2026-08-27T13:17:37Z",
  "revisions": [
   {
    "revision_id": "202602222-3860e20d",
@@ -20,9 +19,35 @@
    "ee_text": "원발성 고콜레스테롤혈증(이형접합 가족형 및 비가족형, Fredrickson type IIa) 및 혼합형 이상지질혈증 환자(Fredrickson type IIb)의 상승된 총 콜레스테롤, LDL-콜레스테롤, 아포-B 단백 및 트리글리세라이드치를 감소시키고 HDL-콜레스테롤을 증가시키는 식이요법의 보조제",
    "ee_doc_id": "1",
    "first_observed_at": "2026-08-27T13:17:37Z",
-   "last_observed_at": "2026-11-28T21:15:35Z",
-   "official_revision_date": "2026-07-30",
-   "normalizer_version": 3
+   "last_observed_at": "2026-12-08T23:45:02Z",
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202602222/EE",
+   "official_revision_date": "2026-07-30"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "202602222-bdeb7632",
+   "content_sha256": "bdeb7632fb74fae5c46aa1a0c1d6e6ce9324bb17e252c55956c6b8ef10a8bd60",
+   "text": "이 약을 투여전 및 투여중인 환자는 반드시 표준 콜레스테롤 저하식을 해야 한다. 혀 위에 놓고 붕해되면 물 없이 삼켜서 복용한다. 성인의 경우 통상 초회용량으로 피타바스타틴칼슘으로서 1회 2밀리그램을 1일 1회 복용하며, LDL-콜레스테롤치의 저하효과가 충분하지 않은 경우 1일 최대4밀리그램까지 증량할 수 있다. LDL-콜레스테롤치, 치료목표 및 환자의 반응에 따라 4주 또는 그이상의 간격을 두고 용량을 적절히 증감하며, 이 약의 치료효과는 지속적인 투여로 유지된다.",
+   "doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-08T23:45:02Z",
+   "last_observed_at": "2026-12-08T23:45:02Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202602222/UD",
+   "official_revision_date": "20260730"
+  }
+ ],
+ "history_fetched_at": "2026-12-08T23:45:02Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "3860e20d8eb25a637fbfe6636e5921ce676bca91520fee7070f2c1af2dd58974",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202602222/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-08T23:47:31Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "bdeb7632fb74fae5c46aa1a0c1d6e6ce9324bb17e252c55956c6b8ef10a8bd60",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202602222/UD"
  ]
 }

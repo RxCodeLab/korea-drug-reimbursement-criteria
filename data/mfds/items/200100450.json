@@ -12,7 +12,6 @@
  "edi_code": "646801361",
  "atc_code": "R03BA02",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200100450",
- "history_fetched_at": "2026-09-06T21:44:16Z",
  "revisions": [
   {
    "revision_id": "200100450-ecd23b42",
@@ -21,8 +20,34 @@
    "ee_doc_id": "8",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-06T21:44:16Z",
-   "last_observed_at": "2026-11-28T21:15:11Z",
+   "last_observed_at": "2026-12-08T23:45:01Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200100450/EE",
    "official_revision_date": "2017-09-23"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "200100450-6b094893",
+   "content_sha256": "6b094893ad949ebea80f0047cce531176826250c062c6d7b9d7be03bc2533c74",
+   "text": "이 약은 적당한 분무기를 사용하여 투여해야 한다. 환자에게 도달되는 용량은 표시용량의 40~60% 정도로 이는 사용하는 분무기에 따라 다르다. 분무시간과 용량은 유속, 분무기의 chamber, 충진 용량에 따라 다르며 대부분의 분무기에 적당한 충진 용량은 2~4밀리리터이다. 1. 기관지천식 1) 흡입 투여 시작시 또는 심한 천식기간의 치료 요법시 또는 경구 코티코스테로이드를 감량 하거나 중단하고자 할 때의 용법은 다음과 같다. (1) 성인 ; 1회 1～2밀리그람(2병～4병)을 1일 2회 투여 (2) 소아 ; 1회 0.5～1밀리그람(1병～2병)을 1일 2회 투여 2) 유지용량은 개인에 따라 다르며 가능한 최소용량으로 투여해야 한다. 권장되는 유지용량은 다음과 같다. 1) 성인; 1회 0.5～1밀리그람(1병～2병)을 1일 2회 투여 2) 소아; 1회 0.25～0.5밀리그람(½병～1병)을 1일 2회 투여 치료효과를 증진시키고자 하는 환자에게는 경구 코티코스테로이드제와의 병용요법보다는 일반적으로 이 약의 용량을 증가시키는 것이 전신적 부작용의 위험이 적으므로 더욱 바람직하다. 특히 기도의 점액분비가 없는 경우에는 경구 코티코스테르이드제를 투여하기 전에 이 약을 투여하는 것이 바람직하다. 2. 급성 후두 기관 기관지염 유소아에서 1일 1회, 1회 2mg을 투여한다.",
+   "doc_id": "8",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-08T23:45:01Z",
+   "last_observed_at": "2026-12-08T23:45:01Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200100450/UD",
+   "official_revision_date": "20170923"
+  }
+ ],
+ "history_fetched_at": "2026-12-08T23:45:01Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "ecd23b421330df46b7b5a5903e42e7be2e1538cfc23e7b5fcb80b501b3c7d345",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200100450/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-08T23:47:36Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "6b094893ad949ebea80f0047cce531176826250c062c6d7b9d7be03bc2533c74",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200100450/UD"
  ]
 }
