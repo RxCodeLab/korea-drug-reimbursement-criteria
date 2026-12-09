@@ -66,8 +66,8 @@ test('pinned HIRA shards load only for the query and one expandable ingredient c
     ['search-products.json', undefined], [route, undefined], [route, 'reload'], [groupPath, undefined],
   ]);
   const results = nodes.get('#results').children;
-  assert.deepEqual(results.slice(0, 2).map(node => node.id), ['sec-hira-products', 'sec-criteria']);
-  const card = results[0].children[1];
+  assert.deepEqual(results.slice(0, 2).map(node => node.id), ['sec-criteria', 'sec-hira-products']);
+  const card = results[1].children[1];
   const cards = card.children[2].children;
   assert.equal(cards.length, 3);
   assert.match(cards[0].textContent, /보험코드 073400340.*급여구분 급여.*638원 \/ 정 \(적용일 2026-01-01\).*전문/);
@@ -100,12 +100,12 @@ test('HIRA cards omit blank prescription classifications', async () => {
   products.pin.content = 'search-products.json';
   const {run, nodes} = page(`?q=${code}`, () => [], {}, {products});
   await ready(run);
-  const row = nodes.get('#results').firstElementChild.children[1].children[2].children[0];
+  const row = nodes.get('#results').firstElementChild.children[1].children[1].children[0];
   assert.match(row.textContent, /급여구분 비급여.*상한금액 0원.*업체 삼환제약/);
   assert.doesNotMatch(row.textContent, /전문\/일반|자료 없음/);
 });
 
-test('an MFDS result settling last leaves the product card ahead of the empty criterion panel', async () => {
+test('an MFDS result settling last puts the empty criterion panel ahead of the product card', async () => {
   const products = lookupFixture(cardData);
   products.pin.content = 'search-products.json';
   products.hold = true;
@@ -140,7 +140,7 @@ test('an MFDS result settling last leaves the product card ahead of the empty cr
   for (let i = 0; i < 400 && run("view.products.state==='loading'"); i++) await settled();
   assert.equal(run('view.products.state'), 'ready');
   const results = nodes.get('#results').children;
-  assert.equal(results[0].id, 'sec-hira-products');
-  assert.equal(results[1].id, 'sec-criteria');
-  assert.match(results[1].textContent, /일치하는 급여기준 없음/);
+  assert.equal(results[0].id, 'sec-criteria');
+  assert.equal(results[1].id, 'sec-hira-products');
+  assert.match(results[0].textContent, /일치하는 급여기준 없음/);
 });

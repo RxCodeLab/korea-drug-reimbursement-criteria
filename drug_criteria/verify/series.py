@@ -342,6 +342,18 @@ def notice_name(title):
     return checked_title(regimen_name(title))
 
 
+def unbooked_names(latest, booked):
+    named = []
+    for item, row in sorted(latest.items()):
+        if item in booked or not item.startswith("Ⅰ/") or row["action"] == "삭제":
+            continue
+        try:
+            named.append({"item_id": item, "path": row["path"], "title": notice_name(row["title"])})
+        except ValueError:
+            continue
+    return named
+
+
 def notice_rows(latest, booked, dated):
     candidates = {item: row for item, row in latest.items() if item not in booked and item in dated}
     rows, unreadable = [], {}
@@ -480,6 +492,7 @@ def load_series(data, series, *, hira_book_mode="links", record_book_text=None):
         counts["partial"] += bool(source.get("partial"))
         if series == "hira_guideline" or url != COMPILATION_URL:
             counts["review_only"] += 1
+    regimen_titles = {}
     if series == "hira_onc":
         book_rows, counts["book_unplaced"], counts["book_outside_pages"] = onc_book(data / "raw_hira", links=hira_book_mode == "links")
         dated = notice_history(data, origins, today_kst())
@@ -494,7 +507,9 @@ def load_series(data, series, *, hira_book_mode="links", record_book_text=None):
             book_rows.extend(added)
             counts["notice_only"] = len(added)
             counts["notice_only_unproved"] = len(unreadable)
-        disambiguate([row for row in book_rows if row["item_id"].startswith("Ⅰ/")])
+        named = [] if dated is not None else unbooked_names(latest, {row["item_id"] for row in book_rows})
+        disambiguate([row for row in book_rows if row["item_id"].startswith("Ⅰ/")] + named)
+        regimen_titles = {f'{series}:{row["item_id"]}': row["title"] for row in named}
         titles = {row["item_id"]: row["title"] for row in book_rows}
         for row in book_rows:
             for step in row["source"].get("notice_history") or ():
@@ -528,4 +543,4 @@ def load_series(data, series, *, hira_book_mode="links", record_book_text=None):
     counts["ledger_rows"] = len(revisions)
     counts["published_end_unknown"] = sum(bool(doc["entries"][0].get("end_unknown")) for doc in documents)
     counts["unplaced"] = sum(1 for _ in read_jsonl(items / f"{series}.unplaced.jsonl"))
-    return documents, dict(counts)
+    return documents, {**counts, **({"regimen_titles": regimen_titles} if regimen_titles else {})}

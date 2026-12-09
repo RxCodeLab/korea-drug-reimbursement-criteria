@@ -47,10 +47,10 @@ async function loadHiraProducts(reload=false){
   if(data.documents.state==='ready'&&view.documentTerms!==effectiveSearchTerms([view.query]).join(' '))refreshDocuments();
   updateCriteria();
 }
-function hiraProductRow(row,index){
+function hiraProductRow(row,index,titled=true){
   const [code,name,manufacturer,,coverage,price,effective,prescription,unit]=row;
   const card=el('li',undefined,'hira-product-row');
-  card.append(el('h4',name));
+  if(titled)card.append(el('h4',name));
   const displayPrice=/^[0-9]+$/.test(price)?Number(price).toLocaleString('ko-KR'):price;
   const amount=price?`${displayPrice}원${unit?` / ${unit}`:''}`:'자료 없음';
   const applied=/^[0-9]{8}$/.test(effective)?dateLabel(effective):effective;
@@ -64,6 +64,7 @@ function hiraProductRow(row,index){
   if(criterion&&/^criteria\/[a-zA-Z0-9%._~-]+\.html$/.test(criterion[1])){
     const a=el('a',criterion[0]);a.href=criterion[1];
     const line=el('p','급여기준 ');line.append(a);card.append(line);
+    if(!document.getElementById('product-criterion')){line.id='product-criterion';line.tabIndex=-1;}
   }
   return card;
 }
@@ -71,9 +72,9 @@ function hiraIngredientCard([ingredient,rows],index){
   const card=el('article',undefined,'hira-product');
   const label=rows[0][9]||(ingredient.includes(':')&&ingredient.split(':')[1])||`주성분코드 ${rows[0][3]||ingredient}`;
   card.append(el('h3',rows.length===1?rows[0][1]:label));
-  card.append(el('p',`약가기준 품목 ${rows.length.toLocaleString()}개`,'meta'));
+  if(rows.length>1)card.append(el('p',`약가기준 품목 ${rows.length.toLocaleString()}개`,'meta'));
   const previewList=el('ul');
-  for(const row of rows.slice(0,3))previewList.append(hiraProductRow(row,index));
+  for(const row of rows.slice(0,3))previewList.append(hiraProductRow(row,index,rows.length>1));
   card.append(previewList);
   if(rows.length>3){
     const summary=el('summary',`나머지 ${(rows.length-3).toLocaleString()}개 품목 보기`);
@@ -95,7 +96,7 @@ function showHiraProducts(){
   section.append(heading,hiraIngredientCard(groups[0],index));
   view.hiraSection=section;
   if(groups.length>1){
-    const remaining=el('section',undefined,'block');
+    const remaining=el('section',undefined,'block');remaining.id='sec-hira-other';
     remaining.append(el('h2','다른 주성분·제형 품목'));
     for(const group of groups.slice(1))remaining.append(hiraIngredientCard(group,index));
     view.hiraRemaining=remaining;
@@ -105,19 +106,13 @@ function placeHiraProducts(){
   const section=view.hiraSection;
   if(!section)return;
   const remaining=view.hiraRemaining;
-  const visible=matchesFilters(productFacets);
+  const visible=matchesFilters(hiraFacets);
   section.hidden=!visible;
   if(remaining)remaining.hidden=!visible;
   const codes=new Set(view.hiraRows.flatMap(row=>[row[0].toLowerCase(),row[3].toLowerCase()]));
   const shape=queryShape(view.query,data.hiraProducts.value.aliases,codes);
-  const leads=!view.criteria.length||productsFirst(shape,view.criteria.some(items=>items.tier==='exact_code'));
-  const criteria=document.getElementById('sec-criteria');
-  const after= document.getElementById('sec-mfds')||document.getElementById('sec-docs')||null;
-  const place=(node,before)=>{
-    if(node!==before&&(node.parentElement!==root||node.nextElementSibling!==before))
-      root.insertBefore(node,before||null);
-  };
-  if(remaining)place(remaining,after);
-  const top=document.getElementById('sec-targets');
-  place(section,leads||!criteria?(top?top.nextElementSibling:root.firstElementChild):remaining||after);
+  view.productsLead=shape==='code'&&!view.criteria.some(items=>items.tier==='exact_code');
+  if(section.parentElement!==root)root.append(section);
+  if(remaining&&remaining.parentElement!==root)root.append(remaining);
+  orderSections();
 }

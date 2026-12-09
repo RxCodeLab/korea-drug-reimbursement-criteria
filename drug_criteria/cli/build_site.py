@@ -1,5 +1,7 @@
 import argparse
+import shutil
 import sys
+from collections import defaultdict
 from dataclasses import replace
 from pathlib import Path
 
@@ -20,10 +22,11 @@ from drug_criteria.storage.criteria_db import IngestedWrapsError, database_snaps
 from drug_criteria.storage.fingerprints import matches_ingest_run
 from drug_criteria.storage.l1 import read_json
 from drug_criteria.storage.normalized import load_normalized
-from drug_criteria.verify.book_text import BookText, record_texts, source_texts
+from drug_criteria.verify.book_text import BookText, normalized, record_texts, source_texts
 from drug_criteria.verify.coverage import assemble_coverage, book_metadata_texts, validate_staged
+from drug_criteria.verify.hira_faq import faq_posts
 from drug_criteria.verify.relation_publication import input_digests, load_publication, pinned_failures
-from drug_criteria.verify.series import book_page_texts, load_series
+from drug_criteria.verify.series import book_page_texts, load_series, notice_name
 from drug_criteria.storage.qa_sources import validate_public_qa
 
 
@@ -119,10 +122,17 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
         if phase1:
             drug_rows = publication_drug_rows(data_root, read_json(LEDGER_SUCCESSIONS))
             relation_dir = data_root / "relations"
+            fallback_titles = set()
             if include_series or relation_dir.exists():
                 relations, title_targets = load_publication(relation_dir, input_digests(data_root, drug_rows),
                                                             pinned_failures())
+                fallback_titles = regimen_titles(relations, series_notes.get("hira_onc", {}).get("regimen_titles", {}))
                 inputs = replace(inputs, relations=relations, title_targets=title_targets)
+                faq = faq_posts(data_root)
+                if faq is None:
+                    print("심평원 항암제 FAQ 목록이 수집 자료에 없어 FAQ 링크 없이 만듭니다.", file=sys.stderr)
+                else:
+                    inputs = replace(inputs, hira_faq=faq)
                 for entry in unreviewed_mismatches([item for _, item in inputs.mfds_items or ()]):
                     print(f'식약처 성분명 불일치 검토 대기 {entry["item_seq"]} {entry["item_name"]}: '
                           f'{entry["korean"]} / {entry["english"]}', file=sys.stderr)
@@ -141,6 +151,11 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
                                                 collected_through=inputs.last_success_date,
                                                 hira_reviewed_through=inputs.hira_reviewed_through,
                                                 product_codes={row["insurance_code"].lower() for row in inputs.hira_products})
+            published_text = set(restricted.fingerprints)
+            faq_text, faq_owners = faq_guard(inputs.hira_faq, [*publication.documents, *publication.hira_documents,
+                                                               *series_documents])
+            restricted.include(faq_text)
+            restricted.allow(fallback_titles)
             restricted.allow(source_texts(publication.documents))
             restricted.allow(source_texts(publication.hira_documents))
             restricted.allow(source_texts(doc for doc in series_documents
@@ -156,8 +171,16 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
             approved = approved_output(inputs, books, lookup=lookup, prepared=target_inputs)
         options = {key: value for key, value in (("lookup", lookup), ("prepared", target_inputs)) if value is not None}
         counts = build_output(staged, inputs, **options)
-        if phase1:
-            validate_staged(staged, coverage, books, approved, restricted=restricted)
+        while phase1:
+            tolerated = {digest for digest in restricted.fingerprints
+                         if faq_owners.get(digest) and digest not in published_text}
+            hits = validate_staged(staged, coverage, books, approved, restricted=restricted, tolerated=tolerated)
+            if not hits:
+                break
+            inputs = drop_faq_posts(inputs, restricted, faq_owners, hits)
+            approved = approved_output(inputs, books, lookup=lookup, prepared=target_inputs)
+            shutil.rmtree(staged)
+            counts = build_output(staged, inputs, **options)
         stamp = None
         if (replace_output and paired and snapshot == database_snapshot(database)
                 and matches_ingest_run(database, normalized, snapshot)):
@@ -188,6 +211,48 @@ def publish(data_root: Path, public: Path, *, include_hira: bool = False, replac
     records, items, pages, named_pages = counts
     print(f"고시 검색 결과 {records}건, MFDS 품목 {items}건, 기준 페이지 {pages}개 "
           f"(한글 이름 {named_pages}개) → {public}")
+
+
+def regimen_titles(relations, named):
+    titles = set()
+    for record in relations:
+        for node in (record.get("subject"), record.get("target")):
+            if not node or node.get("type") != "regimen" or not node.get("label"):
+                continue
+            try:
+                node["title"] = named.get(f'{node.get("series")}:{node["id"]}') or notice_name(node["label"])
+            except ValueError as error:
+                print(f"경고: 항암요법 이름을 정하지 못해 관계 행 제목을 비웁니다 ({node.get('id')}: {error})", file=sys.stderr)
+                continue
+            titles.add(node["title"])
+    return titles
+
+
+def faq_guard(posts, documents):
+    titles = {normalized(entry.get(field) or "") for document in documents for entry in document["entries"]
+              for field in ("title", "class_header")}
+    known = sorted((title for title in titles if len(title) >= 8), key=len, reverse=True)
+    guard, owners = BookText(), defaultdict(set)
+    for post in posts:
+        own = BookText()
+        own.add_outside(post["body"], known)
+        for digest in own.fingerprints:
+            owners[digest].add(post["id"])
+        guard.include(own)
+    guard.allow(post["title"] for post in posts)
+    return guard, owners
+
+
+def drop_faq_posts(inputs, restricted, owners, hits):
+    dropped = set().union(*(owners[digest] for digest in hits))
+    for post in inputs.hira_faq:
+        if post["id"] in dropped:
+            print(f"경고: 심평원 항암제 FAQ 게시물의 본문이 게시 파일과 겹쳐 연결에서 뺍니다 (faq/{post['id']})", file=sys.stderr)
+    for digest, posts in owners.items():
+        posts -= dropped
+        if not posts:
+            restricted.fingerprints.discard(digest)
+    return replace(inputs, hira_faq=[post for post in inputs.hira_faq if post["id"] not in dropped])
 
 
 def main() -> None:

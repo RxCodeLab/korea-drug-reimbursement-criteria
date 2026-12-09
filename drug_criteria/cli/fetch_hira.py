@@ -1,5 +1,6 @@
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from drug_criteria.contracts.research_paths import HIRA_RAW
@@ -8,13 +9,18 @@ from drug_criteria.infra.common import today_kst
 from drug_criteria.parsing.hira_guideline_pdf import GUIDELINE_BOOK, GUIDELINE_DIGEST, GUIDELINE_URL
 from drug_criteria.parsing.hira_onc_history import COMPILATION, COMPILATION_URL, ONC_DIGEST, compilation_history
 from drug_criteria.sources.hira.boards import (
+    FAQ_MENU,
     ONC,
     ONC_MENU,
+    attachments,
     blocked,
     checked_board,
     enrich,
+    faq_rows,
+    notice_detail_hash,
     save_attachment,
     url,
+    validate_detail,
 )
 from drug_criteria.sources.hira.cache import Cache
 from drug_criteria.sources.hira.guideline import collect_guideline_list, guideline_address
@@ -37,11 +43,60 @@ def previous_notices(cache, folder):
     return {row["id"]: row for row in rows if not row.get("error")}
 
 
+def previous_listing(cache, key):
+    try:
+        return json.loads((cache.root / "listings.json").read_text(encoding="utf-8")).get(key)
+    except FileNotFoundError:
+        return None
+
+
 def previous_board_check(cache):
     try:
         return json.loads((cache.root / "listings.json").read_text(encoding="utf-8")).get("onc_board_checked_on")
     except FileNotFoundError:
         return None
+
+
+FAQ_DOCUMENTS = ("hwp", "hwpx", "pdf")
+
+
+def faq_entry(cache, row):
+    path = f"faq/{row['id']}.html"
+    options = {}
+    if cache.publication:
+        options = {"refresh": cache.refresh_notice(row), "validate": lambda html: validate_detail(html, row, "faq"),
+                   "notice_id": f"faq/{row['id']}"}
+    revision = {key: row[key] for key in ("id", "title", "posted", "url")}
+    html = cache.html(row["url"], path, revision=revision, **options)
+    validate_detail(html, row, "faq")
+    detail_hash = notice_detail_hash(html, "faq")
+    files = [save_attachment(cache, "faq", revision, item, detail_hash) if item["hint"] in FAQ_DOCUMENTS else item
+             for item in attachments(html)]
+    return {**row, "html": path, "detail_sha256": detail_hash, "attachments": files}
+
+
+def collect_faq(cache):
+    try:
+        _, rows = checked_board(cache, "faq", lambda page: url(
+            ONC, pgmid=FAQ_MENU, pageUnit=30, pageIndex=page, pageIndex2=page
+        ), rows_of=faq_rows)
+        entries = []
+        for row in rows:
+            entries.append(faq_entry(cache, row))
+            print(f"심평원 수집: faq {row['id']}", flush=True)
+    except (OSError, RuntimeError, ValueError, KeyError, IndexError, AttributeError, TypeError) as exc:
+        print(f"경고: 심평원 항암제 FAQ 수집 실패, 마지막으로 수집한 목록을 씁니다 ({exc})", file=sys.stderr, flush=True)
+        return None
+    return rows, entries
+
+
+def update_faq(cache, listings):
+    previous = previous_listing(cache, "faq")
+    faq = collect_faq(cache)
+    if faq is not None:
+        write_manifest(cache.root / "faq.json", faq[1])
+        return listings | {"faq": faq[0]}
+    return listings | ({"faq": previous} if previous is not None else {})
 
 
 def collect(cache):
@@ -117,15 +172,15 @@ def collect(cache):
         cache.attachments.check_limit("심평원")
     for folder, entries in manifests.items():
         write_manifest(cache.root / f"{folder}.json", entries)
-    listings = {"onc": onc_rows, "guideline": guide_rows, "guideline_search": amendment_rows,
-                "onc_compilation_history": history}
+    listings = update_faq(cache, {"onc": onc_rows, "guideline": guide_rows, "guideline_search": amendment_rows,
+                                  "onc_compilation_history": history})
     if board_checked:
         listings["onc_board_checked_on"] = board_checked
     write_manifest(cache.root / "listings.json", listings)
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="python -m drug_criteria.cli.fetch_hira", description="HIRA 항암 공고 및 심사지침 수집")
+    parser = argparse.ArgumentParser(prog="python -m drug_criteria.cli.fetch_hira", description="HIRA 항암 공고, 심사지침, 항암제 FAQ 목록 수집")
     parser.add_argument("--raw-dir", type=Path, default=HIRA_RAW, help="HIRA 원본 캐시 경로")
     parser.add_argument("--offline", action="store_true", help="캐시에서만 읽습니다")
     parser.add_argument("--publication", action="store_true", help="게시 허용 심사지침 책자도 수집")

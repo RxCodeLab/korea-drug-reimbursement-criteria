@@ -88,7 +88,7 @@ test('the primary toggle uses latest wording only for the actual latest revision
   const article = section.children[1];
   const revision = article.children[1], toggle = revision.children[2];
   assert.equal(revision.className, 'criterion-revision is-primary');
-  assert.match(revision.firstElementChild.textContent, /2026-01-01 시행.*최근 개정 2026-02-01 시행/);
+  assert.match(revision.firstElementChild.textContent, /2026-01-01 시행 · 신설 · 고시 제2026-1호.*최근 개정 2026-02-01 시행/);
   assert.doesNotMatch(revision.firstElementChild.textContent, /최신/);
   assert.equal(toggle.firstElementChild.firstElementChild.textContent, '일치 개정 본문 보기');
   assert.match(revision.children[1].firstElementChild.href, /admRulSeq=1$/);

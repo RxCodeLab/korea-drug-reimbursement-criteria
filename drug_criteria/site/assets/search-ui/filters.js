@@ -1,9 +1,12 @@
 const filterFields={area:'대상 영역',type:'자료 종류',cancer:'암종',line:'치료차수'};
-const documentFacets={type:'관련 고시·첨부'};
+const documentFacets={type:'관련 고시문 및 첨부자료'};
 const productFacets={area:'약제',type:'식약처 허가 품목'};
+const hiraFacets={area:'약제',type:'약가기준 품목'};
 const bookTypes={hira_onc:'심평원 항암요법',hira_guideline:'심평원 심사지침'};
+const ALL_CRITERIA='급여기준 (전체)';
+const filterMatches=(facets,key,value)=>key==='type'&&value===ALL_CRITERIA?Boolean(facets.type?.startsWith('급여기준 · ')):facets[key]===value;
 function criterionFacets(record){
-  const type=bookTypes[record.series]||record.series_label||(record.hira_url?'심평원 약제 기준':'보건복지부 약제 고시');
+  const type=`급여기준 · ${bookTypes[record.series]||(record.series_label?`보건복지부 ${record.series_label} 고시`:record.hira_url?'심평원 약제 기준':'보건복지부 약제 고시')}`;
   let area='약제';
   if(record.series==='mohw_benefit')area=record.coverageMember?.domain||'';
   if(record.series==='hira_guideline'){
@@ -18,8 +21,8 @@ function criterionFacets(record){
   return {area,type,cancer,line};
 }
 function matchesFilters(facets){
-  if(coverageDates?.inForceOnly?.()&&(facets===documentFacets||facets===productFacets))return false;
-  return Object.entries(activeFilters).every(([key,value])=>facets[key]===value);
+  if(coverageDates?.inForceOnly?.()&&(facets===documentFacets||facets===productFacets||facets===hiraFacets))return false;
+  return Object.entries(activeFilters).every(([key,value])=>filterMatches(facets,key,value));
 }
 function filtersFromUrl(){
   const params=new URLSearchParams(location.search);
@@ -74,11 +77,15 @@ function createFilters(host){
     const facets=matching(data.criteria.rows,terms).filter(dateFiltered).map(criterionFacets);
     if(!coverageDates?.inForceOnly?.()){
       if(view.documents.length)facets.push(documentFacets);
+      if(view.hiraRows?.length)facets.push(hiraFacets);
       if(view.products.matches?.length)facets.push(productFacets);
     }
+    host.hidden=!facets.length&&!Object.keys(activeFilters).length;
+    if(host.hidden)return;
     for(const [key,select] of controls){
       const value=expanded&&!reset?select.value:activeFilters[key]||'';
       const options=[...new Set(facets.map(row=>row[key]).filter(Boolean))];
+      if(key==='type'&&options.some(option=>option.startsWith('급여기준 · ')))options.push(ALL_CRITERIA);
       if(value&&!options.includes(value))options.push(value);
       options.sort((a,b)=>a.localeCompare(b,'ko',{numeric:true}));
       select.parentElement.hidden=['cancer','line'].includes(key)&&!options.length;

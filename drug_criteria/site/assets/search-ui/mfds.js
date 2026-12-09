@@ -233,7 +233,7 @@ function updateMfdsNotice(){
   }else if(view.criteria.length){
     notice.replaceChildren('급여 적용 여부는 급여기준의 공식 고시에서 확인하세요. ',jump('급여기준으로 이동','sec-criteria'));
   }else{
-    if(!Object.keys(activeFilters).length&&data.criteria.state==='ready'&&!document.getElementById('sec-criteria'))root.prepend(criteriaNode([]));
+    if(!Object.keys(activeFilters).length&&data.criteria.state==='ready'&&!document.getElementById('sec-criteria')){root.append(criteriaNode([]));orderSections();}
     notice.replaceChildren('급여 적용 여부 확인 ',officialDrugNoticeLink());
   }
   placeHiraProducts();
@@ -251,7 +251,7 @@ function showProducts(current,terms){
     if(view!==current||current.products!==request)return;
     const {section,notice,productName,productSummaryCount}=result.matches.length?mfdsNode(result.index,result.matches,current.query):{};
     current.products={state:'ready',terms:request.terms,...result,notice,productName,productSummaryCount};
-    placeSection('sec-mfds',section,'sec-docs');
+    placeSection('sec-mfds',section);
     updateMfdsNotice();
   },error=>{
     if(view!==current||current.products!==request)return;

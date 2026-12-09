@@ -139,7 +139,7 @@ def title_head(title: str) -> str:
 
 
 def withdrawal_label(record: dict) -> str:
-    """'2024-04-25 허가 취하' for products whose permit ended; empty while it is valid.
+    """'허가 취하 2024-04-25' for products whose permit ended; empty while it is valid.
 
     The MFDS status is kept as written; '허가' says it is the permit that ended, so '유효기간만료' is not read
     as the drug's shelf life.
@@ -148,4 +148,4 @@ def withdrawal_label(record: dict) -> str:
     if status in ("", "정상"):
         return ""
     subject = "업체" if status == "폐업" else "허가"
-    return f"{iso_date(str(record.get('cancel_date') or ''))} {subject} {status}".strip()
+    return f"{subject} {status} {iso_date(str(record.get('cancel_date') or ''))}".strip()

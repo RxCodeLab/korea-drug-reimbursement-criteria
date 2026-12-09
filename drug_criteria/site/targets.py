@@ -12,7 +12,7 @@ from drug_criteria.search.drug_targets import TARGET_TYPES, target_path
 from drug_criteria.search.names import iso_date
 from drug_criteria.site.assets import ASSETS, compact_css, icon_links
 from drug_criteria.site.coverage import coverage_style, date_control, date_script, state_markup
-from drug_criteria.site.criterion import record_source
+from drug_criteria.site.criterion import CURRENT_NOTE, kind_date, record_source, source_name, stale_notice
 from drug_criteria.site.metadata import FOOTER_LABEL_PLACEHOLDER, json_ld, social_meta
 from drug_criteria.site.urls import REPO_URL, SITE_URL
 
@@ -25,6 +25,9 @@ UNKNOWN = '<span class="coverage-state">해당일 확인 불가</span>'
 RELATION_LABELS = {
     "succeeds": "후속 기준", "references": "참조하는 기준", "applies_mutatis_mutandis": "준용하는 기준",
 }
+RELATION_VERBS = {"references": "참조", "applies_mutatis_mutandis": "준용"}
+CIRCLED = "①②③④⑤⑥⑦⑧⑨"
+WORD_BREAK = re.compile(r"(?<=[가-힣])(?=\d)|(?<=·)(?=\S)")
 CANDIDATE_LABELS = {"regimen_title": "항암요법 이름이 같은 후보", "title_match": "제목이 이어지는 기준 후보"}
 NEDRUG = "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq="
 BODY_MODE = "본문 게시 가능"
@@ -34,6 +37,8 @@ COVERED = "급여"
 RUNNING = (COVERED, "임의불가")
 EXPORT_ONLY = "수출용"
 UNKNOWN_STATE = "해당일 확인 불가"
+FAQ_BOARD = "https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030023080000"
+FAQ_CLASS = "질의응답"
 
 
 def link(url: str, label: str, *, external: bool = True) -> str:
@@ -61,6 +66,10 @@ def record_lookup(groups: list[list[dict]], catalog: list[dict], members: dict) 
     return found
 
 
+def name_markup(name: str) -> str:
+    return WORD_BREAK.sub("<wbr>", escape(name))
+
+
 def member_mark(member: dict | None) -> str:
     return state_markup(member) if member else UNKNOWN
 
@@ -69,14 +78,21 @@ def row_state(member: dict | None, day: str) -> tuple:
     return (member_state(member, day), proven_state(member, day)) if member else (UNKNOWN_STATE, None)
 
 
-def criterion_row(record: dict, member: dict | None, path: str, publisher: str = "") -> str:
+def criterion_row(record: dict, member: dict | None, path: str, *, newest_notices=None, titled: bool = True) -> str:
     url, label = record_source(record)
-    effective = iso_date(record.get("effective_date") or (member or {}).get("valid_from") or "")
+    effective = record.get("effective_date") or (member or {}).get("valid_from") or ""
     notice = notice_heading(record) or "공고 번호 없음"
-    meta = [publisher, notice, f"{effective} 시행" if effective else "시행일 미상", link(url, label)]
-    return (f'<li data-target-row data-order="{escape(record["effective_date"] or "")}">{member_mark(member)} '
-            f'<a href="{escape(path)}" data-coverage-link>{escape(record["title"])}</a>'
-            f'<p class="meta">{" · ".join(part for part in meta if part)}</p></li>')
+    when = kind_date({**record, "effective_date": effective}) if effective else "시행일 미상"
+    dated = escape(when) if titled else f'<a href="{escape(path)}" data-coverage-link>{escape(when)}</a>'
+    paged = bool(record.get("book_pages"))
+    source = escape(source_name(record)) if paged else link(url, f"{source_name(record)} 원문")
+    meta = [source, dated, escape(notice), link(url, label) if paged else ""]
+    note = CURRENT_NOTE if stale_notice(record, member, newest_notices) else ""
+    title = (f'<a href="{escape(path)}" data-coverage-link>{name_markup(record["title"])}</a>' if titled else "")
+    line = "meta" if titled else "meta history-line"
+    return (f'<li data-target-row data-order="{escape(record["effective_date"] or "")}"'
+            f'{" data-current-scope" if note else ""}>{title}'
+            f'<p class="{line}">{" · ".join(part for part in meta if part)}{note} {member_mark(member)}</p></li>')
 
 
 def node_key(node: dict) -> str:
@@ -87,6 +103,8 @@ def node_markup(node: dict, lookup: dict, open_text: bool) -> tuple[str, tuple |
     identity = node["id"] if node["type"] != "regimen" else f'{node.get("series")}:{node["id"]}'
     if found := lookup.get(node_key(node)) or lookup.get(identity):
         return f'<a href="{escape(found[2])}" data-coverage-link>{escape(found[0]["title"])}</a>', found
+    if node.get("title"):
+        return escape(node["title"]), None
     if open_text and node.get("label"):
         return escape(node["label"]), None
     return escape(f'제{node["notice_no"]}호' if node.get("notice_no") else ""), None
@@ -118,6 +136,17 @@ def interval_text(interval: dict) -> str:
     return f"{start} 시행" if start else ""
 
 
+def particle(markup: str, closed: str, open_: str) -> str:
+    for char in reversed(re.sub(r"<[^>]*>|&[a-z]+;", "", markup)):
+        if "가" <= char <= "힣":
+            return closed if (ord(char) - 0xAC00) % 28 else open_
+        if char.isdigit():
+            return closed if char in "013678" else open_
+        if char.isascii() and char.isalpha():
+            return closed if char.lower() in "lmn" else open_
+    return open_
+
+
 def relation_row(record: dict, lookup: dict, *, candidate: bool = False) -> tuple[str, dict | None]:
     open_text = all(item["mode"] == BODY_MODE for item in record["evidence"])
     title, source = node_markup(record["subject"], lookup, open_text)
@@ -126,17 +155,26 @@ def relation_row(record: dict, lookup: dict, *, candidate: bool = False) -> tupl
     own = record["subject"].get("notice_no")
     notice = (notice_heading(criterion) if criterion else "") or (f"제{own}호" if own else "")
     effective = iso_date(criterion.get("effective_date") or "")
-    other, _ = node_markup(record["target"], lookup, open_text) if record["kind"] != "parent_of" else ("", None)
+    other, other_source = node_markup(record["target"], lookup, open_text) if record["kind"] != "parent_of" else ("", None)
+    missing = [f"「{part}」" for part, found in ((title, source), (other, other_source)) if part and not found]
+    title, other = (f"「{part}」" if part else "" for part in (title, other))
     if other and record["kind"] == "succeeds":
-        heading = f"{other} → {title}"
+        heading = f"{other}의 후속 기준: {title}"
+    elif other and record["kind"] in RELATION_VERBS:
+        heading = (f"{title}{particle(title, '이', '가')} {other}{particle(other, '을', '를')} "
+                   f"{RELATION_VERBS[record['kind']]}")
     else:
         heading = f"{title} → {other}" if other else title
+    if missing:
+        heading += (" · 이 사이트에 없는 기준" if missing == [other] else
+                    f" · {', '.join(missing)}{particle(missing[-1], '은', '는')} 이 사이트에 없음")
     kind = (f'관련 가능 · {CANDIDATE_LABELS.get(record["method"], "확정되지 않은 후보")}' if candidate
             else RELATION_LABELS[record["kind"]])
     when = f"{effective} 시행" if effective else interval_text(record["interval"])
-    meta = [escape(kind), escape(notice), escape(when), *evidence_links(record)]
-    return (f'<li {"data-candidate-row" if candidate else "data-target-row"}>{member_mark(member)} {heading}'
-            f'<p class="meta">{" · ".join(part for part in meta if part)}</p></li>'), member
+    stated = not candidate and other and (record["kind"] in RELATION_VERBS or record["kind"] == "succeeds")
+    meta = ["" if stated else escape(kind), escape(notice), escape(when), *evidence_links(record)]
+    return (f'<li {"data-candidate-row" if candidate else "data-target-row"}>{heading}'
+            f'<p class="meta">{" · ".join(part for part in meta if part)} {member_mark(member)}</p></li>'), member
 
 
 def regimen_member(records: list[dict], checked: str) -> dict | None:
@@ -160,7 +198,7 @@ def regimen_row(records: list[dict], lookup: dict, checked: str) -> tuple[str, d
     if found:
         title = f'<a href="{escape(found[2])}" data-coverage-link>{escape(found[0]["title"])}</a>'
     else:
-        title = escape(subject.get("label") or subject["id"]) if open_text else "항암요법"
+        title = escape(subject.get("title") or (subject.get("label") or subject["id"] if open_text else "항암요법"))
     member = regimen_member(records, checked)
     steps = []
     for record in records:
@@ -171,8 +209,8 @@ def regimen_row(records: list[dict], lookup: dict, checked: str) -> tuple[str, d
         steps.append(escape(notice + span))
     indication = subject.get("indication") or ""
     meta = ["항암요법 구성 약제", escape(indication) if indication else "", *steps, *evidence_links(newest)]
-    return (f'<li data-target-row>{member_mark(member)} {title}'
-            f'<p class="meta">{" · ".join(part for part in meta if part)}</p></li>'), member
+    return (f'<li data-target-row>{title}'
+            f'<p class="meta">{" · ".join(part for part in meta if part)} {member_mark(member)}</p></li>'), member
 
 
 def product_member(row: dict, fetched_on: str) -> dict | None:
@@ -197,8 +235,8 @@ def product_row(row: dict, fetched_on: str) -> tuple[str, dict | None, str]:
             f'적용일 {iso_date(row["effective_date"])}' if row["effective_date"] else ""]
     mark = coverage_label(row) if other else member_mark(member)
     attribute = f' data-coverage-class="{escape(row["coverage"])}"' if other else ""
-    return (f'<li data-target-row{attribute}>{mark} {escape(row["name"])}'
-            f'<p class="meta">{" · ".join(escape(part) for part in meta if part)}</p></li>'), member, row["coverage"] if other else ""
+    return (f'<li data-target-row{attribute}>{name_markup(row["name"])}'
+            f'<p class="meta">{" · ".join(escape(part) for part in meta if part)} {mark}</p></li>'), member, row["coverage"] if other else ""
 
 
 def permit_member(item: dict, checked: str) -> dict | None:
@@ -213,14 +251,21 @@ def permit_member(item: dict, checked: str) -> dict | None:
 
 def permit_row(item: dict, checked: str) -> tuple[str, dict | None]:
     status = item.get("status") or ""
-    ended = f'{iso_date(item["cancel_date"])} {status}' if item.get("cancel_date") else status if status != "정상" else ""
+    ended = f'{status} {iso_date(item["cancel_date"])}' if item.get("cancel_date") else status if status != "정상" else ""
     meta = [f'품목기준코드 {item["item_seq"]}', item.get("entp_name", ""),
             f'허가일 {iso_date(item.get("permit_date") or "")}', ended]
     url = NEDRUG + quote(item["item_seq"])
     member = permit_member(item, checked)
-    return (f'<li data-target-row>{member_mark(member)} {escape(item["item_name"])}'
+    return (f'<li data-target-row>{name_markup(item["item_name"])}'
             f'<p class="meta">{" · ".join(escape(part) for part in meta if part)} · '
-            f'{link(url, "허가 정보")}</p></li>'), member
+            f'{link(url, "허가 정보")} {member_mark(member)}</p></li>'), member
+
+
+def faq_row(row: dict) -> tuple[str, None, str]:
+    meta = [f'게시일 {iso_date(row["posted"])}', f'번호 {row["number"]}', row["department"]]
+    pill = ' <span class="match-tier">본문에서 언급</span>' if row["basis"] == "body" else ""
+    return (f'<li data-target-row data-coverage-class="{FAQ_CLASS}">{link(row["url"], row["title"])}{pill}'
+            f'<p class="meta">{" · ".join(escape(part) for part in meta if part)}</p></li>'), None, FAQ_CLASS
 
 
 def rows_list(rows: list[str]) -> str:
@@ -233,7 +278,7 @@ def rows_list(rows: list[str]) -> str:
 
 def folded(summary: str, rows: list[str], *, extra: str = "") -> str:
     return (f'<details class="target-more"{extra}><summary>{escape(summary)}</summary>'
-            f'<ul class="target-rows">{"".join(rows)}</ul></details>')
+            f'<ul class="target-rows">{"".join(keep_dates(row) for row in rows)}</ul></details>')
 
 
 def proven_parts(states: list[tuple]) -> dict[str, str]:
@@ -272,15 +317,24 @@ def candidate_list(rows: list[str]) -> str:
         return ""
     return (f'<details class="target-more target-candidates" data-candidates><summary>관련 가능 {len(rows):,}건</summary>'
             '<p class="meta">원문 위치는 확인했지만 관계를 확정하지 않은 후보입니다. 위 요약의 건수에 넣지 않습니다.</p>'
-            f'<ul class="target-rows">{"".join(rows)}</ul></details>')
+            f'<ul class="target-rows">{"".join(keep_dates(row) for row in rows)}</ul></details>')
 
 
-DATE_TEXT = re.compile(r"(?<![\w-])(\d{4}-\d{2}-\d{2})(?![\w-])")
+DATE_TEXT = re.compile(r"(?<![\w-])((?:(?:허가일|적용일|게시일|조회일|마지막 확인|허가 취하|취소|취하) )?\d{4}-\d{2}-\d{2}"
+                       r"(?: (?:시행(?: · (?:신설|변경|삭제))?|신설|변경|삭제))?)(?![\w-])")
+
+
+NOTICE_TEXT = re.compile(r"(?:(?:고시|공고) )?제\d{4}-\d+호")
+
+
+def unbroken(text: str) -> str:
+    text = DATE_TEXT.sub(r'<span class="date">\1</span>', text)
+    return re.sub(r"(^|>)([^<]*)", lambda part: part[1] + NOTICE_TEXT.sub(r'<span class="date">\g<0></span>', part[2]), text)
 
 
 def keep_dates(markup: str) -> str:
-    return re.sub(r'(<p class="meta">)(.*?)(</p>)', lambda match: match[1] + re.sub(
-        r"(^|>)([^<]*)", lambda text: text[1] + DATE_TEXT.sub(r'<span class="date">\1</span>', text[2]), match[2])
+    return re.sub(r'(<p class="meta[^"]*">)(.*?)(</p>)', lambda match: match[1] + re.sub(
+        r"(^|>)([^<]*)", lambda text: text[1] + unbroken(text[2]), match[2])
         + match[3], markup, flags=re.S)
 
 
@@ -303,7 +357,7 @@ def block(key: str, title: str, rows: list[tuple], *, day: str, note: str = "", 
         return (head + f'<ul class="target-rows" data-active-list>{"".join(markup)}</ul>'
                 '<details class="target-more" data-inactive hidden><summary>진료일에 시행 중이 아닌 개정 '
                 '<span data-inactive-count></span>건</summary><ul class="target-rows" data-inactive-list></ul></details>'
-                '</section>')
+                + extra + '</section>')
     return head + rows_list(markup) + extra + "</section>"
 
 
@@ -325,8 +379,9 @@ def product_groups(rows: list[dict], fetched_on: str) -> tuple[list[tuple], str]
         counts = Counter(row["coverage"] or "급여 구분 없음" for row in members)
         sample = next((row for row in members if row["coverage"] in RUNNING), members[0])
         strength = STRENGTH_TAIL.search(sample["name"])
-        label = " · ".join(filter(None, (code, strength[1] if strength else "",
-                                         *(f"{name} {counts[name]}" for name in sorted(counts, key=lambda name: (name not in RUNNING, name))))))
+        label = " · ".join(filter(None, (strength[1] if strength else "",
+                                         *(f"{name} {counts[name]}" for name in sorted(counts, key=lambda name: (name not in RUNNING, name))),
+                                         code)))
         parts.append(folded(label, [row[0] for row in made]))
     if len(parts) > GROUP_PREVIEW:
         parts[GROUP_PREVIEW:] = [f'<details class="target-more"><summary>주성분코드 {len(parts) - GROUP_PREVIEW}개 더 보기</summary>'
@@ -335,8 +390,24 @@ def product_groups(rows: list[dict], fetched_on: str) -> tuple[list[tuple], str]
 
 
 def jump_links(entries: list[tuple[str, str, int]]) -> str:
-    links = [f'<a href="#{key}">{escape(label)} {count:,}</a>' for key, label, count in entries]
+    links = [f'<a href="#{key}">{escape(label)} <span data-jump-count>{count:,}</span></a>' for key, label, count in entries]
     return f'<nav class="target-jump meta" aria-label="이 쪽의 구성">{" · ".join(links)}</nav>'
+
+
+def running_count(rows: list[tuple], day: str) -> int:
+    states = [row_state(row[1], day) for row in rows]
+    return sum(state == "시행 중" or bool(proven and proven[0] == "시행 중") for state, proven in states)
+
+
+def more_codes(count: int) -> str:
+    return f' <span class="date">외 {count - HEAD_CODES}개</span>' if count > HEAD_CODES else ""
+
+
+def empty_line(titles: list[str]) -> str:
+    if not titles:
+        return ""
+    return (f'<section class="target-empty" id="target-empty"><p class="meta">이 사이트에 자료 없음: '
+            f'{escape(" · ".join(titles))}</p></section>')
 
 
 def target_links(identifiers: list[str], slugs: dict, labels: dict) -> str:
@@ -346,7 +417,8 @@ def target_links(identifiers: list[str], slugs: dict, labels: dict) -> str:
 
 def target_page(target: dict, slug: str, *, lookup: dict, products: dict, permits: dict, hira_records: dict,
                 fetched_on: str, mfds_checked: str, collected: str = "", slugs: dict | None = None,
-                labels: dict | None = None, day: str = "") -> tuple[str, str]:
+                labels: dict | None = None, day: str = "", faq: list[dict] | None = None,
+                newest_notices: dict | None = None) -> tuple[str, str]:
     label, level = target["label"], TARGET_TYPES[target["type"]]
     path = target_path(slug)
     day = day or today_kst()
@@ -358,7 +430,7 @@ def target_page(target: dict, slug: str, *, lookup: dict, products: dict, permit
     for criterion, member, link_path in revisions:
         if link_path not in seen:
             seen.add(link_path)
-            current.append((criterion_row(criterion, member, link_path), member))
+            current.append((criterion_row(criterion, member, link_path, newest_notices=newest_notices), member))
     hira_rows = [(criterion_row(record, member, link_path), member)
                  for record, member, link_path in (hira_records[item] for item in target["hira"] if item in hira_records)]
     by_regimen = defaultdict(list)
@@ -373,16 +445,16 @@ def target_page(target: dict, slug: str, *, lookup: dict, products: dict, permit
     ordered = sorted(target["permits"], key=lambda seq: (EXPORT_ONLY in permits[seq]["item_name"],
                                                          bool(permits[seq].get("cancel_date")), permits[seq]["item_name"], seq))
     permit_rows = [permit_row(permits[seq], mfds_checked) for seq in ordered]
+    faq_rows = [faq_row(row) for row in faq or ()]
     exported = sum(EXPORT_ONLY in permits[seq]["item_name"] for seq in ordered)
     domestic = [row[0] for row in permit_rows[:len(permit_rows) - exported]]
-    permit_body = rows_list(domestic) + (folded(f"수출용 허가 {exported:,}건", [row[0] for row in
-                                                                          permit_rows[len(permit_rows) - exported:]])
-                                         if exported else "")
+    permit_body = (folded(f"허가 {len(domestic):,}건 보기", domestic) if domestic else "") + (
+        folded(f"수출용 허가 {exported:,}건 보기", [row[0] for row in permit_rows[len(permit_rows) - exported:]])
+        if exported else "")
     history = sorted({(criterion["effective_date"] or "", link_path): (criterion, member, link_path)
                       for criterion, member, link_path in [*revisions, *(hira_records[item] for item in target["hira"]
                                                                          if item in hira_records)]}.items(), reverse=True)
-    history_rows = [(criterion_row(criterion, member, link_path, "건강보험심사평가원" if criterion.get("hira_url") else "보건복지부"),
-                     member) for _, (criterion, member, link_path) in history]
+    history_rows, history_body = history_groups([entry for _, entry in history], newest_notices)
     parts_label = " + ".join(target["parts"]) if target["parts"] else ""
     codes = sorted(target["ingredient_codes"])
     names = sorted(target["korean_names"])
@@ -414,37 +486,65 @@ def target_page(target: dict, slug: str, *, lookup: dict, products: dict, permit
         + (f'<dt>포함 형태</dt><dd>{escape(" · ".join(forms))}</dd>' if forms else "")
         + (f'<dt>한글 성분명</dt><dd>{escape(" · ".join(names[:5]))}</dd>' if names else "")
         + (f'<dt>주성분코드</dt><dd>{escape(", ".join(codes[:HEAD_CODES]))}'
-           f'{f" 외 {len(codes) - HEAD_CODES}개" if len(codes) > HEAD_CODES else ""}</dd>' if codes else "")
+           f'{more_codes(len(codes))}</dd>' if codes else "")
         + (f'<dt>복합 성분</dt><dd>{combinations}</dd>' if combinations else "")
         + "</dl>",
-        jump_links([("target-criteria", "① 급여기준", len(current)), ("target-products", "② 품목", len(product_rows)),
-                    ("target-relations", "③ 관련 근거", len(regimen_rows) + len(related_rows)),
-                    ("target-hira", "④ 심평원 기준", len(hira_rows)), ("target-permits", "⑥ 허가", len(permit_rows)),
-                    ("target-history", "⑦ 개정 이력", len(history_rows))]),
+        "__JUMP__",
         f'<p class="ingredient-search"><a href="{ROOT}?q={quote(label)}" data-coverage-link>이 대상으로 검색</a></p>',
         date_control(collected=collected),
     ]
     product_note = (f'출처 {link(SOURCE_PAGE, SOURCE_CREDIT)} · 조회일 {iso_date(fetched_on)}(다른 날은 확인 불가). '
                     '주성분코드(제형·함량)별로 묶고, 급여 행만 시행 여부를 표시합니다.' if fetched_on else "")
-    body = [
-        block("target-criteria", "① 진료일에 시행 중인 급여기준", current, day=day, split=True,
-              note="보건복지부 「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」에서 제목으로 이 대상을 가리키는 기준"),
-        block("target-products", "② 약가기준 품목", product_rows, day=day, note=product_note, body=product_body),
-        block("target-relations", "③ 관련 근거", [*regimen_rows, *related_rows], day=day,
-              note="원문 대조를 통과한 확정 관계만 싣습니다. 항암요법은 건강보험심사평가원 책자의 쪽 링크만 겁니다.",
-              extra=candidate_list(candidate_rows)),
-        block("target-hira", "④ 심평원 약제 기준", hira_rows, day=day, note="건강보험심사평가원 약제 급여기준" if hira_rows else ""),
-        block("target-permits", "⑥ 식약처 허가", permit_rows, day=day, body=permit_body,
-              note=f"식품의약품안전처 의약품안전나라 품목 허가 정보, 마지막 확인 {iso_date(mfds_checked)}" if mfds_checked else ""),
-        block("target-history", "⑦ 개정 이력", history_rows, day=day, fold=f"개정 이력 {len(history_rows):,}건 보기"),
+    blocks = [
+        ("target-criteria", "진료일에 시행 중인 급여기준", current, running_count(current, day),
+         {"split": True, "note": "보건복지부 「요양급여의 적용기준 및 방법에 관한 세부사항(약제)」에서 제목으로 이 대상을 가리키는 기준"}),
+        ("target-hira", "심평원 약제 기준", hira_rows, len(hira_rows),
+         {"note": "건강보험심사평가원 약제 급여기준" if hira_rows else ""}),
+        ("target-history", "개정 이력", history_rows, len(history_rows), {"body": history_body}),
+        ("target-relations", "관련 근거", [*regimen_rows, *related_rows], len(regimen_rows) + len(related_rows),
+         {"note": "원문 대조를 통과한 확정 관계만 싣습니다. 항암요법은 건강보험심사평가원 책자의 쪽 링크만 겁니다.",
+          "extra": candidate_list(candidate_rows)}),
+        *([("target-faq", "심평원 항암제 FAQ", faq_rows, len(faq_rows),
+            {"note": f'심평원 「{link(FAQ_BOARD, "암질환 사용약제 및 요법 FAQ")}」 게시물로 연결합니다. '
+                     '게시판에 공공누리 표시가 없어 본문은 싣지 않습니다.'})] if faq_rows else []),
+        ("target-products", "약가기준 품목", product_rows, len(product_rows), {"note": product_note, "body": product_body}),
+        ("target-permits", "식약처 허가", permit_rows, len(permit_rows),
+         {"body": permit_body, "note": f"식품의약품안전처 의약품안전나라 품목 허가 정보, 마지막 확인 {iso_date(mfds_checked)}"
+                                       if mfds_checked else ""}),
     ]
+    empty = [title for _, title, rows, _, options in blocks if not rows and not options.get("extra")]
+    blocks = [entry for entry in blocks if entry[2] or entry[4].get("extra")]
+    numbered = {key: f"{CIRCLED[index]} {title}" for index, (key, title, *_) in enumerate(blocks)}
+    if hira_rows and current:
+        blocks[0][4]["extra"] = (f'<p class="meta"><a href="#target-hira">{escape(numbered["target-hira"])} '
+                                 f'{len(hira_rows):,}건 보기</a></p>')
+    head[head.index("__JUMP__")] = jump_links([(key, numbered[key], count) for key, _, _, count, _ in blocks
+                                               if count or key == "target-criteria"])
+    body = [block(key, numbered[key], rows, day=day, **options) for key, _, rows, _, options in blocks]
+    body.append(empty_line(empty))
     script = f'<script>{(ASSETS / "target-page.js").read_text(encoding="utf-8")}</script>'
     footer = ("</main>\n<footer>" + FOOTER_LABEL_PLACEHOLDER + f'<a href="{REPO_URL}">데이터 수집·검증 과정 보기</a></footer>')
     return path, "\n".join([*head, *body, footer, date_script(), script, "</body></html>"])
 
 
+def history_groups(entries: list[tuple], newest_notices: dict | None) -> tuple[list[tuple], str]:
+    groups = defaultdict(list)
+    for criterion, member, link_path in entries:
+        groups[link_path.split("#")[0]].append((criterion, member, link_path))
+    rows, parts = [], []
+    for page, items in groups.items():
+        title = items[0][0]["title"]
+        made = [(criterion_row(criterion, member, link_path, newest_notices=newest_notices, titled=False), member)
+                for criterion, member, link_path in items]
+        rows += made
+        parts.append(f'<li class="history-group"><a href="{escape(page)}" data-coverage-link>{name_markup(title)}</a>'
+                     f'<ul class="target-rows">{"".join(row[0] for row in made)}</ul></li>')
+    return rows, f'<ul class="target-rows history-groups">{"".join(parts)}</ul>'
+
+
 def target_pages(targets: dict, slugs: dict, *, groups, catalog, members, products, permits,
-                 fetched_on: str, mfds_checked: str, footer: str, collected: str = ""):
+                 fetched_on: str, mfds_checked: str, footer: str, collected: str = "", faq: dict | None = None,
+                 newest_notices: dict | None = None):
     lookup = record_lookup(groups, catalog, members or {})
     by_code = {row["insurance_code"]: row for row in products}
     by_seq = {item["item_seq"]: item for item in permits}
@@ -461,5 +561,6 @@ def target_pages(targets: dict, slugs: dict, *, groups, catalog, members, produc
     for identifier, target in sorted(targets.items()):
         path, page = target_page(target, slugs[identifier], lookup=lookup, products=by_code, permits=by_seq,
                                  hira_records=hira_records, fetched_on=fetched_on, mfds_checked=mfds_checked,
-                                 collected=collected, slugs=slugs, labels=labels, day=day)
+                                 collected=collected, slugs=slugs, labels=labels, day=day,
+                                 faq=(faq or {}).get(identifier), newest_notices=newest_notices)
         yield path, page.replace(FOOTER_LABEL_PLACEHOLDER, footer) + "\n"

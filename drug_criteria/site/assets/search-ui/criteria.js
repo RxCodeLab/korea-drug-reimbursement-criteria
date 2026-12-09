@@ -18,9 +18,8 @@ function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
   const revision=el('div',undefined,primary?'criterion-revision is-primary':'criterion-revision');
   const head=el('h4',undefined,'revision');
   const badges=el('span',undefined,'revision-badges');
-  if(hira&&!record.series)badges.append(badge('수록 기준'));
-  else if(!hira&&latest&&record.effective_date)badges.append(badge('최신','latest'));
-  if(!hira||!record.series&&record.action!=='기준')badges.append(badge(actionLabel(record.action),record.action));
+  const kindDated=!hira&&record.effective_date&&DATED_KINDS.has(record.action);
+  if(!kindDated&&record.action&&(!hira||!record.series&&record.action!=='기준'))badges.append(badge(actionLabel(record.action),record.action));
   const member=careDateMember(record);
   const steps=(record.notice_history||[]).filter(step=>['최초 수록','문구 시행','전부개정 문구 시행','변경','삭제'].includes(step.kind))
     .map(({effective_date,notice,url,kind})=>({effective_date,notice,url,...(kind==='삭제'?{kind}:{})}));
@@ -47,9 +46,9 @@ function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
   if(filterHost&&primary){
     const member=record.coverageMember;
     const dated=member?.valid_from&&member.kind!=='snapshot'?{...record,effective_date:member.valid_from}:record;
-    head.append(el('span',criterionRevisionDate(dated),'criterion-care-date'),badges);
+    head.append(el('span',revisionDateText(dated),'criterion-care-date'));
   }
-  else head.append(versionHeader(record,' '),badges);
+  else head.append(versionHeader(record),' ',badges);
   if(state?.dataset.steps){
     const dates=head.querySelectorAll('.criterion-care-date,.revision-date');
     if(dates[0])dates[0].dataset.noticeRole='date';
@@ -58,6 +57,7 @@ function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
   if(recent)head.append(el('span',`${recent.series?"최근 기록":"최근 개정"} ${criterionRevisionDate(recent)}`,'recent-revision'));
   head.id=`revision-${++revisionId}`;head.tabIndex=-1;
   const source=el('p',undefined,'meta revision-source');
+  let currentNote=null;
   if(hira){
     let label=record.attribution?.credit||'건강보험심사평가원 보험인정기준';
     if(record.book_pages){
@@ -72,17 +72,24 @@ function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
       if(record.book_pages)source.append(' · ');
     }
     const url=board&&!record.book_pages?'':officialHiraUrl(record.hira_url);
+    const shown=filterHost&&primary&&!record.series?label.replace(/^건강보험심사평가원 보험인정기준 · /,''):label;
     if(url){
-      const link=el('a',label);
+      const link=el('a',shown);
+      if(shown!==label)link.setAttribute('aria-label',label);
       link.href=url;link.target='_blank';link.rel='noopener';source.append(link);
       if(tierLabel)link.setAttribute('aria-label',`${label} ${tierLabel}`);
-    }else if(!board)source.append(label);
+    }else if(!board)source.append(shown);
   }else{
-    const sourceName=record.series?'보건복지부 보험급여 고시 원문':'보건복지부 고시 원문';
-    const link=noticeLink(record.sequence,filterHost&&primary?criterionNoticeHeading(record)||sourceName:sourceName);
+    const original=record.series?'보건복지부 보험급여 고시 원문':'보건복지부 고시 원문';
+    const link=noticeLink(record.sequence,filterHost&&primary?(criterionNoticeHeading(record)||'').replace(/^고시 /,'')||original:original);
     if(record.source_url)link.href=record.source_url;
     if(tierLabel)link.setAttribute('aria-label',`${link.textContent} ${tierLabel}`);
     source.append(link);
+    const newest=newestNotices?.[record.series||''];
+    if(member&&newest&&String(record.sequence).split(':')[0]!==newest){
+      revision.dataset.currentScope='';
+      currentNote=el('span',undefined,'notice-current');currentNote.dataset.noticeCurrent='';currentNote.hidden=true;
+    }
   }
   const credit=el('p',undefined,'meta hira-credit');
   if(record.series&&record.attribution){
@@ -91,16 +98,17 @@ function revisionNode(record,latest,primary=false,recent=null,tierLabel=''){
     credit.append(link,record.attribution.terms?` · ${record.attribution.terms}`:'');
   }
   const summary=el('summary');
-  const openLabel=filterHost&&primary?'관련 근거':record.book_pages?'수록 본문 보기':
+  const openLabel=filterHost&&primary?'기준 본문 보기':record.book_pages?'수록 본문 보기':
     primary?(latest?'최신 기준 본문 보기':'일치 개정 본문 보기'):'기준 본문 펼치기';
-  summary.append(el('span',openLabel,'show-body'),el('span',filterHost&&primary?'관련 근거 접기':'기준 본문 접기','hide-body'));
+  summary.append(el('span',openLabel,'show-body'),el('span','기준 본문 접기','hide-body'));
   if(filterHost&&primary){
     const {area,cancer,line}=criterionFacets(record);
     const row=el('div',undefined,'criterion-facts');
     const areaText=[area,cancer,line].filter(Boolean).join(' · ')||'영역 미확인';
-    row.append(el('span',areaText,'criterion-area'),head,source);
+    row.append(el('span',sourceName(record),'criterion-source'),el('span',areaText,'criterion-area'),head,source,badges);
     revision.append(row);
   }else revision.append(head,source);
+  if(currentNote){source.append(currentNote);coverageDates?.paintState(state);}
   let attachment;
   if(record.attachment_name){
     const locator=record.source_locator.comparison||record.source_locator;
@@ -172,7 +180,10 @@ function criterionNode(items){
     if(index)title.append(el('wbr'));
     title.append(part);
   }
-  if(TIER_LABELS[items.tier])title.append(' ',el('span',TIER_LABELS[items.tier],'match-tier'));
+  const named=(view?.query||'').toLowerCase().split(/\s+/).filter(Boolean)
+    .some(term=>`${newest.title} ${newest.aliases||''}`.toLowerCase().includes(term));
+  const tierLabel=TIER_LABELS[items.tier]||(items.tier==='related'?'관련 기준':items.tier==='whole_phrase'&&!named?'본문에서 언급':'');
+  if(tierLabel)title.append(' ',el('span',tierLabel,'match-tier'));
   article.append(heading);
   const partsByRevision=new Map();
   const drawRevision=(record,primary=false)=>{
@@ -371,7 +382,7 @@ function updateCriteria(){
   else{
     document.getElementById('sec-criteria')?.remove();
     view.criteriaList=null;
-    if(view.criteria.length)root.prepend(criteriaNode(view.criteria));
+    if(view.criteria.length){root.append(criteriaNode(view.criteria));orderSections();}
   }
   updateMfdsNotice();
   renderStatus();

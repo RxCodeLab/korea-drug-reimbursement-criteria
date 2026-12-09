@@ -56,7 +56,7 @@ test('the document count link uses a shortcut only for completed document-only r
     const docs = document.getElementById('sec-docs');
     assert.ok(docs);
     const link = nodes.get('#result-counts').children.at(-1);
-    assert.equal(link.textContent, hasCriteria ? '관련 고시·첨부 1건' : '고시 목록으로 이동');
+    assert.equal(link.textContent, hasCriteria ? '관련 고시문 및 첨부자료 1건' : '고시 목록으로 이동');
     assert.equal(link.className, hasCriteria ? 'jump-link' : 'jump-link documents-shortcut');
     docs.open = false;
     link.fire('click', { preventDefault() {} });
@@ -76,7 +76,7 @@ test('the document count link becomes a shortcut once the product lookup finds n
   });
   await settled();
   const pending = nodes.get('#result-counts').children.at(-1);
-  assert.equal(pending.textContent, '관련 고시·첨부 1건');
+  assert.equal(pending.textContent, '관련 고시문 및 첨부자료 1건');
   assert.equal(pending.className, 'jump-link');
   finishProducts({ build: 'current', grams: {} });
   await settled();
@@ -103,7 +103,7 @@ test('only a completed empty search shows one zero-result heading and an edit ac
   assert.equal(empty.className, 'empty');
   assert.equal(empty.firstElementChild.tagName, 'H2');
   assert.equal(empty.firstElementChild.textContent, '일치 결과 0건');
-  assert.equal(empty.children[1].textContent, '기준명, 성분명, 제품명 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요.');
+  assert.equal(empty.children[1].textContent, '기준명, 성분명, 제품명, 보험코드, 고시번호 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요.');
   const source = empty.children.find(child => child.className === 'empty-official-source');
   const links = source.children.filter(child => child.tagName === 'A');
   assert.equal(links.length, 2);
@@ -161,15 +161,15 @@ test('invalid queries leave the intro visible and clear the URL', () => {
   assert.equal(nodes.get('#intro').hidden, false);
 });
 
-test('the shared scroll margin follows the pinned bar and both result and revision jumps', async () => {
+test('the shared scroll margin follows the pinned input row and both result and revision jumps', async () => {
   const record = { ...criterion, body: '가. 첫 문단\n\n나. 두 번째 문단' };
   const { document, nodes, resize, observed } = page('?q=20260101', url => url === 'search-index.json' ? [record] : []);
   await settled();
-  const bar = nodes.get('.bar'), input = nodes.get('.bar-input');
+  const input = nodes.get('.bar-input');
   const margin = () => document.body.style.get('--search-scroll-margin');
-  assert.deepEqual(observed, [bar, input]);
-  assert.equal(margin(), '97.5px');
-  bar.height = 118.25;
+  assert.deepEqual(observed, [input]);
+  assert.equal(margin(), '65.5px');
+  input.height = 118.25;
   resize();
   assert.equal(margin(), '130.25px');
   const count = nodes.get('#result-counts').firstElementChild;
@@ -178,7 +178,7 @@ test('the shared scroll margin follows the pinned bar and both result and revisi
   assert.equal(document.activeElement, section);
   assert.ok(section.scrolled);
 
-  bar.height = 0;
+  input.height = 53.5;
   resize();
   assert.equal(margin(), '65.5px');
   const revision = section.children[1].children[1];

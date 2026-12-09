@@ -305,16 +305,16 @@ def page_inputs():
 def test_target_page_has_every_block_with_row_states_and_sources():
     pages = page_inputs()
     page = pages["targets/drug/pregabalin.html"]
-    for heading in ("① 진료일에 시행 중인 급여기준", "② 약가기준 품목", "③ 관련 근거", "④ 심평원 약제 기준",
-                    "⑥ 식약처 허가", "⑦ 개정 이력"):
+    for heading in ("① 진료일에 시행 중인 급여기준", "② 개정 이력", "③ 관련 근거", "④ 약가기준 품목", "⑤ 식약처 허가"):
         assert heading in page
+    assert "⑥" not in page and 'id="target-hira"' not in page
+    assert page.index('id="target-permits"') < page.index('<p class="meta">이 사이트에 자료 없음: 심평원 약제 기준</p>')
     assert 'href="../../criteria/pregabalin.html#revision-1111111111111111"' in page
     assert 'data-kind="operative" data-start="20240201"' in page
     assert 'data-kind="snapshot" data-start="20241208"' in page
     assert "고시 제2024-10호" in page and "보건복지부" in page and "admRulSeq=2100000000001" in page
-    assert "보험코드 653004940" in page and '적용일 <span class="date">2024-01-01</span>' in page
-    assert "품목기준코드 2" in page and '<span class="date">2024-05-01</span> 취하' in page
-    assert re.search(r'id="target-hira".*?data-block-summary>미수록<', page, re.S)
+    assert "보험코드 653004940" in page and '<span class="date">적용일 2024-01-01</span>' in page
+    assert "품목기준코드 2" in page and '<span class="date">취하 2024-05-01</span>' in page
     assert "바닥글" in page
     assert len(gzip.compress(page.encode())) < 150_000
 
@@ -405,8 +405,8 @@ def test_only_benefit_rows_can_run_and_other_classes_are_counted_apart():
     built, body = product_groups(rows, "20241208")
     markup = block("target-products", "② 약가기준 품목", built, day="20241208", body=body)
     assert re.search(r"data-block-summary>시행 중 1건 · 종료 1건 · 비급여 1건<", markup)
-    assert 'data-coverage-class="비급여"><span class="coverage-class">비급여</span> 나캡슐' in markup
-    assert markup.index("222801ACH · 75mg/1캡슐 · 급여 1 · 비급여 1") < markup.index("222802ACH · 150mg")
+    assert re.search(r'data-coverage-class="비급여">나캡슐_\(75mg/1캡슐\)<p class="meta">[^\n]*?<span class="coverage-class">비급여</span></p></li>', markup)
+    assert markup.index("75mg/1캡슐 · 급여 1 · 비급여 1 · 222801ACH") < markup.index("150mg/1캡슐 · 삭제 1 · 222802ACH")
     assert markup.count("<details") == 2
 
 
@@ -424,9 +424,11 @@ def test_target_page_folds_history_and_export_permits_and_names_forms():
                           labels={key: value["label"] for key, value in targets.items()}, day="20241208")
     assert "<dt>포함 형태</dt><dd>Pregabalin besylate</dd>" in page
     assert 'href="../../targets/drug/sacubitril-valsartan.html"' in page
-    assert re.search(r'<nav class="target-jump meta"[^>]*><a href="#target-criteria">① 급여기준 0</a>', page)
-    assert re.search(r'id="target-history".*?<details class="target-more"><summary>개정 이력 0건 보기', page, re.S) is None
-    assert "<summary>수출용 허가 1건</summary>" in page
+    nav = re.search(r'<nav class="target-jump meta"[^>]*>(.*?)</nav>', page).group(1)
+    assert 'href="#target-criteria"' not in nav and '<a href="#target-permits">③ 식약처 허가 <span data-jump-count>3</span></a>' in nav
+    assert 'id="target-history"' not in page and "자료 없음: 진료일에 시행 중인 급여기준 · 심평원 약제 기준 · 개정 이력" in page
+    assert page.index('id="target-relations"') < page.index('id="target-permits"') < page.index('id="target-empty"')
+    assert "<summary>허가 2건 보기</summary>" in page and "<summary>수출용 허가 1건 보기</summary>" in page
     permits_block = re.search(r'id="target-permits".*?</section>', page, re.S).group(0)
     assert permits_block.count("식품의약품안전처") == 1
 
@@ -712,3 +714,69 @@ def test_reviewed_ingredient_codes_ion_names_and_esters_keep_the_active_moiety()
     assert moiety("ferric citrate") == "ferric citrate"
     assert base_ingredient("dried ferrous sulfate") == "dried ferrous sulfate"
     assert base_ingredient("amlodipine besylate") == "amlodipine"
+
+
+def test_faq_block_follows_relations_and_numbers_stay_consecutive():
+    targets, products, permits = assembled()
+    from drug_criteria.site.targets import target_page
+
+    faq = [{"id": "45119", "number": "119", "category": "항암제", "title": "Pregabalin 질의 응답", "department": "약제기준부",
+            "posted": "20261101", "url": "https://www.hira.or.kr/bbsDummy.do?brdBltNo=45119", "basis": "title"}]
+    _, page = target_page(targets["pregabalin"], "pregabalin", lookup={},
+                          products={row["insurance_code"]: row for row in products},
+                          permits={item["item_seq"]: item for item in permits}, hira_records={},
+                          fetched_on="20241208", mfds_checked="20241208", collected="20241208", day="20241208", faq=faq)
+    order = [page.index(f'id="target-{key}"') for key in ("relations", "faq", "products", "permits", "empty")]
+    assert order == sorted(order)
+    assert "① 관련 근거" in page and "② 심평원 항암제 FAQ" in page and "④ 식약처 허가" in page
+    assert '<a href="#target-faq">② 심평원 항암제 FAQ <span data-jump-count>1</span></a>' in page
+    assert "이 사이트에 자료 없음: 진료일에 시행 중인 급여기준 · 심평원 약제 기준 · 개정 이력" in page
+    assert "심평원 「<a href=" in page and "제목에 이 약제가" not in page
+
+
+def test_history_lines_link_to_their_revision():
+    from drug_criteria.site.targets import history_groups
+
+    record = {"identity": "[119]가", "sequence": "2100000000001", "attachment_ordinal": 1, "attachment_sha256": DIGEST,
+              "title": "가 기준", "effective_date": "20220501", "notice_number": "2022-111", "action": "변경"}
+    rows, markup = history_groups([(record, None, "../../criteria/a.html#revision-1"),
+                                   ({**record, "effective_date": "20190701"}, None, "../../criteria/a.html#revision-2")], {})
+    assert markup.count('href="../../criteria/a.html"') == 1
+    assert '<a href="../../criteria/a.html#revision-1" data-coverage-link>2022-05-01 시행 · 변경</a>' in markup
+    assert 'href="../../criteria/a.html#revision-2"' in markup
+
+
+def test_relation_sentences_read_as_subject_object_verb_and_name_missing_pages():
+    from drug_criteria.site.targets import particle, relation_row
+
+    record = {"kind": "references", "method": "", "interval": {"start": "20250101", "end": None},
+              "subject": {"id": "a", "type": "criterion", "label": "Pregabalin 일반형 경구제 (품명: 리리카캡슐 등)"},
+              "target": {"id": "b", "type": "criterion", "label": "암환자에게 처방·투여하는 약제에 대한 세부사항"},
+              "evidence": [{"mode": "본문 게시 가능", "url": ""}]}
+    markup, _ = relation_row(record, {"a": ({"title": "Pregabalin 일반형 경구제 (품명: 리리카캡슐 등)", "notice_number": "2025-1",
+                                                     "effective_date": "20250101"}, None, "../../criteria/a.html")})
+    assert ("「<a href=\"../../criteria/a.html\" data-coverage-link>Pregabalin 일반형 경구제 (품명: 리리카캡슐 등)</a>」이 "
+            "「암환자에게 처방·투여하는 약제에 대한 세부사항」을 참조 · 이 사이트에 없는 기준") in markup
+    assert "(미수록)" not in markup and "에서" not in markup
+    assert [particle(text, "이", "가") for text in ("카테터", "Pregabalin", "제2025-1", "세부사항")] == ["가", "이", "이", "이"]
+
+
+def test_the_first_jump_link_counts_only_rows_in_force_on_the_date():
+    from drug_criteria.site.targets import running_count
+
+    def member(start, end=None):
+        return {"kind": "operative", "valid_from": start, "valid_to": end, "unverified_from": None,
+                "proof": [{"checked_through": "20261208"}]}
+
+    rows = [("a", member("20250101")), ("b", member("20240101", "20250101")), ("c", None), ("d", member("20250101"))]
+    assert running_count(rows, "20261201") == 2
+    assert running_count(rows, "20261209") == 2
+    assert running_count(rows, "20230101") == 0
+
+
+def test_notice_numbers_and_dates_do_not_break_inside_history_lines():
+    from drug_criteria.site.targets import keep_dates
+
+    markup = keep_dates('<p class="meta history-line"><a href="x">2019-08-01 시행 · 변경</a> · 고시 제2019-171호</p>')
+    assert '<span class="date">2019-08-01 시행 · 변경</span>' in markup
+    assert '<span class="date">고시 제2019-171호</span>' in markup

@@ -116,7 +116,8 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
     assert [row["id"] for row in listings["onc"]] == ["1"]
     assert [row["id"] for row in listings["guideline"]] == ["20251101-5-0003"]
     assert [row["id"] for row in listings["guideline_search"]] == ["2"]
-    assert len(requests) == 8 + len(missing_ordinals)
+    assert [row["id"] for row in listings["faq"]] == ["1"]
+    assert len(requests) == 10 + len(missing_ordinals)
     entry, = json.loads((raw / "guideline_amendment.json").read_text())
     file, *missing = entry["attachments"]
     assert [int(item["ordinal"]) for item in missing if item.get("missing")] == list(missing_ordinals)
@@ -124,13 +125,14 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
     assert (raw / file["file"]).read_bytes() == attachment
     assert file["sha256"] == hashlib.sha256(attachment).hexdigest()
 
-    lists = [address for address in requests if "pageIndex=" in address]
+    *lists, faq_list = [address for address in requests if "pageIndex=" in address]
     assert len(lists) == 3
     requests.clear()
     collect(cache.Cache(raw, publication=True))
     onc_address = listings["onc"][0]["url"]
+    faq_address = listings["faq"][0]["url"]
     popup = listings["guideline"][0]
-    assert requests == [*lists, onc_address, popup["url"], entry["url"]]
+    assert requests == [*lists, onc_address, popup["url"], entry["url"], faq_list, faq_address]
 
     from drug_criteria.verify.series import hira_origins
 
@@ -145,7 +147,7 @@ def test_hira_lists_fetch_manifests_and_replay_guideline_attachment(tmp_path, mo
     requests.clear()
     collect(cache.Cache(raw, publication=True))
     assert requests == [COMPILATION_URL, *lists, onc_address, popup["url"], entry["url"],
-                        *[item["url"] for item in entry["attachments"]]]
+                        *[item["url"] for item in entry["attachments"]], faq_list, faq_address]
     requests.clear()
     monkeypatch.setattr(fetch_hira, "today_kst", lambda: "20261207")
     collect(cache.Cache(raw, offline=True, publication=True))

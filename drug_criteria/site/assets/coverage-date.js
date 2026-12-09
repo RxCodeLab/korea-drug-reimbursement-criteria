@@ -136,6 +136,33 @@ const CoverageDate=(()=>{
       element.hidden=!text;
       element.dataset.active=String(text==='시행 중');
       paintNotice(element,current());
+      paintCurrent(element,text==='시행 중'||last?.state==='시행 중');
+    }
+    function paintCurrent(element,running){
+      const note=element.closest?.('[data-current-scope]')?.querySelector?.('[data-notice-current]');
+      if(!note)return;
+      const show=running&&!element.dataset.end&&Boolean(element.dataset.checked);
+      note.hidden=!show;
+      note.dataset.eligible=show?'true':'';
+      note.dataset.checked=show?element.dataset.checked:'';
+      note.dataset.dated=show&&!String(element.textContent||'').includes(iso(element.dataset.checked))?'true':'';
+      note.textContent=show?' · 기준 그대로':'';
+      if(!currentQueued){currentQueued=true;Promise.resolve().then(placeCurrentLead);}
+    }
+    let currentQueued=false;
+    function placeCurrentLead(){
+      currentQueued=false;
+      const notes=[...(document.querySelectorAll?.('[data-notice-current]')||[])].filter(note=>note.dataset.eligible==='true');
+      let lead=document.getElementById?.('notice-current-lead');
+      if(!notes.length){if(lead)lead.hidden=true;return;}
+      if(!lead){lead=document.createElement('p');lead.id='notice-current-lead';lead.className='meta notice-current-lead';}
+      const checked=notes.map(note=>note.dataset.checked).sort()[0];
+      const dated=notes[0].dataset.dated==='true';
+      lead.textContent=`아래 기준의 고시가 법제처에 '현행이 아닙니다'로 나와도, 기준은 ${dated?`${iso(checked)} 확인까지 `:''}바뀌지 않았습니다.`;
+      const scope=notes[0].closest('[data-current-scope]');
+      const anchor=scope.closest('ul,ol')||scope.closest('article')||scope;
+      if(anchor.previousElementSibling!==lead)anchor.before(lead);
+      lead.hidden=false;
     }
     function refreshLinks(){
       for(const anchor of document.querySelectorAll('[data-coverage-link]'))carry(anchor);
@@ -146,19 +173,15 @@ const CoverageDate=(()=>{
         if(okay&&syncInput)input.value=iso(value);
         if(okay)input.removeAttribute('aria-invalid');else input.setAttribute('aria-invalid','true');
         const shown=selected??fallback();
-        toggle.textContent=selected===null&&shown!==implicit?`자료 확인일 ${iso(shown)} · 바꾸기`
-          :`진료일 ${iso(shown)}${shown===implicit?'(오늘)':''} · 바꾸기`;
+        toggle.textContent=`진료일 ${iso(shown)}${shown===implicit?'(오늘)':''} · 바꾸기`;
         const message=okay?'':(addressValue!==null?`주소에 지정된 진료일 "${addressValue}"은(는) 실제 날짜가 아닙니다. `:'입력한 진료일은 실제 날짜가 아닙니다. ')+'달력에서 날짜를 선택하거나 입력란에 표시된 순서대로 다시 입력해 주세요.';
         if(error.textContent!==message)error.textContent=message;
         done.disabled=!okay;
       }
       const behind=okay&&valid(collected)&&collected<implicit,onCollected=behind&&selected===null;
       if(stale)stale.hidden=!(onCollected||behind&&value===implicit);
-      if(unchecked)unchecked.hidden=!(behind&&value===implicit);
-      if(todayUse){
-        todayUse.hidden=!onCollected;
-        todayUse.textContent=`오늘(${iso(implicit)})로 보기`;
-      }
+      if(unchecked)unchecked.textContent=`오늘(${iso(implicit)})은 아직 확인 전`;
+      if(todayUse)todayUse.hidden=!onCollected;
       for(const element of document.querySelectorAll('[data-coverage-state]'))paintState(element);
       refreshLinks();
       for(const listener of listeners)listener(value);

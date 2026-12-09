@@ -28,9 +28,10 @@ function node(attributes = {}, children = []) {
 }
 const row = state => node({'data-target-row': true}, state === null ? [] : [node({'class:coverage-state': true, text: state})]);
 
-function run(blocks) {
+function run(blocks, jumps = {}) {
   let listener;
-  const document = {querySelectorAll: selector => blocks.filter(block => block.attributes[selector.slice(1, -1)])};
+  const document = {querySelectorAll: selector => blocks.filter(block => block.attributes[selector.slice(1, -1)]),
+    querySelector: selector => jumps[selector] || null};
   vm.runInNewContext(script, {document, coverageDate: {onChange: callback => { listener = callback; callback('20261209'); }}});
   return () => listener('20261209');
 }
@@ -66,7 +67,10 @@ test('block heads keep running, unknown and no-running states apart', () => {
 test('criteria not in force on the date move below with their state', () => {
   const rows = [row('종료'), row('시행 중'), row('해당일 확인 불가')];
   const criteria = block(rows, true);
-  const repaint = run([criteria]);
+  criteria.id = 'target-criteria';
+  const jump = node({text: '3'});
+  const repaint = run([criteria], {'.target-jump a[href="#target-criteria"] [data-jump-count]': jump});
+  assert.equal(jump.textContent, '1');
   const active = criteria.querySelector('[data-active-list]'), inactive = criteria.querySelector('[data-inactive-list]');
   assert.deepEqual(active.children, [rows[1], rows[2]]);
   assert.deepEqual(inactive.children, [rows[0]]);
@@ -76,6 +80,7 @@ test('criteria not in force on the date move below with their state', () => {
   repaint();
   assert.equal(inactive.children.length, 0);
   assert.equal(criteria.querySelector('[data-inactive]').hidden, true);
+  assert.equal(jump.textContent, '2');
 });
 
 test('non-benefit price rows are counted by their own class, not as running', () => {

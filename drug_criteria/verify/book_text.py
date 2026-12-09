@@ -75,18 +75,31 @@ class BookText:
         if last % SHINGLE_STEP:
             self._add_window(text, last)
 
+    def add_outside(self, text, known):
+        text = normalized(text)
+        for name in known:
+            if name in text:
+                text = text.replace(name, "\0")
+        for part in text.split("\0"):
+            self.add(part)
+
     def _add_window(self, text, offset):
         self.prefixes.add(text[offset:offset + PREFIX_LENGTH])
         self.fingerprints.add(fingerprint(text[offset:offset + SHINGLE_LENGTH]))
+
+    def include(self, other):
+        self.fingerprints |= other.fingerprints
+        self.prefixes |= other.prefixes
 
     def allow(self, texts):
         for text in texts:
             for _, digest in matching_shingles(normalized(text), self.prefixes, self.fingerprints):
                 self.fingerprints.remove(digest)
 
-    def validate(self, root, paths):
+    def validate(self, root, paths, tolerated=frozenset()):
+        found = set()
         if not self.fingerprints:
-            return
+            return found
         for name in sorted(paths):
             path = root / name
             if path.suffix in BINARY_SUFFIXES:
@@ -102,12 +115,15 @@ class BookText:
                 if isinstance(terms, list):
                     views = chain(views, ((0, term) for term in unpack_terms(terms)))
             for start, fragment in views:
-                hit = next(matching_shingles(normalized(fragment), self.prefixes, self.fingerprints), None)
-                if hit is not None:
+                for hit in matching_shingles(normalized(fragment), self.prefixes, self.fingerprints):
+                    if hit[1] in tolerated:
+                        found.add(hit[1])
+                        continue
                     offset = start
                     if text.startswith(fragment, start):
                         offset += source_offset(fragment, hit[0])
                     raise ValueError(f"{name}:{offset}")
+        return found
 
 
 def source_offset(text, normalized_offset):

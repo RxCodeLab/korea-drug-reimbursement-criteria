@@ -28,6 +28,8 @@ class SiteInputs:
     title_targets: dict = field(default_factory=dict)
     hira_products_fetched_on: str = ""
     mfds_checked_through: str = ""
+    hira_faq: list[dict] = field(default_factory=list)
+    newest_notices: dict = field(default_factory=dict)
 
 
 def read_last_success_date(path: Path) -> str:
@@ -55,17 +57,36 @@ def load_site_inputs(data_root: Path, *, publication: PublicationRecords | None 
     redirects_path = data_root / "page_redirects.json"
     redirects = json.loads(redirects_path.read_text(encoding="utf-8")) if redirects_path.exists() else {}
     items = data_root / "mfds" / "items"
+    collected = read_last_success_date(data_root / "collection.json")
     return SiteInputs(
         publication.documents, publication.hira_documents,
         resolve_class_headings(publication.documents, names), redirects,
-        read_last_success_date(data_root / "collection.json"),
+        collected,
         tuple(iter_mfds_records(items)) if items.is_dir() else None,
         series_documents or [], series_notes or {},
         hira_reviewed_through=snapshot[1]["as_of"] if snapshot else "", hira_products=read_products(data_root),
         hira_products_fetched_on=products_fetched_on(data_root),
         mfds_checked_through=str((MfdsState(sync_path=data_root / "mfds" / "sync.json").load_sync() or {})
                                  .get("last_change_date") or ""),
+        newest_notices=read_newest_notices(data_root, collected),
     )
+
+
+NOTICE_VERSIONS = {"": "versions.json", "mohw_benefit": "versions_benefit.json"}
+
+
+def read_newest_notices(data_root: Path, as_of: str = "") -> dict[str, str]:
+    newest = {}
+    for series, name in NOTICE_VERSIONS.items():
+        path = data_root / name
+        if not path.is_file():
+            continue
+        versions = [row for row in json.loads(path.read_text(encoding="utf-8"))
+                    if not as_of or row.get("시행일자", "") <= as_of]
+        if versions:
+            latest = max(versions, key=lambda row: (row["발령일자"], int(row["발령번호"].split("-")[-1])))
+            newest[series] = latest["행정규칙일련번호"]
+    return newest
 
 
 def validate_hira_documents(snapshot: tuple[list[dict], dict] | None, publication: PublicationRecords) -> None:

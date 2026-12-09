@@ -677,7 +677,8 @@ def check_lookup_size(data: bytes) -> None:
         raise ValueError(f"유사 기준 조회 자료가 압축 후 {size:,}바이트로 한도 {LOOKUP_GZIP_LIMIT:,}바이트를 넘습니다.")
 
 
-def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, str], *, restricted) -> None:
+def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, str], *, restricted,
+                    tolerated=frozenset()) -> set:
     actual = set()
     for path in staged.rglob("*"):
         if path.is_symlink() or not (path.is_file() or path.is_dir()):
@@ -686,7 +687,9 @@ def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, st
             actual.add(path.relative_to(staged).as_posix())
     if actual != approved.keys():
         raise ValueError("게시 파일 목록이 허용된 경로와 일치하지 않습니다.")
-    restricted.validate(staged, actual)
+    found = restricted.validate(staged, actual, tolerated)
+    if found:
+        return found
     for path, digest in approved.items():
         if file_sha256(staged / path) != digest:
             raise ValueError(f"게시 파일 내용이 검증한 입력과 일치하지 않습니다 ({path}).")
@@ -741,3 +744,4 @@ def validate_staged(staged, coverage: bytes, books: dict, approved: dict[str, st
                    for series, (family, _, _, _, _) in BOOKS.items()})
     if any(source["published_count"] != counts[source["id"]] for source in view["sources"] if source["id"] in counts):
         raise ValueError("수록 범위 등록부의 게시 집계와 검색 색인의 수가 다릅니다.")
+    return found

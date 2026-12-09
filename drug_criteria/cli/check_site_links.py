@@ -2,7 +2,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from drug_criteria.verify.site_links import TARGETS_PREFIX, check_links, is_html
+from drug_criteria.verify.site_links import TARGETS_PREFIX, bare_regimen_rows, check_links, is_html
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -27,7 +27,12 @@ def main(argv: list[str] | None = None) -> None:
         for problem in report.problems:
             print(f"[오류] {problem.message()}", file=sys.stderr)
         raise SystemExit(f"깨진 내부 링크 {len(report.problems)}건 (페이지 {report.pages}개, 내부 링크 {report.links}개 확인)")
-    print(f"targets/ 페이지 {report.pages}개의 내부 링크 {report.links}개를 확인했습니다")
+    bare = bare_regimen_rows(pages)
+    if bare:
+        for path, count in sorted(bare.items()):
+            print(f"[오류] 제목이 \"항암요법\"뿐인 요법 행 {count}개: {path}", file=sys.stderr)
+        raise SystemExit(f"요법 이름 없는 관계 행 {sum(bare.values())}개 (페이지 {len(bare)}개)")
+    print(f"targets/ 페이지 {report.pages}개의 내부 링크 {report.links}개를 확인했습니다 (요법 이름 없는 행 0개)")
 
 
 if __name__ == "__main__":

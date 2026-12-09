@@ -13,6 +13,7 @@ from drug_criteria.search.drug_targets import (
     INDEX_GZIP_LIMIT, PAGE_GZIP_LIMIT, SHARD_GZIP_LIMIT, TARGET_INDEX, assemble_targets, prepare_membership, target_files,
     target_slugs,
 )
+from drug_criteria.search.hira_faq import faq_links
 from drug_criteria.search.products import product_index
 from drug_criteria.search.product_shards import product_shards
 from drug_criteria.site.annex import annex_pages
@@ -105,17 +106,20 @@ def project_output(inputs: SiteInputs, emit, *, lookup=None, books=None, prepare
             budget(path, content, SHARD_GZIP_LIMIT)
             emit(path, content)
         target_digest = sha256(index_bytes).hexdigest()
+        faq = faq_links(inputs.hira_faq, targets, {row["insurance_code"]: row for row in inputs.hira_products},
+                        {item["item_seq"]: item for item in permits}) if inputs.hira_faq else {}
         for path, page in target_pages(targets, slugs, groups=groups, catalog=catalog, members=members,
-                                       products=inputs.hira_products, permits=permits,
+                                       products=inputs.hira_products, permits=permits, faq=faq,
                                        fetched_on=inputs.hira_products_fetched_on,
                                        mfds_checked=inputs.mfds_checked_through, footer=footer,
-                                       collected=inputs.last_success_date):
+                                       collected=inputs.last_success_date, newest_notices=inputs.newest_notices):
             content = page.encode()
             budget(path, content, PAGE_GZIP_LIMIT)
             emit(path, content)
             target_entries.append(path)
     book_pages = approved_book_pages(books, inputs, members) if books is not None else {}
-    for path, page in criterion_pages(groups, catalog, footer, names, members, inputs.last_success_date):
+    for path, page in criterion_pages(groups, catalog, footer, names, members, inputs.last_success_date,
+                                      inputs.newest_notices):
         emit(path, book_pages.pop(path, page).encode())
     if book_pages:
         raise ValueError("심평원 책자 이력 페이지의 허용 목록이 일치하지 않습니다.")
@@ -139,7 +143,7 @@ def project_output(inputs: SiteInputs, emit, *, lookup=None, books=None, prepare
         home = render_index_page(catalog, footer, inputs.documents, latest_notice, mfds_build,
                                  series_notes=inputs.series_notes, lookup_bytes=lookup_bytes, product_digest=product_digest,
                                  coverage=coverage, coverage_bytes=inputs.coverage, target_digest=target_digest,
-                                 collected=inputs.last_success_date)
+                                 collected=inputs.last_success_date, newest_notices=inputs.newest_notices)
         emit("index.html", (home + "\n").encode())
     else:
         emit("index.html", approved_home(inputs, books, mfds_build, lookup_bytes=lookup_bytes, product_digest=product_digest,
@@ -244,5 +248,6 @@ def approved_home(inputs: SiteInputs, books: dict, mfds_build: str, *,
     home = render_index_page(catalog, footer, inputs.documents, latest_notice_date(inputs.documents), mfds_build,
                              series_notes=inputs.series_notes, lookup_bytes=lookup_bytes, product_digest=product_digest,
                              coverage=json.loads(inputs.coverage), coverage_bytes=inputs.coverage,
-                             target_digest=target_digest, collected=inputs.last_success_date)
+                             target_digest=target_digest, collected=inputs.last_success_date,
+                             newest_notices=inputs.newest_notices)
     return (home + "\n").encode()

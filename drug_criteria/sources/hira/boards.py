@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+from functools import partial
 from html import unescape
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -17,6 +18,9 @@ ONC = HOST + "/bbsDummy.do"
 
 
 ONC_MENU = "HIRAA030023010000"
+
+
+FAQ_MENU = "HIRAA030023080000"
 
 
 PORTAL = HOST + "/rc/insu/insuadtcrtr/"
@@ -74,6 +78,17 @@ def board_rows(html, *, guideline=False):
                        "notice_no": notice_no(plain(cells.get("col-num2", "")))}
 
 
+def faq_rows(html):
+    for row in ROWS.findall(html):
+        cells = dict(CELLS.findall(row))
+        link = re.search(r'href="[^"]*brdBltNo=(\d+)', cells.get("col-tit", ""))
+        if link:
+            yield {"id": link[1], "number": plain(cells.get("col-num", "")), "category": plain(cells.get("col-num2", "")),
+                   "title": plain(cells["col-tit"]), "department": plain(cells.get("col-depart", "")),
+                   "posted": first_date(plain(cells.get("col-date", ""))),
+                   "url": url(ONC, pgmid=FAQ_MENU, brdScnBltNo=4, brdBltNo=link[1])}
+
+
 def published_body(html):
     match = re.search(r'<div\s+class="view"(?:\s+[^>]*)?>(.*?)(?=</div>\s*(?:</div>|<dl|<!--)|<DIV id=hwpEditorBoardContent)', html, re.S)
     if match:
@@ -110,7 +125,7 @@ def validate_detail(html, row, folder):
     parser = Popup()
     parser.feed(html)
     writer = parser.text("writer")
-    posted = first_date(writer if folder == "onc" else writer.partition("게시일")[2])
+    posted = first_date(writer if folder in ("onc", "faq") else writer.partition("게시일")[2])
     if (not parser.text("title") or plain(parser.text("title")) != plain(row["title"])
             or not parser.text("view") or not posted or posted != row.get("posted")):
         raise ValueError(error)
@@ -197,13 +212,13 @@ def save_attachment(cache, folder, row, attachment, detail_hash=None):
     return {**file, "error": "첨부 응답의 파일 형식 확인 실패"}
 
 
-def checked_board(cache, folder, address, *, guideline=False, required_ids=()):
+def checked_board(cache, folder, address, *, guideline=False, required_ids=(), rows_of=None):
     def fetch(page, retry):
         html = cache.html(address(page), f"{folder}/list-{page:02}.html", refresh=True, force=retry)
         total, returned, last = pagination(html)
         if not total:
             raise ValueError(f"심평원 게시판이 비어 있습니다 ({folder})")
-        rows = [(entry["id"], entry) for entry in board_rows(html, guideline=guideline)]
+        rows = [(entry["id"], entry) for entry in (rows_of or partial(board_rows, guideline=guideline))(html)]
         return total, returned, last, rows
 
     return checked_pages(fetch, 30, f"심평원 게시판 ({folder})", required_ids=required_ids)

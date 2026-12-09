@@ -89,7 +89,7 @@ def test_publication_binds_drug_revision_to_the_corrected_attachment(tmp_path, m
     assert "index.html" in controls and any(path.startswith("criteria/") for path in controls)
     for page in controls.values():
         assert 'id="care-date-control" data-collected="20260409" hidden>' in page
-        assert '<p id="care-date-stale" hidden>자료는 2026-04-09까지 확인했습니다. ' in page
+        assert '<p id="care-date-stale" hidden>자료는 2026-04-09까지 확인 · ' in page
         assert '<button id="care-date-today" type="button" hidden>오늘로 보기</button>' in page
         assert "care-date-stale-use" not in page and "기준으로 보기" not in page
 
@@ -258,11 +258,10 @@ def test_date_control_carries_the_last_collection_date_on_every_page_kind():
     from drug_criteria.site.annex import annex_pages
     from drug_criteria.site.coverage import date_control
     from drug_criteria.site.targets import target_page
-    notice = ('<p id="care-date-stale" hidden>자료는 2026-12-08까지 확인했습니다. '
-              '<span id="care-date-unchecked" hidden>오늘 날짜는 아직 확인 전입니다.</span>'
+    notice = ('<p id="care-date-stale" hidden>자료는 2026-12-08까지 확인 · '
+              '<span id="care-date-unchecked"></span>'
               '<button id="care-date-today" type="button" hidden>오늘로 보기</button></p>')
-    for markup in (date_control(collected="20261208"), date_control(search=True, collected="20261208"),
-                   date_control(benefit=True, collected="20261208")):
+    for markup in (date_control(collected="20261208"), date_control(search=True, collected="20261208")):
         assert 'id="care-date-control" data-collected="20261208" hidden>' in markup
         assert markup.endswith(notice + "</div>")
     for unsafe in ("", "<u>20261", "2026-12-08", "202612089"):
@@ -359,7 +358,7 @@ def test_build_preserves_legacy_indexes_and_withholds_book_body(tmp_path, series
     assert f'<a href="{member["page_path"]}#revision-{member["revision_id"]}" data-coverage-link>코일 색전술</a>' in home
     for row, _ in books.values():
         assert f'<a href="{row["page_path"]}" data-coverage-link>{row["title"]}</a>' in home
-    assert "보험급여 기준 이력에 적용" in (staged / Path(member["page_path"])).read_text()
+    assert "이 날짜 기준으로 시행 여부 표시" in (staged / Path(member["page_path"])).read_text()
 
 
 def test_staged_index_matches_the_projection_of_a_notice_only_oncology_row(tmp_path, series_inputs):
@@ -1026,9 +1025,9 @@ def test_long_criterion_keeps_one_section_open_without_a_jump_menu():
 
     detail = criteria_page(record, [record], "criteria/one.html", coverage_members={},
                            related=[("일반원칙", "general.html")], siblings=[("다른 기준", "sibling.html")])
-    assert '<a href="#criterion-related">관련 근거</a>' in detail
+    assert '<a href="#criterion-related">함께 적용되는 일반원칙</a>' in detail
     assert '<a href="#criterion-siblings">같은 분류의 급여기준</a>' in detail
-    assert '<section id="criterion-related"><h2 tabindex="-1">관련 근거</h2>' in detail
+    assert '<section id="criterion-related"><h2 tabindex="-1">함께 적용되는 일반원칙</h2>' in detail
     assert '<section class="siblings" id="criterion-siblings"><h2 tabindex="-1">같은 분류의 급여기준</h2>' in detail
     assert re.search(r'</section>\s*<section id="criterion-related">', detail)
 

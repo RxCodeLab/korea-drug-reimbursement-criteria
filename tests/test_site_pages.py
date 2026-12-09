@@ -110,7 +110,7 @@ def test_last_success_label_reads_state_file_and_omits_failure_detail(tmp_path, 
 
     state.write_text(json.dumps({"last_success_date": "20260906"}), encoding="utf-8")
     label = metadata.last_success_label(inputs.read_last_success_date(state))
-    assert label == "마지막 수집 성공: 2026-09-06 · "
+    assert label == '<span class="footer-date">마지막 수집 성공: 2026-09-06</span> · '
     assert "실패" not in label and "시도" not in label and "warn" not in label
 
     state.write_text("not json", encoding="utf-8")
@@ -205,9 +205,9 @@ def test_korean_names_prefer_shared_prefix_and_originator(monkeypatch):
     # 만료정 is neither the originator nor marketed, so it is not listed.
     groups = [[{"identity": "k", "title": "Dapagliflozin 경구제 (품명: 다파엔정 등)"}]]
     names = permit_names.criteria_names(groups, products)["k"]
-    assert names == {"ingredient": "다파글리플로진", "brands": [("포시가정", "2024-04-25 허가 취하"), ("다파진정", "")]}
-    assert permit_names.withdrawal_label({"status": "유효기간만료", "cancel_date": "20250522"}) == "2025-05-22 허가 유효기간만료"
-    assert permit_names.withdrawal_label({"status": "폐업", "cancel_date": "20230927"}) == "2023-09-27 업체 폐업"
+    assert names == {"ingredient": "다파글리플로진", "brands": [("포시가정", "허가 취하 2024-04-25"), ("다파진정", "")]}
+    assert permit_names.withdrawal_label({"status": "유효기간만료", "cancel_date": "20250522"}) == "허가 유효기간만료 2025-05-22"
+    assert permit_names.withdrawal_label({"status": "폐업", "cancel_date": "20230927"}) == "업체 폐업 2023-09-27"
     assert permit_names.withdrawal_label({"status": "정상", "cancel_date": ""}) == ""
     assert indexes.name_aliases(names) == "다파글리플로진\n포시가정, 다파진정"
     assert permit_names.base_ingredient("리오시구앗(미분화)") == "리오시구앗"
@@ -426,13 +426,13 @@ def test_criterion_hira_href_normalizes_equivalent_default_port():
         assert not urls.official_hira_url(url)
 
 
-def test_mobile_sticky_search_keeps_date_hint_with_input_and_navigation_below():
+def test_only_the_input_row_is_pinned_and_help_follows_in_flow():
     page = home.render_index_page([], "")
-    assert re.search(r"@media\(width > 600px\)\{\.bar\{position:sticky;", page)
-    assert re.search(r"@media\(max-width:600px\)\{\.bar\{display:contents\}\.bar-input\{position:sticky;", page)
+    assert re.search(r"\.bar\{display:contents\}\s*\.bar-input\{position:sticky;", page)
+    assert ".bar{position:sticky" not in page and "#search-scope{position:sticky" not in page
     assert re.search(
-        r'id="q"[^>]*aria-describedby="search-scope query-help"[^>]*><p id="search-scope">[^<]*</p><p id="query-help">[^<]*'
-        r'<span>YYYY-MM-DD</span></p></div><nav[^>]*aria-label="검색 결과 바로가기"><p id="result-counts"',
+        r'id="q"[^>]*aria-describedby="search-scope query-help"[^>]*></div><p id="search-scope">[^<]*</p><p id="query-help">[^<]*'
+        r'<span>YYYY-MM-DD</span></p><nav[^>]*aria-label="검색 결과 바로가기"><p id="result-counts"',
         page,
     )
     assert re.search(r'<p id="search-scope">보건복지부 고시·심평원 보험인정기준과 식약처 허가사항을 찾습니다\. 심평원 책자 기준은 제목·분류·날짜로 찾습니다\.</p>', page)
@@ -448,7 +448,7 @@ def test_product_prose_wraps_by_word_without_the_latest_revision_box():
 
 def test_mobile_revision_source_and_summary_have_separate_touch_targets():
     page = home.render_index_page([], "")
-    assert re.search(r"@media\(max-width:600px\)\{[^@]*\.revision-source a[^{}]*\{[^}]*min-height:44px", page)
+    assert re.search(r"@media\(max-width:600px\)\{[^@]*\.revision-source a\{padding-block:\.6rem\}", page)
     assert re.search(r"@media\(max-width:600px\)\{[^@]*summary\{min-height:44px", page)
     assert ".criterion-revision>.rev{margin-top:.5rem}" in page
 

@@ -1,5 +1,7 @@
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 
@@ -7,6 +9,9 @@ from urllib.parse import unquote, urlsplit
 TARGETS_PREFIX = "targets/"
 LINK_ATTRIBUTES = frozenset({"href", "src"})
 TOP_FRAGMENTS = frozenset({"", "top"})
+SERIES_ONLY_TITLE = "항암요법"
+TARGET_ROW = re.compile(r"<li (?:data-target-row|data-candidate-row)[^>]*>(.*?)<p class=\"meta", re.S)
+TAG = re.compile(r"<[^>]+>")
 
 
 @dataclass(frozen=True)
@@ -124,3 +129,12 @@ def check_links(pages: Mapping[str, str], files: frozenset[str] | set[str],
             if fragment not in anchors_of(target):
                 problems.append(LinkProblem(page, link, f"링크 앵커가 없습니다 ({target})"))
     return LinkReport(pages=len(scanned), links=checked, problems=tuple(problems))
+
+
+def bare_regimen_rows(pages: Mapping[str, str]) -> dict[str, int]:
+    found = {}
+    for path, text in pages.items():
+        count = sum(unescape(TAG.sub("", row)).strip() == SERIES_ONLY_TITLE for row in TARGET_ROW.findall(text))
+        if count:
+            found[path] = count
+    return found

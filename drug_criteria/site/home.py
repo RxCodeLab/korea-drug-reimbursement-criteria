@@ -25,7 +25,7 @@ __BASE_CSS__
 __SEARCH_CSS__
 </style>__COVERAGE_STYLE__</head><body>
 <h1>__MAIN_TITLE__</h1>
-<div class="bar"><div class="bar-input" role="search" aria-label="급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="__PLACEHOLDER__" aria-label="검색어" aria-describedby="search-scope query-help" enterkeyhint="search">__SCOPE__<p id="query-help">검색어의 시행일 형식 <span>YYYY-MM-DD</span></p>__DATE_CONTROL__</div><nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
+<div class="bar"><div class="bar-input" role="search" aria-label="급여기준 검색"><input id="q" type="search" autocomplete="off" placeholder="__PLACEHOLDER__" aria-label="검색어" aria-describedby="search-scope query-help" enterkeyhint="search"></div>__SCOPE__<p id="query-help">검색어의 시행일 형식 <span>YYYY-MM-DD</span></p>__DATE_CONTROL__<nav class="result-navigation" aria-label="검색 결과 바로가기"><p id="result-counts" role="status"></p></nav></div>
 __INTRO__
 <div id="search-recovery" aria-live="polite"></div>
 <main><div id="status" class="meta" aria-live="polite"><p>급여기준 검색 자료를 불러오는 중…</p></div>
@@ -145,7 +145,7 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
                       latest_notice: str = "", mfds_build: str = "", *, product_suffixes: tuple[str, ...] = PRODUCT_STRIPPED,
                       lookup_bytes: bytes | None = None, series_notes: dict[str, dict] | None = None,
                       coverage: dict | None = None, coverage_bytes: bytes | None = None, product_digest: str = "",
-                      target_digest: str = "", collected: str = "") -> str:
+                      target_digest: str = "", collected: str = "", newest_notices: dict | None = None) -> str:
     notes = series_notes or {}
     role_ranks = {role: rank for rank, role in enumerate(ROLE_ORDER)}
     head = index_head(latest_notice)
@@ -163,6 +163,8 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
         head += f'\n<meta name="search-products" content="{PRODUCT_INDEX_FILE}" data-sha256="{product_digest}">'
     if target_digest:
         head += f'\n<meta name="search-targets" content="{TARGET_INDEX}" data-sha256="{target_digest}">'
+    if newest_notices:
+        head += f'\n<meta name="newest-notices" content="{html_escape(json.dumps(newest_notices, separators=(",", ":")))}">'
     return (
         HTML.replace("__HEAD_META__", head)
         .replace("__SCOPE__", scope)
@@ -172,7 +174,7 @@ def render_index_page(catalog: list[dict], footer_label: str, documents: list[di
         .replace("__COVERAGE_STYLE__", coverage_style() if coverage is not None else "")
         .replace("__COVERAGE_SCRIPT__", date_script() if coverage is not None else "")
         .replace("__MAIN_TITLE__", "급여기준 변경 이력 검색" if notes else SITE_NAME)
-        .replace("__PLACEHOLDER__", "기준명·성분명·제품명·시행일" if notes else "성분명·제품명·시행일")
+        .replace("__PLACEHOLDER__", "약 이름·보험코드·고시번호·시행일" if notes else "성분명·제품명·시행일")
         .replace("__BASE_CSS__", compact_css("site.css"))
         .replace("__SEARCH_CSS__", (ASSETS / "search.css").read_text(encoding="utf-8").rstrip("\n"))
         .replace("__INTRO__", intro_html(documents or []))

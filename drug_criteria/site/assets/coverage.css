@@ -35,3 +35,5 @@
 }
 #mohw_benefit h4{margin-bottom:.25rem}
 .care-date-filter{display:inline-flex;align-items:center;gap:.25rem;min-height:2rem;cursor:pointer}
+#care-date-stale{word-break:keep-all}
+@media (max-width:600px){.care-date-filter{flex-basis:100%;margin-top:.25rem}}

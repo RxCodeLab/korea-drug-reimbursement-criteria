@@ -11,7 +11,7 @@ async function verifiedJson(path,digest){
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 function targetSection(matches){
-  const section=el('section');section.id='sec-targets';
+  const section=el('section',undefined,'block');section.id='sec-targets';
   section.append(el('h2','약제 대상'));
   const list=el('ul',undefined,'target-matches');
   for(const match of matches){
@@ -61,6 +61,7 @@ async function showTargets(current){
     document.getElementById('sec-targets')?.remove();
     if(!matches.length)return;
     root.prepend(targetSection(matches));
+    orderSections();
     coverageDates?.refreshLinks();
   }catch(error){
     console.error(error);

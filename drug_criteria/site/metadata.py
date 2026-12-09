@@ -26,7 +26,7 @@ def last_success_label(raw_date: str) -> str:
     if not raw_date:
         return ""
     date = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}"
-    return f"마지막 수집 성공: {html_escape(date)} · "
+    return f'<span class="footer-date">마지막 수집 성공: {html_escape(date)}</span> · '
 
 
 def json_ld(value: dict) -> str:

@@ -21,8 +21,8 @@ DATE_CONTROL = (
     '<button id="care-date-cancel" type="button">취소</button>'
     '<p id="care-date-error" role="status"></p></div>__STALE__</div>'
 )
-STALE_NOTICE = ('<p id="care-date-stale" hidden>자료는 __COLLECTED_ISO__까지 확인했습니다. '
-                '<span id="care-date-unchecked" hidden>오늘 날짜는 아직 확인 전입니다.</span>'
+STALE_NOTICE = ('<p id="care-date-stale" hidden>자료는 __COLLECTED_ISO__까지 확인 · '
+                '<span id="care-date-unchecked"></span>'
                 '<button id="care-date-today" type="button" hidden>오늘로 보기</button></p>')
 IN_FORCE_ONLY = ('<label class="care-date-filter"><input id="in-force-only" type="checkbox" '
                  'aria-describedby="care-date-scope"> 시행 중만</label>')
@@ -38,8 +38,8 @@ def date_script() -> str:
     return "<script>" + (ASSETS / "coverage-date.js").read_text(encoding="utf-8") + "</script>"
 
 
-def date_control(*, search=False, benefit=False, collected: str = "") -> str:
-    scope = "급여기준 이력에 적용" if search else "보험급여 기준 이력에 적용" if benefit else "진료일 기준"
+def date_control(*, search=False, collected: str = "") -> str:
+    scope = "이 날짜 기준으로 시행 여부 표시"
     collected = collected if re.fullmatch(r"\d{8}", collected or "") else ""
     stale = STALE_NOTICE.replace("__COLLECTED_ISO__", f"{collected[:4]}-{collected[4:6]}-{collected[6:]}") if collected else ""
     return (DATE_CONTROL.replace("__CARE_DATE_SCOPE__", scope).replace("__IN_FORCE_ONLY__", IN_FORCE_ONLY if search else "")
@@ -49,7 +49,10 @@ def date_control(*, search=False, benefit=False, collected: str = "") -> str:
 def scope_markup(view: dict) -> str:
     labels = [source["scope_label"] for source in view["sources"]
               if source.get("scope_label") and source["published_count"]]
-    return (f'<p id="search-scope">{escape(" · ".join(labels) or "수록된 검색 자료 없음")} '
+    partial = any(" 일부" in label for label in labels)
+    labels = [label.replace(" 일부", "") for label in labels]
+    text = ("일부 수록: " if partial else "") + " · ".join(labels) if labels else "수록된 검색 자료 없음"
+    return (f'<p id="search-scope">{escape(text)} '
             '<a href="coverage/index.html" data-coverage-link>수록 범위</a></p>')
 
 

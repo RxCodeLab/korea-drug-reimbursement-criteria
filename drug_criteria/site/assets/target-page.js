@@ -7,7 +7,8 @@
   const blocks=[...document.querySelectorAll('[data-target-block]')].map(block=>({block,
     summary:block.querySelector('[data-block-summary]'),rows:[...block.querySelectorAll('[data-target-row]')],
     active:block.querySelector('[data-active-list]'),inactive:block.querySelector('[data-inactive-list]'),
-    more:block.querySelector('[data-inactive]'),count:block.querySelector('[data-inactive-count]')}));
+    more:block.querySelector('[data-inactive]'),count:block.querySelector('[data-inactive-count]'),
+    jump:document.querySelector(`.target-jump a[href="#${block.id}"] [data-jump-count]`)}));
   function provenParts(dated){
     const found=new Map();
     for(const state of ['시행 중','종료']){
@@ -17,7 +18,7 @@
     return found;
   }
   function summarize(){
-    for(const {summary,rows,active,inactive,more,count} of blocks){
+    for(const {summary,rows,active,inactive,more,count,jump} of blocks){
       if(!rows.length)continue;
       const dated=rows.filter(row=>!row.dataset.coverageClass),classes=new Map(),counts=new Map();
       for(const row of rows)if(row.dataset.coverageClass)classes.set(row.dataset.coverageClass,(classes.get(row.dataset.coverageClass)||0)+1);
@@ -37,6 +38,7 @@
       for(const row of rows)(moved.includes(row)?inactive:active).append(row);
       more.hidden=!moved.length;
       count.textContent=moved.length.toLocaleString();
+      if(jump)jump.textContent=rows.filter(row=>stateOf(row)==='시행 중'||provenOf(row)?.[0]==='시행 중').length.toLocaleString();
     }
   }
   coverageDate.onChange(summarize);

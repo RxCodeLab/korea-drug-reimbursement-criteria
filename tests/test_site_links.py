@@ -72,7 +72,7 @@ def test_external_links_are_ignored():
 def test_cli_exit_codes(tmp_path, capsys):
     _write(tmp_path / "ok", _site(f"<a href='{ENCODED}#revision-1'></a>"))
     main([str(tmp_path / "ok")])
-    assert capsys.readouterr().out == "targets/ 페이지 2개의 내부 링크 1개를 확인했습니다\n"
+    assert capsys.readouterr().out == "targets/ 페이지 2개의 내부 링크 1개를 확인했습니다 (요법 이름 없는 행 0개)\n"
     _write(tmp_path / "bad", _site("<a href='#missing'></a>"))
     with pytest.raises(SystemExit) as failure:
         main([str(tmp_path / "bad")])
@@ -85,3 +85,18 @@ def test_cli_fails_without_target_pages(tmp_path):
     with pytest.raises(SystemExit) as failure:
         main([str(tmp_path)])
     assert "HTML 페이지가 없습니다" in str(failure.value.code)
+
+
+def test_cli_fails_when_a_regimen_row_shows_only_the_series_name(tmp_path, capsys):
+    named = ('<ul class="target-rows"><li data-target-row><a href="../../index.html">pembrolizumab + cisplatin</a>'
+             '<p class="meta">항암요법 구성 약제</p></li>')
+    _write(tmp_path / "ok", _site(named + "</ul>"))
+    main([str(tmp_path / "ok")])
+    _write(tmp_path / "bad", _site(named + '<li data-target-row>항암요법<p class="meta">항암요법 구성 약제</p></li>'
+                                   '<li data-candidate-row> 항암요법 <p class="meta">관련 가능</p></li></ul>'))
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as failure:
+        main([str(tmp_path / "bad")])
+    assert failure.value.code == "요법 이름 없는 관계 행 2개 (페이지 1개)"
+    assert f"제목이 \"항암요법\"뿐인 요법 행 2개: {TARGET}" in capsys.readouterr().err
+

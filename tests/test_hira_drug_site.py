@@ -128,7 +128,7 @@ def test_default_ingest_build_and_gate_use_same_hira_input_without_local_cache(h
     assert row["popup_url"].replace("&", "&amp;") in html
     assert "2017-12-01 시행" in html
     assert "기준 1건 수록" in html
-    assert "수록 기준" in html
+    assert "수록 기준" not in html
     assert row["text"] in html
 
 

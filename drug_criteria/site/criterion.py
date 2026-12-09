@@ -32,8 +32,29 @@ def page_heading(title_text: str, names: dict | None) -> str:
     return f"{title_text} 급여기준 변경 이력{korean_suffix(names)}"
 
 
+DATED_KINDS = ("신설", "변경", "삭제")
+BOOK_SOURCES = {"hira_onc": "심평원 항암요법", "hira_guideline": "심평원 심사지침"}
+CURRENT_NOTE = '<span class="notice-current" data-notice-current hidden></span>'
+
+
 def revision_date(record):
     return series_revision_date(record, iso_date)
+
+
+def related_heading(names: dict | None, related) -> str:
+    return " · ".join(label for label, present in (("허가 성분·품목", names), ("함께 적용되는 일반원칙", related)) if present)
+
+
+def kind_date(record: dict) -> str:
+    if record.get("effective_date") and record.get("action") in DATED_KINDS and not record.get("hira_url"):
+        return f'{iso_date(record["effective_date"])} 시행 · {record["action"]}'
+    return revision_date(record)
+
+
+def stale_notice(record: dict, member: dict | None, newest_notices: dict | None) -> bool:
+    newest = (newest_notices or {}).get(record.get("series") or "")
+    return bool(member and newest and not record.get("hira_url") and record.get("series") in (None, "", "mohw_benefit")
+                and str(record["sequence"]).split(":")[0] != newest)
 
 
 def page_description(items: list[dict], names: dict | None) -> str:
@@ -80,7 +101,8 @@ def succession_markup(link) -> str:
 def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | None = None,
                   related: list[tuple[str, str]] = (), siblings: list[tuple[str, str]] = (),
                   heading: str | None = None, class_label: str | None = None, *,
-                  coverage_members: dict | None = None, notice_paths: dict | None = None, collected: str = "") -> str:
+                  coverage_members: dict | None = None, notice_paths: dict | None = None, collected: str = "",
+                  newest_notices: dict | None = None) -> str:
     title = newest["title"]
     series = newest.get("series")
     members = coverage_members or {}
@@ -137,7 +159,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
     ]
     if current is not None and series == "mohw_benefit":
         parts.append('<p class="meta"><a href="../coverage/index.html" data-coverage-link>수록 범위</a></p>'
-                     + date_control(benefit=True, collected=collected))
+                     + date_control(collected=collected))
     elif layout:
         parts.append(date_control(collected=collected))
     if layout:
@@ -145,7 +167,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         if len(items) > 1:
             sections.append(("criterion-history", "개정 이력"))
         if names or related:
-            sections.append(("criterion-related", "관련 근거"))
+            sections.append(("criterion-related", related_heading(names, related)))
         if siblings:
             sections.append(("criterion-siblings", "같은 분류의 급여기준"))
         long_page = len(items) > 1 or sum(len(row["body"]) for row in items) >= 600 or len(sections) > 2
@@ -219,10 +241,9 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         if has_sections or len(raw_body) >= 600:
             back_link = f'<a href="#{revision_id}">시행일·원문 링크로 돌아가기</a>'
         action = html_escape(record["action"])
-        badge = '<span class="badge">수록 기준</span>' if hira and not series else ""
-        if not hira and record is newest and (not series or date):
-            badge = '<span class="badge" data-kind="latest">최신</span>'
-        if not hira or not series and record["action"] != "기준":
+        badge = ""
+        dated_kind = not hira and date and record["action"] in DATED_KINDS
+        if record["action"] and not dated_kind and (not hira or not series and record["action"] != "기준"):
             badge += f'<span class="badge" data-kind="{action}">{action}</span>'
         if member is not None:
             badge += state_markup(member)
@@ -234,7 +255,10 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         stepped = bool(series and record.get("notice_url"))
         role = ' data-notice-role="notice"' if stepped else ""
         notice_html = f'<span class="revision-date"{role}>{html_escape(notice)}</span> ' if notice else ""
-        effective = revision_date({**record, "effective_date": date})
+        effective = kind_date({**record, "effective_date": date})
+        joint = " ·" if notice else ""
+        current_note = CURRENT_NOTE if stale_notice(record, member, newest_notices) else ""
+        current_scope = " data-current-scope" if current_note else ""
         date_role = ' data-notice-role="date"' if stepped else ""
         scope = " data-notice-scope" if stepped else ""
         evidence = series_evidence(record, iso_date) if series else []
@@ -251,7 +275,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
         recent = (f'<span>최근 개정 {html_escape(iso_date(newest["effective_date"]))} 시행</span>'
                   if number == 1 and record is not newest else "")
         heading_html = (
-            f'<h2 id="{revision_id}" tabindex="-1">{legacy_anchor}<span class="revision-date"{date_role}>{html_escape(effective)}</span> '
+            f'<h2 id="{revision_id}" tabindex="-1">{legacy_anchor}<span class="revision-date"{date_role}>{html_escape(effective)}</span>{joint} '
             f'{notice_html}<span class="revision-badges">{badge}</span>{recent}</h2>'
         )
         if layout:
@@ -260,21 +284,21 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                              if len(items) > 1 else "")
             heading_html = (
                 f'<h3 id="{revision_id}" tabindex="-1">{legacy_anchor}{edition_title}'
-                f'<span class="edition-date"><span{date_role}>{html_escape(effective)}</span>{evidence_badge} '
+                f'<span class="edition-date"><span{date_role}>{html_escape(effective)}</span>{evidence_badge}{joint} '
                 f'{notice_html}</span>'
                 f'<span class="revision-badges">{badge}</span>{recent}</h3>'
             )
             if number == 2:
                 parts.append('</section><section id="criterion-history"><h2 tabindex="-1">개정 이력</h2>')
             opened = " open" if number == 1 else ""
-            parts.append(f'<details class="criterion-edition"{scope} data-criterion-edition{opened}>'
+            parts.append(f'<details class="criterion-edition"{scope}{current_scope} data-criterion-edition{opened}>'
                          f'<summary>{heading_html}</summary>')
             heading_html = ""
         parts.append(
-            f'<article{scope} data-title="{html_escape(record["title"])}" data-date="{html_escape(date)}" '
+            f'<article{scope}{"" if layout else current_scope} data-title="{html_escape(record["title"])}" data-date="{html_escape(date)}" '
             f'data-notice="{html_escape(record["notice_number"])}" data-url="{html_escape(notice_url)}"{incomplete}>'
             f"{heading_html}"
-            f'{revision_title}<p class="meta">{source}</p>{attachment}{credit_html}{evidence_html}{history_html}'
+            f'{revision_title}<p class="meta">{source}{current_note}</p>{attachment}{credit_html}{evidence_html}{history_html}'
             f'{diff}{operative}{body}{back_link}</article>'
         )
         if layout:
@@ -286,7 +310,7 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
     if layout:
         parts.append("</section>")
     if layout and context:
-        parts.append('<section id="criterion-related"><h2 tabindex="-1">관련 근거</h2>')
+        parts.append(f'<section id="criterion-related"><h2 tabindex="-1">{related_heading(names, related)}</h2>')
     if context:
         parts.append('<div class="criterion-context">' + "".join(context) + '</div>')
         if layout:
@@ -318,6 +342,12 @@ def criteria_page(newest: dict, items: list[dict], url_path: str, names: dict | 
                                              for file in ("revision-diff-core.js", "revision-diff.js")) + '</script>')
     parts.append("</body></html>")
     return chr(10).join(parts)
+
+
+def source_name(record: dict) -> str:
+    if record.get("series") in BOOK_SOURCES:
+        return BOOK_SOURCES[record["series"]]
+    return "심평원 보험인정기준" if record.get("hira_url") else "보건복지부 고시"
 
 
 def record_source(record: dict) -> tuple[str, str]:
@@ -379,7 +409,7 @@ def criterion_history(groups, catalog):
     return pages, revisions
 
 
-def criterion_pages(groups, entries, footer_label, names, coverage_members, collected=""):
+def criterion_pages(groups, entries, footer_label, names, coverage_members, collected="", newest_notices=None):
     titles = unique_titles([items for items in groups if not items[0].get("series")], names)
     by_class: dict[str, list[dict]] = collections.defaultdict(list)
     for entry in entries:
@@ -398,5 +428,5 @@ def criterion_pages(groups, entries, footer_label, names, coverage_members, coll
         page = criteria_page(newest, items, entry["path"], names.get(entry["identity"]), related, siblings,
                              (f'{entry["title"]} · {newest["series_label"]}' if entry.get("series")
                               else titles[entry["identity"]]), entry["class_header"], coverage_members=coverage_members,
-                             notice_paths=paths, collected=collected)
+                             notice_paths=paths, collected=collected, newest_notices=newest_notices)
         yield unquote(entry["path"]), page.replace(FOOTER_LABEL_PLACEHOLDER, footer_label) + "\n"

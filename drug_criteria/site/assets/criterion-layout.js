@@ -26,7 +26,7 @@
     const leadState=states[editions.indexOf(lead[0])];
     const provenDay=leadState?.dataset.provenState==='시행 중'?leadState.dataset.provenDate:'';
     note.textContent=!value?'':applicable.length?'선택한 진료일에 시행 중':
-      provenDay?`${CoverageDate.iso(provenDay)}까지 시행 중으로 확인한 판입니다. 선택한 진료일의 적용 여부는 그 뒤 자료가 없어 확인하지 못했습니다.`:
+      provenDay?'':
       uncertain?'선택한 진료일의 적용판을 확인할 수 없습니다.':'선택한 진료일에 시행 중인 판 없음';
     note.hidden=!note.textContent;
   });

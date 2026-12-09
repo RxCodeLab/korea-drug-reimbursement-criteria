@@ -3,9 +3,9 @@ const q=document.querySelector('#q'),bar=document.querySelector('.bar'),counts=d
 const recovery=document.querySelector('#search-recovery'),sectionRecovery=document.querySelector('#section-recovery'),catalogStats=document.querySelector('#catalog-stats');
 const barInput=q.parentElement;
 const coveragePin=document.querySelector('meta[name="coverage-phase1"]');
+const newestNotices=JSON.parse(document.querySelector('meta[name="newest-notices"]')?.content||'{}');
 const coverageDates=typeof coverageDate==='undefined'?null:coverageDate;
 const stickyObserver=new ResizeObserver(updateScrollMargin);
-stickyObserver.observe(bar,{box:'border-box'});
 stickyObserver.observe(barInput,{box:'border-box'});
 updateScrollMargin();
 const pageTitle=document.title;

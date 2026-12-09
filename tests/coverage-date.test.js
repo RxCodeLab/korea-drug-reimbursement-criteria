@@ -85,21 +85,22 @@ function datePage(search='', time='2026-12-05T14:59:59Z', links=[], path='/', co
       focus(){focused=this}};
   }
   if(collected!==undefined){controls.control.dataset={collected};for(const id of ['stale','today','unchecked'])controls[id].hidden=true;}
-  const {error}=controls,badges=[];
+  const {error}=controls,badges=[],notes=[];
   const badge=()=>({dataset:{kind:'operative',start:'20261205',end:'20261206',checked:'20261206'}});
   badges.push(badge());
   let now=new Date(time),timer;
   const location=new URL('https://example.test'+path+search);
   const document={hidden:false,addEventListener(type,callback){events[type]=callback},
     getElementById(id){return id==='care-date'?input:controls[id.slice('care-date-'.length)]},
-    querySelectorAll(selector){return selector==='[data-coverage-state]'?badges:links}};
+    querySelectorAll(selector){return selector==='[data-coverage-state]'?badges:selector==='[data-notice-current]'?notes:links},
+    createElement(tag){return {tag,hidden:false,textContent:''}}};
   const controller=runInNewContext(source+'\ncoverageDate;',{
     document,location,URL,URLSearchParams,history:{replaceState(_,unused,url){writes.push(url.search);location.href=url}},
     Date:class extends Date{constructor(...args){super(...(args.length?args:[now.getTime()]))}},
     setTimeout(callback,delay){timer={callback,delay};return timer},
     clearTimeout(){},
   });
-  return {input,error,badges,change,writes,document,events,controls,location,controller,focused:()=>focused,
+  return {input,error,badges,notes,change,writes,document,events,controls,location,controller,focused:()=>focused,
     newBadge(){const node=badge();controller.paintState(node);badges.push(node);return node},
     tick(time){now=new Date(time);timer.callback()},
     now(time){now=new Date(time)}, delay:()=>timer.delay};
@@ -288,11 +289,10 @@ test('after the last collection the control opens on the checked date and one cl
   const page=datePage('?q=coil','2026-12-09T03:00:00Z',[],'/','20261208');
   const {stale,toggle,today,unchecked}=page.controls;
   assert.equal(page.input.value,'2026-12-08');
-  assert.equal(toggle.textContent,'자료 확인일 2026-12-08 · 바꾸기');
+  assert.equal(toggle.textContent,'진료일 2026-12-08 · 바꾸기');
   assert.equal(stale.hidden,false);
-  assert.equal(unchecked.hidden,true);
+  assert.equal(unchecked.textContent,'오늘(2026-12-09)은 아직 확인 전');
   assert.equal(today.hidden,false);
-  assert.equal(today.textContent,'오늘(2026-12-09)로 보기');
   assert.equal(page.controller.current(),'20261208');
   assert.deepEqual(page.writes,[]);
   const row={dataset:{kind:'operative',start:'20260101',checked:'20261208'}};
@@ -316,13 +316,13 @@ test('after the last collection the control opens on the checked date and one cl
   assert.deepEqual(seen,['20261208','20261209']);
   assert.equal(today.hidden,true);
   assert.equal(stale.hidden,false);
-  assert.equal(unchecked.hidden,false);
+  assert.equal(unchecked.textContent,'오늘(2026-12-09)은 아직 확인 전');
   assert.equal(page.focused(),toggle);
   const shared=datePage('?date=20261209','2026-12-09T03:00:00Z',[],'/','20261208');
   assert.equal(shared.input.value,'2026-12-09');
   assert.equal(shared.controls.toggle.textContent,'진료일 2026-12-09(오늘) · 바꾸기');
   assert.equal(shared.controls.today.hidden,true);
-  assert.equal(shared.controls.unchecked.hidden,false);
+  assert.equal(shared.controls.unchecked.textContent,'오늘(2026-12-09)은 아직 확인 전');
 });
 
 test('on or before the collection date, with a chosen date, or with an unusable collection date the control opens as before',()=>{
@@ -350,8 +350,8 @@ test('on or before the collection date, with a chosen date, or with an unusable 
   assert.equal(night.controls.stale.hidden,true);
   night.tick('2026-12-08T15:00:00Z');
   assert.equal(night.input.value,'2026-12-08');
-  assert.equal(night.controls.toggle.textContent,'자료 확인일 2026-12-08 · 바꾸기');
-  assert.equal(night.controls.today.textContent,'오늘(2026-12-09)로 보기');
+  assert.equal(night.controls.toggle.textContent,'진료일 2026-12-08 · 바꾸기');
+  assert.equal(night.controls.unchecked.textContent,'오늘(2026-12-09)은 아직 확인 전');
   assert.equal(night.controls.stale.hidden,false);
   const editing=datePage('','2026-12-09T03:00:00Z',[],'/','20261208');
   editing.controls.toggle.listeners.click();
@@ -363,7 +363,7 @@ test('on or before the collection date, with a chosen date, or with an unusable 
   cleared.input.value='';
   cleared.change.input();
   assert.equal(cleared.location.search,'');
-  assert.equal(cleared.controls.toggle.textContent,'자료 확인일 2026-12-08 · 바꾸기');
+  assert.equal(cleared.controls.toggle.textContent,'진료일 2026-12-08 · 바꾸기');
   assert.equal(cleared.controls.today.hidden,false);
 });
 
@@ -375,3 +375,44 @@ test('rows past their horizon show the last proven state with its date, as in Py
     assert.equal(coverage.state(row,value),expected.includes('까지')?'해당일 확인 불가':expected);
   }
 });
+
+test('one lead sentence above the first eligible row and a marker on every eligible row',async()=>{
+  const page=datePage('?date=20261201','2026-12-09T03:00:00Z',[],'/','20261208');
+  const placed=[];
+  const scope=(note)=>({querySelector:selector=>selector==='[data-notice-current]'?note:null,
+    closest:()=>null,previousElementSibling:null,before(node){placed.push(node);this.previousElementSibling=node}});
+  const note={hidden:true,textContent:'',dataset:{}},later={hidden:true,textContent:'',dataset:{}};
+  note.closest=()=>first;later.closest=()=>second;
+  const first=scope(note),second=scope(later);
+  page.notes.push(note,later);
+  const row=(dataset,owner)=>({dataset,closest:selector=>selector==='[data-current-scope]'?owner:null});
+  const open=row({kind:'operative',start:'20250201',checked:'20261208'},first);
+  page.controller.paintState(open);
+  page.controller.paintState(row({kind:'operative',start:'20250201',checked:'20261208'},second));
+  await null;
+  assert.equal(note.hidden,false);
+  assert.equal(later.hidden,false);
+  assert.equal(note.textContent,' · 기준 그대로');
+  assert.equal(later.textContent,' · 기준 그대로');
+  assert.equal(placed.length,1);
+  assert.equal(placed[0].textContent,"아래 기준의 고시가 법제처에 '현행이 아닙니다'로 나와도, 기준은 2026-12-08 확인까지 바뀌지 않았습니다.");
+  assert.equal(placed[0].hidden,false);
+  page.controller.paintState(row({kind:'operative',start:'20250201',end:'20261101',checked:'20261208'},first));
+  await null;
+  assert.equal(note.hidden,true);
+  assert.equal(note.textContent,'');
+  assert.equal(later.hidden,false);
+  page.controller.paintState(row({kind:'operative',start:'20261205',checked:'20261208'},second));
+  await null;
+  assert.equal(later.hidden,true);
+  const afterCheck=datePage('?date=20261209','2026-12-09T03:00:00Z',[],'/','20261208');
+  const beyondScope=scope(note);note.closest=()=>beyondScope;
+  afterCheck.notes.push(note);
+  const beyond=row({kind:'operative',start:'20250201',checked:'20261208'},beyondScope);
+  afterCheck.controller.paintState(beyond);
+  await null;
+  assert.equal(beyond.textContent,'2026-12-08까지 시행 중 확인');
+  assert.equal(note.textContent,' · 기준 그대로');
+  assert.equal(placed.at(-1).textContent,"아래 기준의 고시가 법제처에 '현행이 아닙니다'로 나와도, 기준은 바뀌지 않았습니다.");
+});
+

@@ -178,7 +178,7 @@ ALLOWED_IMPORTS = {
         "site.inputs", "site.publish", "storage.criteria_db", "storage.fingerprints", "storage.normalized", "storage.qa_sources",
         "l1.drug_evidence", "parsing.documents", "storage.l1", "verify.book_text", "verify.hira_audit", "verify.hira_snapshot", "verify.series", "verify.coverage", "site.urls",
         "verify.relation_publication", "search.product_membership",
-        "site.semantic.publication",
+        "site.semantic.publication", "verify.hira_faq",
     },
     "cli.consolidate_benefit": {
         "contracts.paths", "contracts.research_paths", "l1.benefit_audit", "sources.law.benefit", "storage.l1",
@@ -218,6 +218,10 @@ ALLOWED_IMPORTS = {
                             "contracts.product_names",
                             "search.product_membership", "search.query_shape"},
     "search.product_membership": {"contracts.ingredient_keys", "contracts.moiety_synonyms", "contracts.product_names"},
+    "search.hira_faq": {"search.drug_targets", "search.names", "search.product_identity", "search.products",
+                        "search.query_shape"},
+    "verify.hira_faq": {"infra.common", "parsing.documents", "sources.hira.boards", "sources.hira.cache",
+                        "verify.series"},
     "contracts.moiety_synonyms": set(),
     "contracts.instruction_placements": set(),
     "site.targets": {"contracts.coverage_dates", "contracts.hira_products", "contracts.site_series", "search.drug_targets",
@@ -415,7 +419,7 @@ ALLOWED_IMPORTS = {
     "site.assets": set(),
     "site.build": {
         "contracts.hira_products", "search.drug_targets", "search.indexes", "search.mfds_indexes", "search.names",
-        "search.products", "search.product_shards", "site.annex", "site.assets", "site.criterion",
+        "search.products", "search.product_shards", "search.hira_faq", "site.annex", "site.assets", "site.criterion",
         "site.changes", "site.coverage", "site.data", "site.home", "site.inputs", "site.metadata", "site.presentation.tables",
         "site.targets", "site.urls",
     },

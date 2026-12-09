@@ -1,5 +1,5 @@
 function updateScrollMargin(){
-  const height=bar.getBoundingClientRect().height||barInput.getBoundingClientRect().height;
+  const height=barInput.getBoundingClientRect().height;
   document.body.style.setProperty('--search-scroll-margin',`${height+12}px`);
 }
 function jump(label,id){
@@ -126,7 +126,7 @@ function stateNotes(empty,localFailures){
   if(empty)notes.push([`empty:${view.query}:${data.coverage.state}:${JSON.stringify(activeFilters)}`,()=>{
     const empty=el('section',undefined,'empty'),edit=el('button','검색어 수정','retry');
     edit.type='button';edit.addEventListener('click',()=>{q.focus();q.select()});
-    const note=el('p',Object.keys(activeFilters).length?'필터를 해제하거나 조건을 바꿔 보세요.':'기준명, 성분명, 제품명 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요.');
+    const note=el('p',Object.keys(activeFilters).length?'필터를 해제하거나 조건을 바꿔 보세요.':'기준명, 성분명, 제품명, 보험코드, 고시번호 또는 YYYY-MM-DD 형식의 시행일로 다시 검색해 보세요.');
     const source=el('p',undefined,'empty-official-source');
     source.append(officialDrugNoticeLink(),' 또는 ',officialHiraCriteriaLink(),'에서 급여기준을 확인하세요.');
     if(coveragePin){
@@ -135,7 +135,7 @@ function stateNotes(empty,localFailures){
       source.prepend(scope,' · ');
     }
     empty.append(el('h2',data.coverage.state==='failed'?'현재 불러온 검색 자료에서 일치 결과 없음':
-      coveragePin?'수록 자료에서 결과 없음':'일치 결과 0건'),note,source,edit);
+      coveragePin?'검색 결과 0건 · 수록 자료에서 찾지 못했습니다':'일치 결과 0건'),note,source,edit);
     return empty;
   }]);
   return notes;
@@ -195,7 +195,7 @@ function renderStatus(){
   if(view.documentsSection)view.documentsSection.hidden=!showDocumentsSection;
   const productCount=showProductsSection&&view.products.state==='ready'?view.products.matches.length:0;
   const complete=data.criteria.state==='ready'&&data.documents.state==='ready'&&lookupSettled()&&hiraProductsSettled()&&['ready','short','none'].includes(view.products.state);
-  const hiraCount=showProductsSection?view.hiraRows?.length||0:0;
+  const hiraCount=matchesFilters(hiraFacets)?view.hiraRows?.length||0:0;
   const documentCount=showDocumentsSection?view.documents.length:0;
   const coveragePending=coveragePin&&['idle','loading'].includes(data.coverage.state);
   const provisional=coveragePin&&data.coverage.state!=='ready';
@@ -224,17 +224,17 @@ function renderStatus(){
     return [id,()=>link];
   };
   const {productName,productSummaryCount}=view.products;
-  const productLabel=productName&&(productSummaryCount===1?`${productName} 허가 정보`:`일치 품목 ${productSummaryCount.toLocaleString()}개 허가 정보`);
+  const productLabel=productName&&productSummaryCount===1?`${productName} 허가 정보`:null;
   const hiraLink=count(hiraCount,'약가기준 품목','개','sec-hira-products');
-  const hiraLeads=view.hiraSection&&root.firstElementChild===view.hiraSection;
+  const hiraLeads=Boolean(view.productsLead);
   const links=[
     hiraLeads?hiraLink:null,
-    count(direct.length,'급여기준','개','sec-criteria',
-      provisional?criteriaCount(direct):null),
-    hiraLeads?null:hiraLink,
+    direct.length?count(direct.length,'급여기준','개','sec-criteria',provisional?criteriaCount(direct):null):
+      hiraLeads&&document.getElementById('product-criterion')?count(1,'급여기준','개','product-criterion'):null,
     count(similar.length,'유사 기준','개',view.criteriaList?.note?.parentElement?'similar-criteria':'sec-criteria'),
+    hiraLeads?null:hiraLink,
     count(productCount,'식약처 허가 품목','개',productName?'mfds-product':'sec-mfds',productLabel),
-    data.criteria.state!=='failed'&&count(documentCount,'관련 고시·첨부','건','sec-docs'),
+    data.criteria.state!=='failed'&&count(documentCount,'관련 고시문 및 첨부자료','건','sec-docs'),
   ].filter(Boolean);
   const empty=complete&&!coveragePending&&!links.length;
   setStatus(links,empty);
