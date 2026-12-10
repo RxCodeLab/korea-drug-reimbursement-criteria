@@ -12,7 +12,7 @@
  "edi_code": "642200800",
  "atc_code": "R06AX19",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199001353",
- "history_fetched_at": "2026-08-28T13:23:43Z",
+ "history_fetched_at": "2026-12-10T03:24:13Z",
  "revisions": [
   {
    "revision_id": "199001353-0d46cc68",
@@ -24,5 +24,10 @@
    "official_revision_date": "2017-09-23",
    "normalizer_version": 3
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "0d46cc6846a12a8b1098669558c659415c3e27bb5e72f90e882188084990b0ab",
+  "9"
  ]
 }

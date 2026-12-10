@@ -12,16 +12,23 @@
  "edi_code": "",
  "atc_code": "V03AB15",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199000968",
- "history_fetched_at": "2026-08-27T13:15:04Z",
+ "history_fetched_at": "2026-12-10T03:21:33Z",
  "revisions": [
   {
    "revision_id": "199000968-0e0b4982",
    "content_sha256": "0e0b4982506da48071878b572396c163a0b9d44cee2aeb420a516f9a457db449",
    "ee_text": "1. 천연·합성마약, 프로폭시펜, 메타돈 및 마약길항진통제(예 : 날부핀, 펜타조신, 부토르판올) 등의 아편류에 의한 호흡억제를 포함하는 마약 억제의 전체적 또는 부분적 역전 2. 급성마약 과량투여시 진단",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199000968/EE",
+   "ee_doc_id": "9",
    "first_observed_at": "2026-08-27T13:15:04Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199000968/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "0e0b4982506da48071878b572396c163a0b9d44cee2aeb420a516f9a457db449",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199000968/EE"
  ]
 }

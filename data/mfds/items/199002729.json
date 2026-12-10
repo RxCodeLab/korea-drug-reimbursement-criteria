@@ -12,16 +12,23 @@
  "edi_code": "643300310",
  "atc_code": "N05BA19",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199002729",
- "history_fetched_at": "2026-08-27T12:32:03Z",
+ "history_fetched_at": "2026-12-10T03:28:38Z",
  "revisions": [
   {
    "revision_id": "199002729-bac26f1e",
    "content_sha256": "bac26f1e96fd7f208a28252586f1a7bd038a1fb767682434da5e6665e895b08b",
    "ee_text": "1. 신경증에서의 불안·긴장·우울·신경쇠약증 2. 우울증에 수반하는 불안·긴장 3. 정신신체장애(고혈압, 위·십이지장궤양)에서의 불안·긴장·우울 4. 다음 질환에서의 불안·긴장·우울 및 근긴장 : 경추증, 요통, 근수축성 두통 5. 다음 질환에 의한 수면장애 : 신경증, 우울증, 정신분열증, 정신신체장애(고혈압, 위·십이지장궤양)",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199002729/EE",
+   "ee_doc_id": "8",
    "first_observed_at": "2026-08-27T12:32:03Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199002729/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "bac26f1e96fd7f208a28252586f1a7bd038a1fb767682434da5e6665e895b08b",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199002729/EE"
  ]
 }
