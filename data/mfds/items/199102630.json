@@ -12,16 +12,23 @@
  "edi_code": "620500030",
  "atc_code": "P01BA02",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199102630",
- "history_fetched_at": "2026-08-27T13:44:40Z",
+ "history_fetched_at": "2026-12-11T06:12:17Z",
  "revisions": [
   {
    "revision_id": "199102630-6bcafac1",
    "content_sha256": "6bcafac1e4807114847e1fb674337262124ee59781066020c77e067c0b3401d8",
    "ee_text": "1. 류마티스관절염, 유년성 류마티스 관절염, 원판성 및 전신홍반루푸스, 광과민성 피부질환 2. 말라리아(P. vivax, P. mailariae, P.ovale 및 감수성 P.falciparum)의 치료 및 예방",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199102630/EE",
+   "ee_doc_id": "15",
    "first_observed_at": "2026-08-27T13:44:40Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199102630/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "6bcafac1e4807114847e1fb674337262124ee59781066020c77e067c0b3401d8",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199102630/EE"
  ]
 }

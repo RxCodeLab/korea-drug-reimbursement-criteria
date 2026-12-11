@@ -12,7 +12,6 @@
  "edi_code": "643508540",
  "atc_code": "A02BC05",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202203716",
- "history_fetched_at": "2026-09-08T09:01:35Z",
  "revisions": [
   {
    "revision_id": "202203716-0a59de07",
@@ -21,8 +20,34 @@
    "ee_doc_id": "1",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-08T09:01:35Z",
-   "last_observed_at": "2026-11-28T21:15:31Z",
+   "last_observed_at": "2026-12-11T06:03:22Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202203716/EE",
    "official_revision_date": "2022-09-30"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "202203716-38df549b",
+   "content_sha256": "38df549be16134c8f811066af9af558711673444ffa8e4b13f7352944f058625",
+   "text": "이 약은 식사와 관계없이 투여할 수 있다. 이 약은 물 등의 액체와 함께 삼켜야 하며 씹거나 부수어서는 안된다. 캡슐제를 삼키기 어려운 환자들은 이 약을 비탄산수 반 컵에 캡슐을 열어 내용물을 넣어 복용할 수 있다. 다른 음료는 장용피를 용해시킬 수 있으므로 사용해서는 안 된다. 캡슐제를 열어 내용물을 물에 넣고 저은 후, 즉시 씹지 말고 그대로 마시고, 복용한 컵을 비탄산수 반 컵으로 헹구어 이를 다시 마신다. 물에 떠있는 약 알갱이는 복용 중에 씹거나 부수어서는 안 된다. 1. 성인 : 1회 1캡슐, 1일 1회 경구 투여한다. 2. 12세 미만의 소아 : 이 약을 12세 미만의 소아에 투여한 경험은 없다. 3. 신기능장애 : 용량을 조절할 필요는 없다. 중증의 신부전환자에 투여한 예가 많지 않기 때문에 신중히 투여해야 한다. 4. 간기능장애 : 경증-중등도의 간장애 환자에서 용량을 조절할 필요는 없다. 중증 간장애환자는 신중히 투여해야 한다. 5. 고령자 : 용량을 조절할 필요가 없다.",
+   "doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-11T06:03:22Z",
+   "last_observed_at": "2026-12-11T06:03:22Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202203716/UD",
+   "official_revision_date": "20220930"
+  }
+ ],
+ "history_fetched_at": "2026-12-11T06:03:22Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "0a59de07440b5f3465e3c3eacc2839e162162553a114dab442256d9d33fe6070",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202203716/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-11T06:13:33Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "38df549be16134c8f811066af9af558711673444ffa8e4b13f7352944f058625",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202203716/UD"
  ]
 }

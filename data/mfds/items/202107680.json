@@ -12,7 +12,6 @@
  "edi_code": "671807390",
  "atc_code": "A02BC05",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202107680",
- "history_fetched_at": "2026-09-08T09:00:49Z",
  "revisions": [
   {
    "revision_id": "202107680-0a59de07",
@@ -21,8 +20,34 @@
    "ee_doc_id": "1",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-08T09:00:49Z",
-   "last_observed_at": "2026-11-28T21:15:31Z",
+   "last_observed_at": "2026-12-11T06:03:22Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202107680/EE",
    "official_revision_date": "2021-11-29"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "202107680-691d26d5",
+   "content_sha256": "691d26d52485b2fa65ecc2ab5dedb6fb1026a9cbe31651fe07ca8f99835f9690",
+   "text": "이 약은 물 등의 액체와 함께 삼켜야 하며 씹거나 부수어서는 안된다. 성인: 1회 1정, 1일 1회 경구 투여한다. 12세 미만의 소아 : 이 약을 12세 미만의 소아에 투여한 경험은 없다. 신기능장애 : 용량을 조절할 필요는 없다. 중증의 신부전환자에 투여한 예가 많지 않기 때문에 신중히 투여해야 한다. 간기능장애 : 경증-중등도의 간장애 환자에서 용량을 조절할 필요는 없다. 중증 간장애환자는 신중히 투여해야 한다. 고령자 : 용량을 조절할 필요가 없다.",
+   "doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-11T06:03:22Z",
+   "last_observed_at": "2026-12-11T06:03:22Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202107680/UD",
+   "official_revision_date": "20211129"
+  }
+ ],
+ "history_fetched_at": "2026-12-11T06:03:22Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "0a59de07440b5f3465e3c3eacc2839e162162553a114dab442256d9d33fe6070",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202107680/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-11T06:16:38Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "691d26d52485b2fa65ecc2ab5dedb6fb1026a9cbe31651fe07ca8f99835f9690",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202107680/UD"
  ]
 }

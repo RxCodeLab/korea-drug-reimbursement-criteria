@@ -12,16 +12,23 @@
  "edi_code": "643702350",
  "atc_code": "N06AX05",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199200407",
- "history_fetched_at": "2026-08-27T12:29:19Z",
+ "history_fetched_at": "2026-12-11T08:31:31Z",
  "revisions": [
   {
    "revision_id": "199200407-0ece1994",
    "content_sha256": "0ece199462f8d16720658ab22622183281373feb0ac06b9512ced03b8786d473",
    "ee_text": "우울증",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199200407/EE",
+   "ee_doc_id": "12",
    "first_observed_at": "2026-08-27T12:29:19Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199200407/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "0ece199462f8d16720658ab22622183281373feb0ac06b9512ced03b8786d473",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199200407/EE"
  ]
 }

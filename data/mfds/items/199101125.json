@@ -12,16 +12,23 @@
  "edi_code": "641702010",
  "atc_code": "G04CA03",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199101125",
- "history_fetched_at": "2026-08-27T13:15:04Z",
+ "history_fetched_at": "2026-12-11T06:06:33Z",
  "revisions": [
   {
    "revision_id": "199101125-00adc994",
    "content_sha256": "00adc994bc61898f8f8d900f7f1d015acb88d5aa47a9a4a827775b853e7d1bb7",
    "ee_text": "고혈압(경증-중등도), 양성전립선비대에 의한 배뇨장애",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199101125/EE",
+   "ee_doc_id": "16",
    "first_observed_at": "2026-08-27T13:15:04Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199101125/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "00adc994bc61898f8f8d900f7f1d015acb88d5aa47a9a4a827775b853e7d1bb7",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199101125/EE"
  ]
 }

@@ -12,25 +12,62 @@
  "edi_code": "",
  "atc_code": "N02BE01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200902008",
- "history_fetched_at": "2026-08-27T12:59:10Z",
+ "history_fetched_at": "2026-12-11T06:03:18Z",
  "revisions": [
   {
    "revision_id": "200902008-ff4ed445",
    "content_sha256": "ff4ed445e9de6a8d3ec9d470422990d7ebc8c2e757bfe848e7962cc830f672f8",
    "ee_text": "성인 및 체중 33kg(약 11세) 이상인 소아 : 통증이나 고열로 인하여 신속하게 정맥 투여할 필요가 있거나 다른 경로로 투여할 수 없는 경우 - 중등도의 통증(특히 수술 후)의 단기간 치료 - 발열의 단기간 치료 체중 10kg 이상 33kg 미만(만 2세 이상 11세 미만)인 소아 : 통증으로 인하여 신속하게 정맥 투여할 필요가 있거나 다른 경로로 투여할 수 없는 경우 - 중증도 통증(특히 수술 후)의 단기간 치료",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200902008/EE",
+   "ee_doc_id": "34",
    "first_observed_at": "2026-08-27T12:59:10Z",
    "last_observed_at": "2026-11-28T21:15:16Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200902008/EE",
+   "official_revision_date": "2026-07-24"
   },
   {
-   "revision_id": "200902008-b133ebf1",
-   "content_sha256": "b133ebf12ec7db1193b8114973e324cbdf084a2343cf683572bd86458e52b5a8",
-   "ee_text": "통증이나 고열로 인하여 신속하게 정맥 투여할 필요가 있거나 다른 경로로 투여할 수 없는 경우",
+   "revision_id": "200902008-d82fb7f5",
+   "content_sha256": "d82fb7f5d6d18ffeecabbe2e4e474240f8f99771ad430e5b64faf606e9712abe",
+   "ee_text": "통증이나 고열로 인하여 신속하게 정맥 투여할 필요가 있거나 다른 경로로 투여할 수 없는 경우 1. 중등도의 통증(특히 수술 후)의 단기간 치료 2. 발열의 단기간 치료",
    "ee_doc_id": "20",
    "official_revision_date": "2017-09-23",
    "first_observed_at": "2026-08-27T12:59:10Z",
-   "last_observed_at": "2026-08-27T12:59:10Z"
+   "last_observed_at": "2026-08-27T12:59:10Z",
+   "normalizer_version": 3
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "200902008-6af1a6c4",
+   "content_sha256": "6af1a6c4babf056e1df8264a55278fb6ade69b20afe6779eab4d8474e3a1d68f",
+   "text": "정맥으로 투여하며, 성인 및 체중 10kg 이상 (만 2세 이상)인 소아에 한함 체중 50kg 이상인 성인 1일 4회, 1회 아세트아미노펜으로서 1000mg, 투여간격은 최소 4시간 정도로 한다. 1일 최대용량은 4그람을 초과하지 않는다. 체중 33kg(약 11세) 이상의 소아, 체중 50kg 미만인 성인 1회 투여시 아세트아미노펜으로서 약 15mg/kg(이 약 1.5ml/kg), 투여간격은 최소 4시간이어야 한다. 1일 최대용량은 60mg/kg 또는 4그람을 초과하지 않아야 한다. 체중 10kg 이상 33kg 미만(만 2세 이상 11세 미만)인 소아 1회 투여 시 아세트아미노펜으로서 약 15mg/kg(이 약 1.5mL/kg), 투여간격은 최소 4시간이어야 한다. 1일 최대용량은 60mg/kg 또는 2그람을 초과하지 않아야 한다. 몸무게를 아는 경우 몸무게에 따른 용량(1.5mL/kg)으로 투여하는 것이 더 적절하다. 중증의 신장애 환자 중증의 신장애 환자(크레아티닌 청소율≤30mL/min)에 있어서 투여간격은 최소 6시간으로 하는 것이 바람직하다. 투여방법 이 약은 15분 정맥주입으로 투여한다.",
+   "doc_id": "34",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-11T06:03:18Z",
+   "last_observed_at": "2026-12-11T06:03:18Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200902008/UD",
+   "official_revision_date": "20260724"
+  },
+  {
+   "revision_id": "200902008-ed14f9f5",
+   "content_sha256": "ed14f9f589f086187d443a4f54ddd5a20b3658c6fde8cd8ceb1c3f9d54fd1866",
+   "text": "정맥으로 투여하며, 성인, 체중 33kg(약 11세) 이상인 소아에 한함 체중 50kg이상인 성인 1일 4회, 1회 아세트아미노펜으로서 1000mg, 투여간격은 최소 4시간 정도로 한다. 1일 최대용량은 4그람을 초과하지 않는다. 체중 33kg(약 11세) 이상의 소아, 체중 50kg 미만인 성인 1회 투여시 아세트아미노펜으로서 약 15mg/kg(이 약 1.5ml/kg), 투여간격은 최소 4시간이어야 한다. 1일 최대용량은 60mg/kg 또는 4그람을 초과하지 않아야 한다. 중증 신장애 환자 중증의 신장애 환자(크레아티닌 청소율≤30ml/min)에 있어서 투여간격은 최소 6시간으로 하는 것이 바람직하다. 투여방법 : 이 약은 15분 정맥주입으로 투여한다.",
+   "doc_id": "20",
+   "normalizer_version": 3,
+   "official_revision_date": "20170923",
+   "first_observed_at": "2026-12-11T06:14:11Z",
+   "last_observed_at": "2026-12-11T06:14:11Z"
+  }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "ff4ed445e9de6a8d3ec9d470422990d7ebc8c2e757bfe848e7962cc830f672f8",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200902008/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-11T06:14:11Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "6af1a6c4babf056e1df8264a55278fb6ade69b20afe6779eab4d8474e3a1d68f",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/200902008/UD"
  ]
 }

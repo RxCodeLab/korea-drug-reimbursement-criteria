@@ -54,7 +54,7 @@
    "last_observed_at": "2026-12-04T21:09:55Z"
   }
  ],
- "history_fetched_at": "2026-12-04T21:02:25Z",
+ "history_fetched_at": "2026-12-11T06:07:08Z",
  "history_revision": [
   "1ec240012995fa69a86019e2964ed797ea8c9b38e490feb535372434fa690033",
   "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199101312/EE"
@@ -64,5 +64,6 @@
   "437f6b19d69da06ed549d18a2067c93ed4dee58de950393d40ba5a7ad4ee25df",
   "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199101312/UD"
  ],
- "usage_history_fetched_at_verified": true
+ "usage_history_fetched_at_verified": true,
+ "history_fetched_at_verified": true
 }

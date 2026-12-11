@@ -12,16 +12,18 @@
  "edi_code": "",
  "atc_code": "N02BE01",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202102323",
- "history_fetched_at": "2026-08-27T13:03:26Z",
+ "history_fetched_at": "2026-12-11T06:03:22Z",
  "revisions": [
   {
    "revision_id": "202102323-ff4ed445",
    "content_sha256": "ff4ed445e9de6a8d3ec9d470422990d7ebc8c2e757bfe848e7962cc830f672f8",
    "ee_text": "성인 및 체중 33kg(약 11세) 이상인 소아 : 통증이나 고열로 인하여 신속하게 정맥 투여할 필요가 있거나 다른 경로로 투여할 수 없는 경우 - 중등도의 통증(특히 수술 후)의 단기간 치료 - 발열의 단기간 치료 체중 10kg 이상 33kg 미만(만 2세 이상 11세 미만)인 소아 : 통증으로 인하여 신속하게 정맥 투여할 필요가 있거나 다른 경로로 투여할 수 없는 경우 - 중증도 통증(특히 수술 후)의 단기간 치료",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202102323/EE",
+   "ee_doc_id": "3",
    "first_observed_at": "2026-08-27T13:03:26Z",
    "last_observed_at": "2026-11-28T21:15:30Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202102323/EE",
+   "official_revision_date": "2021-04-16"
   },
   {
    "revision_id": "202102323-b0b2d277",
@@ -32,5 +34,49 @@
    "first_observed_at": "2026-08-27T13:03:26Z",
    "last_observed_at": "2026-08-27T13:03:26Z"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "202102323-6af1a6c4",
+   "content_sha256": "6af1a6c4babf056e1df8264a55278fb6ade69b20afe6779eab4d8474e3a1d68f",
+   "text": "정맥으로 투여하며, 성인 및 체중 10kg 이상 (만 2세 이상)인 소아에 한함 체중 50kg 이상인 성인 1일 4회, 1회 아세트아미노펜으로서 1000mg, 투여간격은 최소 4시간 정도로 한다. 1일 최대용량은 4그람을 초과하지 않는다. 체중 33kg(약 11세) 이상의 소아, 체중 50kg 미만인 성인 1회 투여시 아세트아미노펜으로서 약 15mg/kg(이 약 1.5ml/kg), 투여간격은 최소 4시간이어야 한다. 1일 최대용량은 60mg/kg 또는 4그람을 초과하지 않아야 한다. 체중 10kg 이상 33kg 미만(만 2세 이상 11세 미만)인 소아 1회 투여 시 아세트아미노펜으로서 약 15mg/kg(이 약 1.5mL/kg), 투여간격은 최소 4시간이어야 한다. 1일 최대용량은 60mg/kg 또는 2그람을 초과하지 않아야 한다. 몸무게를 아는 경우 몸무게에 따른 용량(1.5mL/kg)으로 투여하는 것이 더 적절하다. 중증의 신장애 환자 중증의 신장애 환자(크레아티닌 청소율≤30mL/min)에 있어서 투여간격은 최소 6시간으로 하는 것이 바람직하다. 투여방법 이 약은 15분 정맥주입으로 투여한다.",
+   "doc_id": "9",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-11T06:03:22Z",
+   "last_observed_at": "2026-12-11T06:03:22Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202102323/UD",
+   "official_revision_date": "20210428"
+  },
+  {
+   "revision_id": "202102323-34c12d2c",
+   "content_sha256": "34c12d2ca08776e679134df50f2c8c11983d22b651c4b9ac09ea52ead977af1d",
+   "text": "정맥으로 투여하며, 성인 및 체중 10kg 이상 (만 2세 이상)인 소아에 한함 체중 50kg 이상인 성인 1일 4회, 1회 아세트아미노펜으로서 1000mg, 투여간격은 최소 4시간 정도로 한다. 1일 최대용량은 4그람을 초과하지 않는다. 체중 33kg(약 11세) 이상의 소아, 체중 50kg 미만인 성인 1회 투여시 아세트아미노펜으로서 약 15mg/kg(이 약 1.5ml/kg), 투여간격은 최소 4시간이어야 한다. 1일 최대용량은 60mg/kg 또는 4그람을 초과하지 않아야 한다. 체중 10kg 이상 33kg 미만(만 2세 이상 11세 미만)인 소아 1회 투여 시 아세트아미노펜으로서 약 15mg/kg(이 약 1.5mL/kg), 투여간격은 최소 4시간이어야 한다. 1일 최대용량은 60mg/kg 또는 2그람을 초과하지 않아야 한다. 몸무게를 아는 경우 몸무게에 따른 용량(1.5mg/kg)으로 투여하는 것이 더 적절하다. 중증의 신장애 환자 중증의 신장애 환자(크레아티닌 청소율≤30mL/min)에 있어서 투여간격은 최소 6시간으로 하는 것이 바람직하다. 투여방법 이 약은 15분 정맥주입으로 투여한다.",
+   "doc_id": "3",
+   "normalizer_version": 3,
+   "official_revision_date": "20210416",
+   "first_observed_at": "2026-12-11T06:16:11Z",
+   "last_observed_at": "2026-12-11T06:16:11Z"
+  },
+  {
+   "revision_id": "202102323-7d476fbf",
+   "content_sha256": "7d476fbf56b86754101f248ca5de3141a1bf666e8797f49fd6d0b9bc83fe7772",
+   "text": "정맥으로 투여하며, 체중 10kg 이상 33kg 미만(만 2세 이상 11세 미만)인 소아에 한함 체중 10kg 이상 33kg 미만(만 2세 이상 11세 미만)인 소아 1회 투여 시 아세트아미노펜으로서 약 15mg/kg(이 약 1.5mL/kg), 투여간격은 최소 4시간이어야 한다. 1일 최대용량은 60mg/kg 또는 2그람을 초과하지 않아야 한다. 몸무게를 아는 경우 몸무게에 따른 용량(1.5mg/kg)으로 투여하는 것이 더 적절하다. 중증의 신장애 환자 중증의 신장애 환자(크레아티닌 청소율≤30mL/min)에 있어서 투여간격은 최소 6시간으로 하는 것이 바람직하다. 투여방법 이 약은 15분 정맥주입으로 투여한다.",
+   "doc_id": "1",
+   "normalizer_version": 3,
+   "official_revision_date": "20210315",
+   "first_observed_at": "2026-12-11T06:16:11Z",
+   "last_observed_at": "2026-12-11T06:16:11Z"
+  }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "ff4ed445e9de6a8d3ec9d470422990d7ebc8c2e757bfe848e7962cc830f672f8",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202102323/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-11T06:16:11Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "6af1a6c4babf056e1df8264a55278fb6ade69b20afe6779eab4d8474e3a1d68f",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202102323/UD"
  ]
 }

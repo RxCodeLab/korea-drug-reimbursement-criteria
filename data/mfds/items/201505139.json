@@ -12,16 +12,42 @@
  "edi_code": "694000951,694001481",
  "atc_code": "S01XA20",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201505139",
- "history_fetched_at": "2026-08-27T11:04:28Z",
+ "history_fetched_at": "2026-12-11T06:03:20Z",
  "revisions": [
   {
    "revision_id": "201505139-1794fa62",
    "content_sha256": "1794fa6239b040bca154c1088b4b331edab55354af7bcbec97d1446c057536ed",
    "ee_text": "다음 질환에 의한 각결막 상피장애 : - 쇼그렌증후군, 피부점막안증후군(스티븐스-존슨증후군), 건성안증후군과 같은 내인성 질환 - 수술 후, 약제성, 외상, 콘텍트렌즈 착용 등에 의한 외인성 질환",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201505139/EE",
+   "ee_doc_id": "5",
    "first_observed_at": "2026-08-27T11:04:28Z",
    "last_observed_at": "2026-11-28T21:15:21Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201505139/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "201505139-c7239724",
+   "content_sha256": "c7239724d4376f34add7597a9cf73536bd52500319b9de1cd601e335b7e74e03",
+   "text": "(다회용) 1회 1방울 1일 5~6회 점안한다. 증상에 따라 적절히 증감한다. 보통 0.1% 제제를 투여하고 중증 질환 등에서 효과가 불충분한 경우에는 0.3% 제제를 투여한다. (일회용) 1회 1방울 1일 5~6회 점안한다. 증상에 따라 적절히 증감한다. 보통 0.1% 제제를 투여하고 중증 질환 등에서 효과가 불충분한 경우에는 0.3% 제제를 투여한다. 점안 후 남은 액과 용기는 바로 버린다.",
+   "doc_id": "5",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-11T06:03:20Z",
+   "last_observed_at": "2026-12-11T06:03:20Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201505139/UD",
+   "official_revision_date": "20170923"
+  }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "1794fa6239b040bca154c1088b4b331edab55354af7bcbec97d1446c057536ed",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201505139/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-11T06:14:50Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "c7239724d4376f34add7597a9cf73536bd52500319b9de1cd601e335b7e74e03",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201505139/UD"
  ]
 }
