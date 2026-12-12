@@ -23,5 +23,24 @@
    "last_observed_at": "2026-11-28T21:15:34Z",
    "normalizer_version": 3
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "202601413-6f875525",
+   "content_sha256": "6f875525c68207a94ff290281446ce6eca1999ad9722348ffb198a96f626a8f4",
+   "text": "이 약의 권장용량은 1일 1회 1정(0.5mg)이다. 이 약을 씹거나 쪼개지 않고 통째로 삼켜 복용해야 한다. 이 약은 식사와 관계없이 복용할 수 있다. 신장애 환자 또는 노인 환자에서 이 약의 용량을 조절할 필요는 없다. 간장애 환자에게 이 약을 투여한 자료가 없기 때문에 간장애 환자에서의 이 약의 권장용량은 확립되어 있지 않다.",
+   "doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-12T06:01:26Z",
+   "last_observed_at": "2026-12-12T06:01:26Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202601413/UD",
+   "official_revision_date": "20260513"
+  }
+ ],
+ "usage_history_fetched_at": "2026-12-12T06:13:32Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "6f875525c68207a94ff290281446ce6eca1999ad9722348ffb198a96f626a8f4",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202601413/UD"
  ]
 }

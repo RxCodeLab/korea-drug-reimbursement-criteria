@@ -12,8 +12,18 @@
  "edi_code": "693201480",
  "atc_code": "J05AF10",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201502000",
- "history_fetched_at": "2026-09-08T08:48:48Z",
  "revisions": [
+  {
+   "revision_id": "201502000-5723e877",
+   "content_sha256": "5723e877eb50a25238189c702b150f4d5fe0e61b51fdd15acb83eb31940476ce",
+   "ee_text": "활동성 바이러스의 복제가 확인되고, 혈청 아미노전이효소(ALT 또는 AST)의 지속적 상승 또는 조직학적으로 활동성 질환이 확인된 성인(16세 이상)과 2세 이상의 소아 환자의 만성 B형 간염바이러스 감염의 치료",
+   "ee_doc_id": "27",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-12T06:01:20Z",
+   "last_observed_at": "2026-12-12T06:01:20Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201502000/EE",
+   "official_revision_date": "2026-12-11"
+  },
   {
    "revision_id": "201502000-99dedef1",
    "content_sha256": "99dedef15560056205d99b8fa5dcb7da3826ba8d0e6c958d8a6fb344c71651bf",
@@ -24,5 +34,40 @@
    "last_observed_at": "2026-11-28T21:15:20Z",
    "official_revision_date": "2017-09-22"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "201502000-e99a7183",
+   "content_sha256": "e99a7183de72675a40d736b98ae9915211bbf3cb9c24f9424b0ca55c09f3517c",
+   "text": "• 이 약은 공복 시 (식사 2시간 후 또는 최소 2시간 전) 경구투여한다. 1. 성인(16세 이상)의 권고 용량 • 이 약은 1일 1회 엔테카비르로서 0.5mg을 경구투여한다. 라미부딘 저항성 환자, 즉, 라미부딘 치료에도 불구하고 B형 간염바이러스의 지속적 증식을 경험하였거나, 라미부딘 저항성 변이가 있는 16세 이상의 환자 : 1일1회 공복시 엔테카비르로서 1mg 2. 소아환자의 권고 용량 표1은 2세 이상이며 최소 10kg의 체중인 소아환자에 대한 이 약의 권고 용량을 나타낸다. 시럽제는 체중이 최대 30kg의 환자에만 사용한다. 표 1. 소아 환자를 위한 투여 계획 권고되는 1일 1회 시럽의 용량(mL) 체중(kg) 치료 경험이 없는 환자a 10 이상 11 이하 3 11 초과 14 이하 4 14 초과 17 이하 5 17 초과 20 이하 6 20 초과 23 이하 7 23 초과 26 이하 8 26 초과 30 이하 9 30 초과 10 a 30kg 초과하는 체중의 어린이는 시럽 10 mL을 투여하거나 0.5 mg 정제를 1일 1회 투여한다. 3. 신부전환자 성인 신부전 환자에서는 크레아티닌 청소율이 감소함에 따라 이 약의 경구 소실율은 감소한다. 혈액투석이나 복막투석(CAPD)을 받고 있는 환자를 포함하여 크레아티닌 청소율이 50mL/min 미만인 환자에서는 표2와 같이 용량을 조절한다. 표2 크레아티닌 청소율(mL/min) 엔테카비르 용량 라미부딘 저항성 환자에서의엔테카비르 용량 ≥ 50 1일1회 0.5 mg 1일1회 1 mg 30 - <50 1일1회 0.25 mg a 또는 48시간마다 0.5 mg 1일1회 0.5 mg 또는 48시간마다 1 mg 10 - <30 1일1회 0.15 mg a 또는 72시간마다 0.5 mg 1일1회 0.3 mg a 또는 72시간마다 1 mg <10, 혈액투석 b 또는 CAPD 1일1회 0.05 mg a 또는 7일마다 0.5 mg 1일1회 0.1 mg a 또는 7일마다 1 mg a : 0.5mg보다 적은 용량은 시럽제 사용이 권장된다. b : 혈액투석 일에 투여된다면, 혈액투석 과정 후에 이 약을 투여한다. 소아 신부전 환자에서 이 약의 명확한 용량 조절을 권고하기에는 자료가 불충분하지만, 성인 용량 조절과 유사하게 투여 용량을 줄이거나 투여 주기를 늘리는 것을 고려해야 한다. (신부전 환자에서의 약동학적 특성 : 사용상의 주의사항 중“8. 신부전환자에 대한 투여 참조”)",
+   "doc_id": "27",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-12T06:01:20Z",
+   "last_observed_at": "2026-12-12T06:01:20Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201502000/UD",
+   "official_revision_date": "20261211"
+  },
+  {
+   "revision_id": "201502000-3cb31732",
+   "content_sha256": "3cb31732f827d50e3800d45c979a2421c96ddd2760c4943bbe38a4df7a5fa22b",
+   "text": "• 이 약은 공복 시 (식사 2시간 후 또는 최소 2시간 전) 경구투여한다. • 이 약은 1일 1회 엔테카비르로서 0.5mg을 경구투여한다. 라미부딘 저항성 환자, 즉, 라미부딘 치료에도 불구하고 B형 간염바이러스의 지속적 증식을 경험하였거나, 라미부딘 저항성 변이가 있는 16세 이상의 환자 : 1일1회 공복시 엔테카비르로서 1mg • 신부전환자 : 신부전 환자에서는 크레아티닌 청소율이 감소함에 따라 이 약의 경구 소실율은 감소한다. 혈액투석이나 복막투석(CAPD)을 받고 있는 환자를 포함하여 크레아티닌 청소율이 50mL/min 미만인 환자에서는 다음과 같이 용량을 조절한다. 크레아티닌 청소율(mL/min) 엔테카비르 용량 라미부딘 저항성 환자에서의 엔테카비르 용량 ≥ 50 1일1회 0.5 mg 1일1회 1 mg 30 - <50 1일1회 0.25 mg a 또는 48시간마다 0.5 mg 1일1회 0.5 mg 또는 48시간마다 1 mg 10 - <30 1일1회 0.15 mg a 또는 72시간마다 0.5 mg 1일1회 0.3 mg a 또는 72시간마다 1 mg <10, 혈액투석 b 또는 CAPD 1일1회 0.05 mg a 또는 7일마다 0.5 mg 1일1회 0.1 mg a 또는 7일마다 1 mg a : 0.5mg보다 적은 용량은 시럽제 사용이 권장된다. b : 혈액투석 일에 투여된다면, 혈액투석 과정 후에 이 약을 투여한다. (신부전 환자에서의 약동학적 특성 : 사용상의 주의사항 중“8. 신부전환자에 대한 투여 참조”)",
+   "doc_id": "8",
+   "normalizer_version": 3,
+   "official_revision_date": "20170922",
+   "first_observed_at": "2026-12-12T06:14:04Z",
+   "last_observed_at": "2026-12-12T06:14:04Z"
+  }
+ ],
+ "history_fetched_at": "2026-12-12T06:01:20Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "5723e877eb50a25238189c702b150f4d5fe0e61b51fdd15acb83eb31940476ce",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201502000/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-12T06:14:04Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "e99a7183de72675a40d736b98ae9915211bbf3cb9c24f9424b0ca55c09f3517c",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201502000/UD"
  ]
 }

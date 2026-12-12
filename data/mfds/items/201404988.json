@@ -12,7 +12,6 @@
  "edi_code": "626900471",
  "atc_code": "L03AX13",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201404988",
- "history_fetched_at": "2026-09-08T08:47:52Z",
  "revisions": [
   {
    "revision_id": "201404988-a25457e1",
@@ -21,8 +20,34 @@
    "ee_doc_id": "9",
    "normalizer_version": 3,
    "first_observed_at": "2026-09-08T08:47:52Z",
-   "last_observed_at": "2026-11-28T21:15:20Z",
+   "last_observed_at": "2026-12-12T06:01:20Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201404988/EE",
    "official_revision_date": "2017-09-23"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "201404988-9875d1f1",
+   "content_sha256": "9875d1f10342c5b327f1ad711c1e9800dcef1fe0a73228131bc5b571125eac02",
+   "text": "성인에 대한 권장용량은 글라티라머아세테이트 40mg(이 약 1 프리필드시린지)을 최소 48시간의 간격으로 1주 3회 피하주사 한다. 이 약의 투여는 신경과전문의 또는 다발성경화증 치료경험이 있는 의사의 감독 하에 시작되어야 한다. 현 시점에서 환자가 얼마나 오랫동안 치료받아야 하는지는 알려지지 않았다. 이 약의 장기투여 여부에 대해서는 개별적으로 각 환자의 담당의가 결정하여야 한다. 환자는 반드시 이 약의 자가주사 방법에 대한 교육을 받아야 하며, 처음 자가주사 시 30분 동안은 전문가에 의해 감독되어야 한다. 투여부위의 자극이나 통증을 줄이기 위해서 매일 다른 투여부위를 선택하여야 한다. 자가주사 부위는 복부, 팔, 둔부 및 허벅지를 포함한다.",
+   "doc_id": "9",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-12T06:01:20Z",
+   "last_observed_at": "2026-12-12T06:01:20Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201404988/UD",
+   "official_revision_date": "20170923"
+  }
+ ],
+ "history_fetched_at": "2026-12-12T06:01:20Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "a25457e1110b0f145b7790fcb7c7e6eb3eac2f76fb8cbe45d2a4b501aec510ae",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201404988/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-12T06:14:03Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "9875d1f10342c5b327f1ad711c1e9800dcef1fe0a73228131bc5b571125eac02",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201404988/UD"
  ]
 }

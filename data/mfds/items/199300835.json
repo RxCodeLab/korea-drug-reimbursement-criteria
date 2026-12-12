@@ -12,16 +12,23 @@
  "edi_code": "",
  "atc_code": "A03AA05",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199300835",
- "history_fetched_at": "2026-08-27T13:40:38Z",
+ "history_fetched_at": "2026-12-12T06:07:40Z",
  "revisions": [
   {
    "revision_id": "199300835-4c57ceec",
    "content_sha256": "4c57ceeca9ee214424b8a127ecfcf90cbbd4bff5d95e03ca0638bf41d35f65c3",
    "ee_text": "1. 주효능 효과 1) 식도역류 및 열공헤르니아, 위ㆍ십이지장염, 위ㆍ십이지장궤양에 있어서의 소화기능이상(복통(배아픔), 소화불량, 구역, 구토) 2) 과민성대장증후군 및 경련성 결장 3) 소아 질환 : 습관성 구토, 비감염성 장관통과장애(변비, 설사), 동요자극, 수면장애",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199300835/EE",
+   "ee_doc_id": "9",
    "first_observed_at": "2026-08-27T13:40:38Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199300835/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "4c57ceeca9ee214424b8a127ecfcf90cbbd4bff5d95e03ca0638bf41d35f65c3",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199300835/EE"
  ]
 }

@@ -12,16 +12,23 @@
  "edi_code": "647800720",
  "atc_code": "C08CA06",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199301653",
- "history_fetched_at": "2026-08-27T07:59:17Z",
+ "history_fetched_at": "2026-12-12T06:10:57Z",
  "revisions": [
   {
    "revision_id": "199301653-649b8fd3",
    "content_sha256": "649b8fd39db8367492fd8fb5e17598864759a9904394b195b1ec342f1f9e9072",
    "ee_text": "1. 동맥류에 기인한 지주막하출혈후의 뇌혈관경련에 의한 허혈성 신경장애의 예방 및 치료 2. 뇌혈관에 기인한 뇌기능장애에 의한 여러 증상(집중력결핍, 기억력감퇴, 우울, 불안)의 개선",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199301653/EE",
+   "ee_doc_id": "10",
    "first_observed_at": "2026-08-27T07:59:17Z",
    "last_observed_at": "2026-11-28T21:15:09Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199301653/EE",
+   "official_revision_date": "2017-09-23"
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "649b8fd39db8367492fd8fb5e17598864759a9904394b195b1ec342f1f9e9072",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/199301653/EE"
  ]
 }

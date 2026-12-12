@@ -12,16 +12,18 @@
  "edi_code": "656004200",
  "atc_code": "G04CB02",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201602903",
- "history_fetched_at": "2026-08-27T13:20:47Z",
+ "history_fetched_at": "2026-12-12T06:01:20Z",
  "revisions": [
   {
    "revision_id": "201602903-1250ba2b",
    "content_sha256": "1250ba2bffda08c4414437e0be9e73c72c2a8889a9231d8b5d8bf0b7446fff78",
    "ee_text": "양성 전립선 비대증의 치료 : 양성 전립선 비대증 증상의 개선 급성 요저류 위험성 감소 양성 전립선 비대증과 관련된 수술 필요성 감소 성인 남성(만18~50세)의 남성형 탈모(androgenetic alopecia)의 치료",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201602903/EE",
+   "ee_doc_id": "13",
    "first_observed_at": "2026-08-27T13:20:47Z",
    "last_observed_at": "2026-11-28T21:15:22Z",
-   "normalizer_version": 3
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201602903/EE",
+   "official_revision_date": "2021-08-03"
   },
   {
    "revision_id": "201602903-34fca6e7",
@@ -32,5 +34,29 @@
    "first_observed_at": "2026-08-27T13:20:47Z",
    "last_observed_at": "2026-08-27T13:20:47Z"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "201602903-169be6c2",
+   "content_sha256": "169be6c23c4a83d46106be019b93d213a815378e7ddd351d787899f179fccd9e",
+   "text": "이 약의 권장용량은 1 일 1 회 1 캡슐(0.5 mg)이다. 캡슐 내용물에 노출 시 구강 인두점막의 자극을 초래할 수 있으므로 이 약을 씹거나 쪼개지 않고 통째로 삼켜 복용해야 한다. 이 약은 식사와 관계없이 복용할 수 있다. 신장애 환자 또는 노인 환자에서 이 약의 용량을 조절할 필요는 없다. 간장애 환자에게 이 약을 투여한 자료가 없기 때문에 간장애 환자에서의 이 약의 권장용량은 확립되어 있지 않다.",
+   "doc_id": "6",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-12T06:01:20Z",
+   "last_observed_at": "2026-12-12T06:01:20Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201602903/UD",
+   "official_revision_date": "20170923"
+  }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "1250ba2bffda08c4414437e0be9e73c72c2a8889a9231d8b5d8bf0b7446fff78",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201602903/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-12T06:14:04Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "169be6c23c4a83d46106be019b93d213a815378e7ddd351d787899f179fccd9e",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/201602903/UD"
  ]
 }

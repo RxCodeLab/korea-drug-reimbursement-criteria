@@ -12,7 +12,7 @@
  "edi_code": "698000200",
  "atc_code": "N06DX02",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199301111",
- "history_fetched_at": "2026-08-28T13:23:45Z",
+ "history_fetched_at": "2026-12-12T06:09:18Z",
  "revisions": [
   {
    "revision_id": "199301111-90afbc4b",
@@ -24,5 +24,10 @@
    "official_revision_date": "1999-03-23",
    "normalizer_version": 3
   }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "90afbc4be2e51af6bf94e272ef44429b0e9b735d91473aeb74c29c13f0d4a21f",
+  "16"
  ]
 }

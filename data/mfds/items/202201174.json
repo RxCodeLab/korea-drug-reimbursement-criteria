@@ -7,21 +7,47 @@
  "permit_date": "20220324",
  "cancel_date": "",
  "status": "정상",
- "main_item_ingr": "[M222893]트라마돌염산염|[M040353]아세트아미노펜|[M222893]트라마돌염산염|[M040353]아세트아미노펜",
+ "main_item_ingr": "[M040353]아세트아미노펜|[M040353]아세트아미노펜|[M222893]트라마돌염산염|[M222893]트라마돌염산염",
  "main_item_ingr_eng": "Acetaminophen/Tramadol Hydrochloride",
  "edi_code": "646902660",
  "atc_code": "N02AJ13",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202201174",
- "history_fetched_at": "2026-08-27T13:03:59Z",
+ "history_fetched_at": "2026-12-12T06:01:25Z",
  "revisions": [
   {
    "revision_id": "202201174-fda9882e",
    "content_sha256": "fda9882e601454f402abc62314783531ed6529d6a0c79813b94ed1b68fd0c7ea",
    "ee_text": "중등도-중증의 만성 통증",
-   "ee_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202201174/EE",
+   "ee_doc_id": "1",
    "first_observed_at": "2026-08-27T13:03:59Z",
-   "last_observed_at": "2026-11-28T21:15:31Z",
-   "normalizer_version": 3
+   "last_observed_at": "2026-12-12T06:01:25Z",
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202201174/EE",
+   "official_revision_date": "2022-03-24"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "202201174-e4ee5675",
+   "content_sha256": "e4ee5675f090e51ff007e2b4170f45be4515c5c603aa60d6d34e111c90b67246",
+   "text": "성인 : 용량은 환자의 통증 정도 및 치료 반응에 따라 조절한다. 초회용량으로 2정 투여를 권장하며, 그 이후 투여 간격은 최소 12시간 이상으로 하되, 1일 8정을 초과하지 않도록 한다. 유효한 최저용량을 가능한한 짧은 기간동안 투여한다. 이 약을 필요 이상 장기간 투여하지 않도록 하며, 질병의 특성 및 심한 정도로 인해 장기간 투여가 필요한 경우, 정기적인 모니터링을 실시하여 이 약의 지속투여 여부를 확인하도록 한다. 이 약의 투여 시 구역, 구토, 가려움증, 변비, 어지러움, 졸음 등이 나타날 수 있으므로 환자의 반응을 면밀히 관찰하고 적절히 조절한다. 노인 : 통상적인 성인 용량을 투여하도록 한다. 단, 75세 이상의 노인에게 트라마돌을 경구 투여시 트라마돌의 소실반감기가 17% 증가하였으므로 최소 12시간 이상 간격으로 이 약을 투여하도록 한다. 신장애환자 : 신장애환자에 대한 이 약의 안전성 및 유효성은 확립되어 있지 않으므로, 투여를 권장하지 않는다. 간장애환자 : 간장애환자에 대한 이 약의 안전성 및 유효성은 확립되어 있지 않으므로, 투여를 권장하지 않는다.",
+   "doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-12T06:01:25Z",
+   "last_observed_at": "2026-12-12T06:01:25Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202201174/UD",
+   "official_revision_date": "20220324"
+  }
+ ],
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "fda9882e601454f402abc62314783531ed6529d6a0c79813b94ed1b68fd0c7ea",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202201174/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-12T06:12:19Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "e4ee5675f090e51ff007e2b4170f45be4515c5c603aa60d6d34e111c90b67246",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202201174/UD"
  ]
 }

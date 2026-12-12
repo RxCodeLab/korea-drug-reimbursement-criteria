@@ -7,12 +7,11 @@
  "permit_date": "20251219",
  "cancel_date": "",
  "status": "정상",
- "main_item_ingr": "[M263840]S-암로디핀베실산염2.5수화물|[M089055]칸데사르탄실렉세틸",
+ "main_item_ingr": "[M089055]칸데사르탄실렉세틸|[M263840]S-암로디핀베실산염2.5수화물",
  "main_item_ingr_eng": "Candesartan Cilexetil/S-Amlodipine Besylate 2.5 Hydrate",
  "edi_code": "656005920",
- "atc_code": "C09DB",
+ "atc_code": "C09DB07",
  "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202503323",
- "history_fetched_at": "2026-08-27T12:48:15Z",
  "revisions": [
   {
    "revision_id": "202503323-4c076462",
@@ -20,9 +19,35 @@
    "ee_text": "칸데사르탄실렉세틸 또는 에스암로디핀(암로디핀) 단독요법으로 혈압이 적절하게 조절되지 않는 본태성 고혈압",
    "ee_doc_id": "1",
    "first_observed_at": "2026-08-27T12:48:15Z",
-   "last_observed_at": "2026-11-28T21:15:34Z",
-   "official_revision_date": "2025-12-19",
-   "normalizer_version": 3
+   "last_observed_at": "2026-12-12T06:01:26Z",
+   "normalizer_version": 3,
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202503323/EE",
+   "official_revision_date": "2025-12-19"
   }
+ ],
+ "usage_revisions": [
+  {
+   "revision_id": "202503323-e4bbce08",
+   "content_sha256": "e4bbce08ab58175daf23a7a4cf1370f67cc1be9b05194f365218beffa3adf396",
+   "text": "이 약의 권장용량은 1일 1회 1정으로, 식사와 관계없이 물과 함께 복용한다. 가능하면 매일 같은 시간(예: 아침)에 복용하는 것이 권장된다. 이 약을 투여하기 전에 개개의 성분(칸데사르탄실렉세틸 또는 에스암로디핀(암로디핀))으로 용량을 조절할 것이 권장되나, 다음과 같이 개개의 성분에 대한 단독요법으로 혈압이 조절되지 않는 경우 이 약으로 바로 전환하는 것을 고려할 수 있다. - 8/2.5밀리그램: 칸데사르탄실렉세틸 8밀리그램 또는 에스암로디핀 2.5밀리그램(암로디핀5밀리그램)으로 혈압이 적절하게 조절되지 않는 환자에게 투여한다. - 16/2.5밀리그램: 칸데사르탄실렉세틸 16밀리그램 또는 에스암로디핀2.5밀리그램(암로디핀 5밀리그램)으로 혈압이 적절하게 조절되지 않는 환자에게 투여한다. - 16/5밀리그램: 칸데사르탄실렉세틸 16밀리그램 또는 에스암로디핀 5밀리그램(암로디핀 10밀리그램) 또는 이 약 16/2.5밀리그램으로 혈압이 적절하게 조절되지 않는 환자에게 투여한다. 칸데사르탄실렉세틸과 에스암로디핀(암로디핀)을 병용으로 복용하고 있는 환자인 경우, 복용의 편리함을 위하여 이 약(개개의 주성분 함량이 동일한 복합제)으로 전환할 수 있다. • 신장애 환자: 신장애 환자의 경우 칸데사르탄실렉세틸의 초회 용량으로 1일 1회 4밀리그램이 권장되므로 이 약을 초기 치료시 투여하는 것은 바람직하지 않다. • 간장애 환자 : 경증 및 중등도 간장애 환자의 경우 칸데사르탄실렉세틸의 초회 용량으로 1일 1회 2밀리그램이 권장되므로 이 약을 초기 치료시 투여하는 것은 바람직하지 않다. • 소아: 만 18세 이하의 청소년 및 소아에 대한 안전성 및 유효성이 확립되어 있지 않아 이 약의 투여가 권장되지 않는다.",
+   "doc_id": "1",
+   "normalizer_version": 3,
+   "first_observed_at": "2026-12-12T06:01:26Z",
+   "last_observed_at": "2026-12-12T06:01:26Z",
+   "api_doc_id": "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202503323/UD",
+   "official_revision_date": "20251219"
+  }
+ ],
+ "history_fetched_at": "2026-12-12T06:01:26Z",
+ "history_fetched_at_verified": true,
+ "history_revision": [
+  "4c076462ce17e1c61a75538235705bff84690a921d6ad9948d12f99b28666c2b",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202503323/EE"
+ ],
+ "usage_history_fetched_at": "2026-12-12T06:13:05Z",
+ "usage_history_fetched_at_verified": true,
+ "usage_history_revision": [
+  "e4bbce08ab58175daf23a7a4cf1370f67cc1be9b05194f365218beffa3adf396",
+  "HTTPS://NEDRUG.MFDS.GO.KR/PBP/CMN/PDFDOWNLOAD/202503323/UD"
  ]
 }
